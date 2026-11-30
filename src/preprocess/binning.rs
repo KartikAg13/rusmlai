@@ -357,7 +357,9 @@ impl Transform for KBinsDiscretizer {
             })?;
             let x: Expr = expr.clone().cast(DataType::Float64);
             // The number of inner edges at or below x: numpy's searchsorted(side="right").
-            let inner: &[f64] = &edges[1..edges.len() - 1];
+            // A column whose bins were all narrower than 1e-8 keeps one edge and no inner
+            // ones: every row is bin 0, as in scikit-learn.
+            let inner: &[f64] = &edges[1..edges.len().max(2) - 1];
             let bin: Expr = inner.iter().fold(lit(0.0), |sum, edge| {
                 sum + x.clone().gt_eq(lit(*edge)).cast(DataType::Float64)
             });

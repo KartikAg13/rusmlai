@@ -472,6 +472,14 @@ fn param_column(name: &str, values: Vec<&Value>) -> Column {
     Series::new(name.into(), text).into()
 }
 
+/// A search over the default `M`, so that it has [`Model::load`] like every model (which
+/// refuses a search for now: a search is not kept in the model cache).
+impl<M: Model + Clone + Send + Sync + Default> Default for GridSearchCV<M> {
+    fn default() -> Self {
+        Self::new(M::default())
+    }
+}
+
 impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
     fn target(&self) -> Option<&str> {
         self.best_estimator_.as_ref().and_then(Model::target)

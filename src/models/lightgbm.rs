@@ -176,7 +176,15 @@ impl Library for LgbmParams {
             "regression_l1" => Loss::Absolute(y),
             "huber" => Loss::Huber(y, self.alpha),
             "fair" => Loss::Fair(y, self.fair_c),
-            "quantile" => Loss::Quantile(y, self.alpha),
+            "quantile" if self.alpha < 1.0 => Loss::Quantile(y, self.alpha),
+            // LightGBM's own check: a quantile is between 0 and 1 (the setter checks above 0).
+            "quantile" => {
+                return Err(ModelError::InvalidSetting {
+                    setting: "alpha",
+                    value: self.alpha.to_string(),
+                    expected: "a number between 0 and 1 for \"quantile\"",
+                });
+            }
             "mape" => Loss::Mape(y),
             "poisson" if at_least_zero => Loss::Poisson(y, self.poisson_max_delta_step),
             "gamma" if y.iter().all(|v| *v > 0.0) => Loss::Gamma(y),

@@ -439,9 +439,14 @@ pub(crate) fn fine_bins(
         bins,
     };
     let fine: usize = bins * MAX_BINS.div_ceil(bins);
-    dataset
+    let result: PlotResult = dataset
         .metadata
-        .plot(spec, || compute_hist(dataset, column, hue, fine, lo, hi))
+        .plot(spec, || compute_hist(dataset, column, hue, fine, lo, hi))?;
+    // A hue with no value in any row with a value leaves no group to draw.
+    if result.is_empty() {
+        return Err(PlotError::EmptyResult(format!("{column} by {}", hue.unwrap_or(""))));
+    }
+    Ok(result)
 }
 
 /// The cached boxes of `y` per `x` category and `hue` group (also a violin's inner box), and

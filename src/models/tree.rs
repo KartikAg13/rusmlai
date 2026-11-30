@@ -1185,7 +1185,7 @@ pub(crate) fn number_target(dataset: &Dataset, target: &str) -> Result<Target, M
 ///   are already pure, because their impurity rounds to a little above 0. The predictions are
 ///   the same, the tree has fewer nodes.
 ///
-/// scikit-learn settings with no setter yet: `splitter="random"`, `min_weight_fraction_leaf`,
+/// scikit-learn settings with no setter yet: `min_weight_fraction_leaf`,
 /// `ccp_alpha` and `monotonic_cst`.
 ///
 /// ```
@@ -1462,7 +1462,7 @@ impl Classifier for DecisionTreeClassifier {
 /// are the same, the tree has fewer nodes.
 ///
 /// scikit-learn settings with no setter yet: the criteria `"friedman_mse"`,
-/// `"absolute_error"` and `"poisson"`, `splitter="random"`, `min_weight_fraction_leaf`,
+/// `"absolute_error"` and `"poisson"`, `min_weight_fraction_leaf`,
 /// `ccp_alpha` and `monotonic_cst`.
 ///
 /// ```

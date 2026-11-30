@@ -230,16 +230,20 @@ impl Transform for ColumnTransformer {
         if own.is_empty() {
             return Ok(None);
         }
-        let mut frame: DataFrame = self.try_transform(dataset)?.dataframe().clone();
+        let transformed: Dataset = self.try_transform(dataset)?;
+        let mut frame: DataFrame = transformed.dataframe().clone();
+        let mut replaced: Vec<String> = Vec::new();
         for (names, trained) in own {
             for (name, column) in names.iter().zip(trained.dataframe().columns()) {
                 if frame.column(name).is_ok() {
                     let column: Column = column.clone().with_name(name.as_str().into());
                     frame.with_column(column)?;
+                    replaced.push(name.clone());
                 }
             }
         }
-        Ok(Some(Dataset::new(frame, "")))
+        // `reshaped` keeps the CSV's path, so a `Pipeline`'s model still finds the model cache.
+        Ok(Some(transformed.reshaped(frame, |name| !replaced.iter().any(|r| r == name))))
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {

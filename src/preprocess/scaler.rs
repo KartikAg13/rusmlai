@@ -72,6 +72,18 @@ fn nonzero(scale: f64) -> f64 {
 /// assert_eq!(x, [-1.0 / scale, 0.0, 1.0 / scale]);
 /// ```
 ///
+/// Edge case: a column of one value becomes 0 (its scale is 1), even when its variance comes
+/// out a hair above 0 from rounding, as with 18 copies of 2903.9257737729326. scikit-learn's
+/// `_is_constant_feature` rule decides, so the output is scikit-learn's to the last digit:
+/// ```
+/// use rusmlai::prelude::*;
+/// let ds = Dataset::new(df!("x" => vec![2903.9257737729326; 18]).unwrap(), "");
+/// let mut scaler = StandardScaler::new();
+/// let x: Vec<f64> = scaler.fit_transform(&ds).to_list("x");
+/// assert_eq!(scaler.scale_["x"], 1.0);
+/// assert!(x.iter().all(|v| v.abs() < 1e-9));
+/// ```
+///
 /// Python:
 ///
 /// ```python
@@ -81,6 +93,12 @@ fn nonzero(scale: f64) -> f64 {
 /// out = StandardScaler().set_output(transform="pandas").fit_transform(ds)
 /// scale = (2.0 / 3.0) ** 0.5
 /// assert out["x"].tolist() == [-1.0 / scale, 0.0, 1.0 / scale]
+///
+/// constant = pd.DataFrame({"x": [2903.9257737729326] * 18})
+/// scaler = StandardScaler().set_output(transform="pandas")
+/// x = scaler.fit_transform(constant)["x"]
+/// assert scaler.scale_[0] == 1.0
+/// assert (x.abs() < 1e-9).all()
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StandardScaler {
@@ -126,7 +144,12 @@ impl Transform for StandardScaler {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         (self.mean_, self.scale_) = learn(dataset, |stats, n| {
             // The cache holds the sample variance (ddof = 1); scikit-learn divides by ddof = 0.
-            let scale: f64 = (stats.variance * (n - 1.0) / n).sqrt();
+            let var: f64 = stats.variance * (n - 1.0) / n;
+            // scikit-learn's `_is_constant_feature`: a variance within rounding of 0 is 0, so
+            // a column of one value becomes 0, not ±1 from dividing its rounding error by itself.
+            let eps: f64 = f64::EPSILON;
+            let constant: bool = var <= n * eps * var + (n * stats.mean * eps).powi(2);
+            let scale: f64 = if constant { 0.0 } else { var.sqrt() };
             (stats.mean, if self.with_std { nonzero(scale) } else { 1.0 })
         })?;
         Ok(())

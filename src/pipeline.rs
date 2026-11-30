@@ -143,7 +143,9 @@ impl<M: Model> Model for Pipeline<M> {
     fn try_load_run(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
         let record = models::find_run(dataset, run)?;
         let input: Dataset = self.fit_prep(dataset, &record.target)?;
-        if models::data_hash(&input)? != record.data {
+        // The fit hashed its data after leaving out identifier and constant columns: so here.
+        let reduced: Option<Dataset> = crate::models::trainable(&input, &record.target)?;
+        if models::data_hash(reduced.as_ref().unwrap_or(&input))? != record.data {
             return Err(ModelError::RunMismatch {
                 run: run.into(),
                 reason: format!(

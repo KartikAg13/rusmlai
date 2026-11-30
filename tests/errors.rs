@@ -1,6 +1,8 @@
 //! The error variants no other test reaches, and the hints in the messages: each error says
 //! what went wrong, with the values, and what to do.
 
+mod common;
+
 use rusmlai::metrics::try_log_loss;
 use rusmlai::polars::prelude::{NamedFrom, Series};
 use rusmlai::{prelude::*, steps};
@@ -52,4 +54,200 @@ fn warnings_print_once_and_are_collected() {
     let seen: Vec<String> = take_warnings();
     assert_eq!(seen.iter().filter(|w| w.contains("constant")).count(), 1, "{seen:?}");
     set_warnings(true);
+}
+
+// One test per error variant that no other test or doc example names, each raised through a
+// public `try_*` call and matched by variant. Not reachable from the public API, so not here:
+// the `Polars` wrappers (a Polars failure rusmlai does not cause on purpose),
+// `ModelError::Solve` (an eigendecomposition of a p x p matrix that does not converge) and
+// `ModelError::Split` (nothing in `models` returns a `SplitError`).
+
+fn frame(ds: polars::prelude::DataFrame) -> Dataset {
+    Dataset::new(ds, "")
+}
+
+fn letters(values: &[&str]) -> Dataset {
+    frame(df!("c" => values).unwrap())
+}
+
+#[test]
+fn a_transform_before_fit_is_not_fitted() {
+    let error = OneHotEncoder::new().try_transform(&letters(&["a", "b"])).unwrap_err();
+    assert!(matches!(error, PreprocessError::NotFitted { .. }), "{error}");
+}
+
+#[test]
+fn a_category_fit_never_saw_is_named_at_transform() {
+    let mut encoder = OneHotEncoder::new();
+    encoder.fit(&letters(&["a", "b"]));
+    let error = encoder.try_transform(&letters(&["a", "z"])).unwrap_err();
+    assert!(matches!(&error, PreprocessError::UnknownAtTransform { category: Some(c), .. } if c == "z"), "{error}");
+}
+
+#[test]
+fn a_category_outside_the_given_list_is_named_at_fit() {
+    let error = OrdinalEncoder::new().categories(&[&["a"]]).try_fit(&letters(&["a", "b"])).unwrap_err();
+    assert!(matches!(&error, PreprocessError::UnknownCategory { categories, .. } if categories == "b"), "{error}");
+}
+
+#[test]
+fn one_category_list_per_column() {
+    let error = OneHotEncoder::new().categories(&[&["a"], &["b"]]).try_fit(&letters(&["a"])).unwrap_err();
+    assert!(matches!(error, PreprocessError::InvalidOption { option: "categories", .. }), "{error}");
+}
+
+#[test]
+fn a_target_encoder_fit_without_the_target_says_so() {
+    let mut prep = ColumnTransformer::new().add("te", &["c"], steps![TargetEncoder::new()]);
+    let error = prep.try_fit(&letters(&["a", "b"])).unwrap_err();
+    assert!(matches!(error, PreprocessError::NeedsTarget { step: "TargetEncoder" }), "{error}");
+}
+
+#[test]
+fn a_target_encoder_step_that_fails_in_a_pipeline_passes_its_message_up() {
+    // A target with nulls fails inside the encoder's own fit, and comes out as one step error.
+    let ds = frame(df!("c" => ["a", "b", "a", "b"], "y" => [Some(1.0), None, Some(0.0), Some(1.0)]).unwrap());
+    let mut prep = ColumnTransformer::new().add("te", &["c"], steps![TargetEncoder::new()]);
+    let y = ds.dataframe().column("y").unwrap().as_materialized_series().clone();
+    let error = prep.try_fit_with_target(&ds.select(&["c"]), &y).unwrap_err();
+    assert!(matches!(error, PreprocessError::Step(_)), "{error}");
+}
+
+#[test]
+fn a_transform_without_a_column_fit_saw_names_it() {
+    let ds = frame(df!("x" => [1.0, 2.0], "c" => ["a", "b"]).unwrap());
+    let mut prep = ColumnTransformer::new().add("num", &["x"], steps![StandardScaler::new()]);
+    prep.fit(&ds);
+    let error = prep.try_transform(&ds.select(&["c"])).unwrap_err();
+    assert!(matches!(&error, PreprocessError::MissingColumn { column } if column == "x"), "{error}");
+}
+
+#[test]
+fn an_add_reading_an_unknown_column_is_unknown_column() {
+    let mut prep = ColumnTransformer::new().add("num", &["cgpaa"], steps![StandardScaler::new()]);
+    let error = prep.try_fit(&students().select(&["age", "cgpa"])).unwrap_err();
+    assert!(matches!(error, PreprocessError::UnknownColumn { .. }), "{error}");
+}
+
+#[test]
+fn a_scaler_on_text_wraps_the_dataset_error() {
+    let error = StandardScaler::new().try_fit(&letters(&["a", "b"])).unwrap_err();
+    assert!(matches!(error, PreprocessError::Dataset(DatasetError::ColumnNotNumeric { .. })), "{error}");
+}
+
+#[test]
+fn a_target_with_nulls_does_not_fit() {
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0], "y" => [Some(1.0), None, Some(3.0)]).unwrap());
+    let error = LinearRegression::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::TargetNulls { .. }), "{error}");
+}
+
+#[test]
+fn a_dataset_of_only_the_target_has_no_features() {
+    let error = LinearRegression::new().try_fit(&frame(df!("y" => [1.0, 2.0, 3.0]).unwrap()), "y").unwrap_err();
+    assert!(matches!(error, ModelError::NoFeatures { .. }), "{error}");
+}
+
+#[test]
+fn a_linear_model_refuses_text_and_nulls_in_its_features() {
+    let text = frame(df!("c" => ["a", "b", "c"], "y" => [1.0, 2.0, 3.0]).unwrap());
+    let error = LinearRegression::new().try_fit(&text, "y").unwrap_err();
+    assert!(matches!(error, ModelError::NotNumeric { .. }), "{error}");
+    let nulls = frame(df!("x" => [Some(1.0), None, Some(3.0)], "y" => [1.0, 2.0, 3.0]).unwrap());
+    let error = LinearRegression::new().try_fit(&nulls, "y").unwrap_err();
+    assert!(matches!(error, ModelError::FeatureNulls { .. }), "{error}");
+}
+
+#[test]
+fn a_classifier_refuses_a_continuous_target() {
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [0.5, 1.5, 0.5, 1.5]).unwrap());
+    let error = LogisticRegression::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::ContinuousTarget { .. }), "{error}");
+}
+
+#[test]
+fn a_text_feature_has_at_most_255_categories() {
+    // Each name twice: a column of 300 unique names would be an identifier, which fit leaves out.
+    let names: Vec<String> = (0..600).map(|i| format!("c{}", i % 300)).collect();
+    let y: Vec<f64> = (0..600).map(f64::from).collect();
+    let ds = frame(df!("c" => &names, "y" => &y).unwrap());
+    let error = HistGradientBoostingRegressor::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::TooManyCategories { .. }), "{error}");
+}
+
+#[test]
+fn a_categorical_feature_that_changes_type_is_named() {
+    let ds = frame(df!("c" => ["a", "b", "a", "b"], "y" => [1.0, 2.0, 1.0, 2.0]).unwrap());
+    let mut model = HistGradientBoostingRegressor::new().max_iter(2);
+    model.fit(&ds, "y");
+    let error = model.try_predict(&frame(df!("c" => [1.0, 2.0]).unwrap())).unwrap_err();
+    assert!(matches!(error, ModelError::CategoryType { .. }), "{error}");
+}
+
+#[test]
+fn a_missing_target_wraps_the_dataset_error() {
+    let error = LinearRegression::new().try_fit(&frame(df!("x" => [1.0, 2.0]).unwrap()), "y").unwrap_err();
+    assert!(matches!(error, ModelError::Dataset(DatasetError::ColumnNotFound { .. })), "{error}");
+}
+
+#[test]
+fn a_pipeline_wraps_its_preprocessing_error() {
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0], "y" => [1.0, 2.0, 3.0]).unwrap());
+    let prep = ColumnTransformer::new().add("num", &["nope"], steps![StandardScaler::new()]);
+    let error = Pipeline::new(prep, LinearRegression::new()).try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::Preprocess(PreprocessError::UnknownColumn { .. })), "{error}");
+}
+
+#[test]
+fn a_run_needs_a_cache_and_must_exist() {
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.1, 6.0]).unwrap());
+    let error = LinearRegression::new().try_load_run(&ds, "r01").unwrap_err();
+    assert!(matches!(error, ModelError::NoCache), "{error}");
+    let error = ds.try_journal().unwrap_err();
+    assert!(matches!(error, ModelError::NoCache), "{error}");
+
+    let csv = common::scratch_csv("errors-run");
+    let ds = read_csv(&csv).select(&["age", "cgpa"]).dropna(&[]);
+    LinearRegression::new().fit(&ds, "cgpa");
+    let error = LinearRegression::new().try_load_run(&ds, "r99").unwrap_err();
+    assert!(matches!(error, ModelError::RunNotFound { .. }), "{error}");
+}
+
+#[test]
+fn a_saved_file_loads_only_as_its_own_model() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors-load");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.1, 6.0]).unwrap());
+    let mut model = LinearRegression::new();
+    model.fit(&ds, "y");
+    model.save(dir.join("linear.model"));
+
+    let error = Ridge::try_load_from(dir.join("linear.model")).unwrap_err();
+    assert!(matches!(error, ModelError::RunMismatch { .. }), "{error}");
+    let error = LinearRegression::try_load_from(dir.join("missing.model")).unwrap_err();
+    assert!(matches!(error, ModelError::Io(_)), "{error}");
+
+    // The right header around JSON that does not parse: a tampered file.
+    let mut bytes: Vec<u8> = b"RUSMLAI\0".to_vec();
+    bytes.extend(1u32.to_le_bytes());
+    bytes.extend(9u64.to_le_bytes());
+    bytes.extend(b"{not json");
+    std::fs::write(dir.join("tampered.model"), bytes).unwrap();
+    let error = LinearRegression::try_load_from(dir.join("tampered.model")).unwrap_err();
+    assert!(matches!(error, ModelError::Learned(_)), "{error}");
+}
+
+// A chained chart option fails at the caller's line (a panic), so these two variants never
+// come back as values. A panicking figure draws and writes nothing.
+
+#[test]
+#[should_panic(expected = ".cmap(): ")]
+fn an_unknown_color_map_is_an_invalid_option() {
+    let _ = students().heatmap("batch", "passed", "", "").cmap("no-such-map");
+}
+
+#[test]
+#[should_panic(expected = "does not work on a")]
+fn an_option_a_chart_does_not_take_is_refused() {
+    let _ = students().pie("batch").xlim(0.0, 1.0);
 }

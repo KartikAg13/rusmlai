@@ -97,7 +97,11 @@ impl XgbParams {
     fn base_margin(&self) -> Option<f64> {
         let score: f64 = self.base_score?;
         Some(match self.objective.as_str() {
-            "binary:logistic" => (score / (1.0 - score)).ln(),
+            // XGBoost clamps it into [1e-6, 1 - 1e-6] (`kRtEps`), so 0 and 1 stay finite.
+            "binary:logistic" => {
+                let p: f64 = score.clamp(1e-6, 1.0 - 1e-6);
+                (p / (1.0 - p)).ln()
+            }
             "count:poisson" | "reg:gamma" | "reg:tweedie" => score.ln(),
             _ => score,
         })
@@ -162,6 +166,15 @@ impl Library for XgbParams {
             "reg:pseudohubererror" => Loss::PseudoHuber(y, self.huber_slope),
             "count:poisson" if y.iter().all(|v| *v >= 0.0) => Loss::Poisson(y, self.max_delta_step.unwrap_or(0.7)),
             "count:poisson" => return Err(refuse("\"count:poisson\" only with a target of 0 or more")),
+            // XGBoost refuses this one ("`base_score` must be greater than 0 for gamma
+            // regression"); with poisson and tweedie it predicts 0 or NaN, as here.
+            "reg:gamma" if self.base_score.is_some_and(|p| p <= 0.0) => {
+                return Err(ModelError::InvalidSetting {
+                    setting: "base_score",
+                    value: self.base_score.unwrap_or_default().to_string(),
+                    expected: "a number above 0 for \"reg:gamma\", as in XGBoost",
+                });
+            }
             "reg:gamma" if y.iter().all(|v| *v > 0.0) => Loss::Gamma(y),
             "reg:gamma" => return Err(refuse("\"reg:gamma\" only with a target above 0 in every row")),
             "reg:tweedie" if y.iter().all(|v| *v >= 0.0) => Loss::Tweedie(y, self.tweedie_variance_power),
@@ -171,6 +184,13 @@ impl Library for XgbParams {
     }
 
     fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
+        if self.objective == "binary:logistic" && self.base_score.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
+            return Err(ModelError::InvalidSetting {
+                setting: "base_score",
+                value: self.base_score.unwrap_or_default().to_string(),
+                expected: "a probability from 0 to 1 for the logistic loss, as in XGBoost",
+            });
+        }
         match (self.objective.as_str(), classes) {
             ("binary:logistic", 2) => Ok(Loss::Binary(y, [1.0, self.scale_pos_weight])),
             // Like XGBoost's scikit-learn wrapper: more than two classes take softprob.
@@ -740,7 +760,9 @@ pub(crate) mod tests {
             }
         };
         let failed: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
-        let check = |name: &str, target: &str, fit: &mut dyn FnMut(&Dataset, &Dataset) -> (usize, Vec<f64>), want: Want| {
+        /// One fit on (train, eval) rows: the rounds it kept and its predictions.
+        type Fit<'a> = dyn FnMut(&Dataset, &Dataset) -> (usize, Vec<f64>) + 'a;
+        let check = |name: &str, target: &str, fit: &mut Fit<'_>, want: Want| {
             let x: Dataset = features(&ds, target);
             let (train, eval): (Dataset, Dataset) = (x.iloc(0..300), x.iloc(300..400));
             let (n_iter, preds): (usize, Vec<f64>) = fit(&train, &eval);

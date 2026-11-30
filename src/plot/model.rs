@@ -653,3 +653,60 @@ impl CalibrationDisplay {
         Ok(line("CalibrationDisplay", texts, &points, Some((0.0, 1.0)), csv))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use polars::prelude::NamedFrom;
+
+    use super::*;
+    use crate::{metrics::roc_auc_score, plot::result::PlotResult};
+
+    /// `figure`, drawn once: `svg` turns off the save a dropped figure does.
+    fn quiet(figure: Figure) -> Figure {
+        let _ = figure.svg();
+        figure
+    }
+
+    fn points(figure: &Figure) -> Vec<(f64, f64)> {
+        match &figure.chart.body {
+            Body::Xy { points, .. } => points.iter().map(|&(x, y, _)| (x, y)).collect(),
+            _ => panic!("not this chart's body"),
+        }
+    }
+
+    #[test]
+    fn the_confusion_matrix_holds_the_counts_and_normalized_rows_sum_to_one() {
+        let y_true = Series::new("y".into(), ["a", "a", "a", "b", "b"]);
+        let y_pred = Series::new("p".into(), ["a", "b", "a", "b", "b"]);
+        let grid = |normalize: &str| match &quiet(ConfusionMatrixDisplay::from_predictions(&y_true, &y_pred, normalize)).chart.body {
+            Body::Matrix { result: PlotResult::Matrix { grid, .. }, .. } => grid.clone(),
+            _ => panic!("not this chart's body"),
+        };
+        assert_eq!(grid(""), [[2.0, 1.0], [0.0, 2.0]]); // rows are true labels, as in scikit-learn
+        for row in grid("true") {
+            assert!((row.iter().sum::<f64>() - 1.0).abs() < 1e-12, "{row:?}");
+        }
+    }
+
+    #[test]
+    fn the_roc_curve_runs_from_the_origin_to_one_one_and_its_area_is_the_auc() {
+        let y = Series::new("y".into(), [0, 0, 1, 1, 0, 1]);
+        let score = Series::new("s".into(), [0.1, 0.4, 0.35, 0.8, 0.2, 0.9]);
+        let figure: Figure = quiet(RocCurveDisplay::from_predictions(&y, &score, ""));
+        let line: Vec<(f64, f64)> = points(&figure);
+        assert_eq!((line[0], *line.last().unwrap()), ((0.0, 0.0), (1.0, 1.0)));
+        assert!(line.windows(2).all(|w| w[0].0 <= w[1].0 && w[0].1 <= w[1].1), "{line:?}");
+        let auc: f64 = roc_auc_score(&y, &score);
+        assert_eq!(figure.chart.texts.subtitle, format!("AUC = {}", crate::plot::svg::format_value(auc)));
+    }
+
+    #[test]
+    fn the_precision_recall_curve_walks_recall_from_zero_to_one() {
+        let y = Series::new("y".into(), [0, 0, 1, 1, 0, 1]);
+        let score = Series::new("s".into(), [0.1, 0.4, 0.35, 0.8, 0.2, 0.9]);
+        let line: Vec<(f64, f64)> = points(&quiet(PrecisionRecallDisplay::from_predictions(&y, &score, "")));
+        assert_eq!((line[0].0, line.last().unwrap().0), (0.0, 1.0));
+        assert!(line.windows(2).all(|w| w[0].0 <= w[1].0), "{line:?}");
+        assert!(line.iter().all(|&(_, p)| (0.0..=1.0).contains(&p)));
+    }
+}

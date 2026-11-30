@@ -227,6 +227,8 @@ impl Transform for SimpleImputer {
                 continue;
             }
             let fill: Expr = match self.strategy.as_str() {
+                // scikit-learn: 0 for an all-missing number column; a text column stays missing.
+                _ if empty && dtype.is_string() => lit(polars::prelude::NULL).cast(DataType::String),
                 _ if empty => lit(0),
                 "mean" => lit(dataset.try_numeric_stats(&column)?.mean),
                 "median" => lit(dataset.try_numeric_stats(&column)?.median),

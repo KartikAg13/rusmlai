@@ -1088,13 +1088,18 @@ impl Dataset {
     /// assert ds["age"].clip(lower=20).tolist()[:3] == [20, 20, 21]
     /// ```
     pub fn clip(&self, lower: f64, upper: f64) -> Dataset {
+        // pandas swaps bounds given the wrong way round.
+        let (lower, upper): (f64, f64) = if lower > upper { (upper, lower) } else { (lower, upper) };
         let held = |c: &str| -> Expr {
             let mut e: Expr = col(c);
+            // Polars orders NaN above every number, so `NaN > upper` holds: keep NaN as NaN.
+            let float: bool = self.dataframe.column(c).is_ok_and(|column| column.dtype().is_float());
+            let above: Expr = if float { col(c).gt(lit(upper)).and(col(c).is_not_nan()) } else { col(c).gt(lit(upper)) };
             if lower > f64::NEG_INFINITY {
                 e = when(col(c).lt(lit(lower))).then(lit(lower)).otherwise(e);
             }
             if upper < f64::INFINITY {
-                e = when(col(c).gt(lit(upper))).then(lit(upper)).otherwise(e);
+                e = when(above).then(lit(upper)).otherwise(e);
             }
             e
         };
@@ -1129,7 +1134,13 @@ impl Dataset {
         let scale: f64 = 10f64.powi(decimals as i32);
         let round = |c: &Column| -> Result<Column, DatasetError> {
             match c.dtype().is_float() {
-                true => Ok(c.cast(&DataType::Float64)?.f64()?.apply_values(|v| (v * scale).round_ties_even() / scale).into_column()),
+                // In f64, then back to the column's own type: pandas keeps a float32 a float32.
+                true => Ok(c
+                    .cast(&DataType::Float64)?
+                    .f64()?
+                    .apply_values(|v| (v * scale).round_ties_even() / scale)
+                    .into_column()
+                    .cast(c.dtype())?),
                 false => Ok(c.clone()),
             }
         };

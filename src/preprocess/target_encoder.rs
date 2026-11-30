@@ -350,7 +350,9 @@ impl TargetEncoder {
             counts[c] += 1.0;
         }
         match self.smooth {
-            Some(m) => (0..k).map(|c| (sums[c] + m * mean) / (counts[c] + m)).collect(),
+            // A category these rows never hold gets the prior, as in scikit-learn: with
+            // `smooth(0.0)` its 0 / 0 would be NaN.
+            Some(m) => (0..k).map(|c| if counts[c] == 0.0 { mean } else { (sums[c] + m * mean) / (counts[c] + m) }).collect(),
             None => {
                 let means: Vec<f64> = (0..k).map(|c| sums[c] / counts[c]).collect();
                 let mut squares: Vec<f64> = vec![0.0; k];

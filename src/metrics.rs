@@ -712,6 +712,13 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
                     expected: "\"micro\", \"macro\" or \"weighted\" for more than two labels",
                 });
             }
+            // One label, 0 or false: scikit-learn's default positive class 1 (true) has no
+            // rows, so every score is 0 (it warns too).
+            let number: bool = y_true.dtype().is_primitive_numeric() || y_true.dtype().is_bool();
+            if pos_label.is_empty() && labels.len() == 1 && number && (labels[0] == "false" || labels[0].parse::<f64>() == Ok(0.0)) {
+                warn(format_args!("{average} scores are 0: y_true and y_pred hold only the negative label {}", labels[0]));
+                return Ok(0.0);
+            }
             // The labels are sorted, so the greater one is last.
             let i: usize = if pos_label.is_empty() {
                 labels.len() - 1

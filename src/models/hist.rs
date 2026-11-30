@@ -948,8 +948,8 @@ struct Scratch {
 }
 
 /// The buckets marked in `seen`, ascending.
-fn marked(seen: [u64; 4]) -> impl Iterator<Item = usize> {
-    seen.into_iter().enumerate().flat_map(|(k, mut word)| {
+fn marked(seen: &[u64]) -> impl Iterator<Item = usize> + '_ {
+    seen.iter().copied().enumerate().flat_map(|(k, mut word)| {
         std::iter::from_fn(move || {
             (word != 0).then(|| {
                 let bit: usize = word.trailing_zeros() as usize;
@@ -1797,8 +1797,18 @@ impl Grower<'_> {
             self.scan(f, h, 0..slots, total, rows.len() as f64, sums, best);
             h.fill(0.0);
         } else {
-            let mut seen: [u64; 4] = [0; 4];
+            // One bit per bucket: on the stack up to 256 buckets (one-byte codes), else on the
+            // heap, since two-byte codes reach 65,535.
+            let mut small: [u64; 4] = [0; 4];
+            let mut large: Vec<u64> = Vec::new();
+            let seen: &mut [u64] = if slots <= 256 {
+                &mut small
+            } else {
+                large.resize(slots.div_ceil(64), 0);
+                &mut large
+            };
             self.fill(f, rows, along, h, |bin| seen[bin >> 6] |= 1 << (bin & 63));
+            let seen: &[u64] = seen;
             // One bucket only: nothing to split on, as for most features of a small node.
             if seen.iter().map(|word| word.count_ones()).sum::<u32>() > 1 {
                 self.scan(f, h, marked(seen), total, rows.len() as f64, sums, best);

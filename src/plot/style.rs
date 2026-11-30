@@ -994,6 +994,9 @@ impl Figure {
     #[track_caller]
     pub fn order(self, names: &[&str]) -> Self {
         self.set(".order", |s, chart| {
+            if names.is_empty() {
+                return Err(invalid(".order", "name at least one category to draw".to_string()));
+            }
             for name in names {
                 known(".order", name, chart.categories(false))?;
             }
@@ -1050,6 +1053,9 @@ impl Figure {
                     ".hue_order",
                     "this chart has no hue groups".to_string(),
                 ));
+            }
+            if names.is_empty() {
+                return Err(invalid(".hue_order", "name at least one hue group to draw".to_string()));
             }
             for name in names {
                 known(".hue_order", name, chart.categories(true))?;

@@ -283,6 +283,13 @@ pub struct BaggingClassifier<M: Classifier> {
 
 bagging_settings!(BaggingClassifier, Classifier);
 
+/// A bag of the default `M`, so that [`Model::load`] can make one to fill.
+impl<M: Classifier + Clone + Send + Sync + Default> Default for BaggingClassifier<M> {
+    fn default() -> Self {
+        Self::new(M::default())
+    }
+}
+
 impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
     /// 10 copies of `estimator`, each on a bootstrap sample of the rows.
     pub fn new(estimator: M) -> Self {
@@ -459,6 +466,13 @@ pub struct BaggingRegressor<M: Regressor> {
 }
 
 bagging_settings!(BaggingRegressor, Regressor);
+
+/// A bag of the default `M`, so that [`Model::load`] can make one to fill.
+impl<M: Regressor + Clone + Send + Sync + Default> Default for BaggingRegressor<M> {
+    fn default() -> Self {
+        Self::new(M::default())
+    }
+}
 
 impl<M: Regressor + Clone + Send + Sync> BaggingRegressor<M> {
     /// 10 copies of `estimator`, each on a bootstrap sample of the rows.

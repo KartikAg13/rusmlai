@@ -133,10 +133,14 @@ impl Dataset {
                 .filter(|c| is_numeric(c) && !identifier(c) && Some(c) != hue.as_ref())
                 .collect()
         } else {
+            let mut named: Vec<String> = Vec::new();
             for column in columns {
                 self.try_numeric_stats(column)?;
+                if !named.iter().any(|c| c == column) {
+                    named.push(column.to_string()); // a column named twice is drawn once
+                }
             }
-            columns.iter().map(|c| c.to_string()).collect()
+            named
         };
         if numeric.is_empty() {
             return Err(PlotError::EmptyResult("the numeric columns".to_string()));

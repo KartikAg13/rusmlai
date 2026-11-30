@@ -661,9 +661,13 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
                 if at == 0 || at == n - 1 {
                     return value(at);
                 }
+                // cdf[at - 1] <= threshold < cdf[at]: interpolate across row `at`'s weight, or
+                // take the lower value when that weight is below 1. Checked against LightGBM
+                // 4.7 on 300 random weighted cases (it was cdf[at]..cdf[at + 1], which can fall
+                // below the smallest value).
                 let (v1, v2): (f64, f64) = (value(at - 1), value(at));
-                match cdf[at + 1] - cdf[at] >= 1.0 {
-                    true => (threshold - cdf[at]) / (cdf[at + 1] - cdf[at]) * (v2 - v1) + v1,
+                match cdf[at] - cdf[at - 1] >= 1.0 {
+                    true => (threshold - cdf[at - 1]) / (cdf[at] - cdf[at - 1]) * (v2 - v1) + v1,
                     false => v1,
                 }
             }
@@ -1641,8 +1645,8 @@ macro_rules! boosting_settings {
             }
 
             /// The least a split must take off the loss to be made, 0 or more. Default 0.
-            /// LightGBM's `min_split_gain`; XGBoost's `gamma` is half of it. scikit-learn has
-            /// none.
+            /// LightGBM's `min_split_gain`, XGBoost's `gamma` (the same threshold on the same
+            /// gain). scikit-learn has none.
             #[track_caller]
             pub fn min_split_gain(mut self, min_split_gain: f64) -> Self {
                 at_least_zero("min_split_gain", min_split_gain);

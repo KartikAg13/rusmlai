@@ -642,7 +642,13 @@ impl Model for $name {
                     let off: f64 = y - total / rows;
                     (residual + error * error, spread + off * off)
                 });
-            self.oob_score_ = Some(1.0 - residual / spread);
+            // A constant target scores 1 when predicted exactly, else 0, as `r2_score` and
+            // scikit-learn do, not 0 / 0.
+            self.oob_score_ = Some(match (spread, residual) {
+                (0.0, 0.0) => 1.0,
+                (0.0, _) => 0.0,
+                _ => 1.0 - residual / spread,
+            });
         }
         self.n_features_in_ = bins.names.len();
         self.feature_names_in_ = bins.names;

@@ -739,6 +739,10 @@ pub(crate) fn numeric_target<'a>(
 ///
 /// [`ColumnRole::left_out`]: crate::metadata::dataset::role::ColumnRole::left_out
 pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+    // A role comes with the stats. A column without them yet (a preprocessed one, in a
+    // `Pipeline`) would read as a feature, so the same rows could train on other columns
+    // depending on what ran before: compute the missing ones first, in one pass.
+    dataset.try_fill_stats()?;
     let (mut kept, mut out): (Vec<String>, Vec<(String, &'static str)>) = (Vec::new(), Vec::new());
     for name in dataset.columns() {
         let role = dataset.try_column_info(&name)?.role();

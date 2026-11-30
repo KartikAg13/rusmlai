@@ -639,13 +639,25 @@ pub(crate) fn render_xy(
             escape(&hover)
         ));
     }
-    if let Some((a, b)) = fit {
+    // The part of the line inside the plot, as `qqplot` draws its line: clamping each end to
+    // `.ylim` would bend its slope. No line when none of it is inside.
+    let visible = |(a, b): (f64, f64)| -> Option<(f64, f64)> {
+        let (from, to): (f64, f64) = match b {
+            0.0 => ((y_lo..=y_hi).contains(&a)).then_some((x_lo, x_hi))?,
+            _ => {
+                let (p, q): (f64, f64) = ((y_lo - a) / b, (y_hi - a) / b);
+                (x_lo.max(p.min(q)), x_hi.min(p.max(q)))
+            }
+        };
+        (from <= to).then_some((from, to))
+    };
+    if let Some(((a, b), (from, to))) = fit.and_then(|line| Some((line, visible(line)?))) {
         out.push_str(&format!(
             r##"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-width="2.5"><title>{} = {} + {} × {}</title></line>"##,
-            xscale.x(x_lo),
-            scale.y(a + b * x_lo),
-            xscale.x(x_hi),
-            scale.y(a + b * x_hi),
+            xscale.x(from),
+            scale.y(a + b * from),
+            xscale.x(to),
+            scale.y(a + b * to),
             theme.fit,
             escape(&texts.y),
             svg::format_value(a),

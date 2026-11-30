@@ -1,0 +1,217 @@
+//! One test per bug found by the 2026-11-29 review (`review_hydrogen.md`), each failing
+//! before its fix: crashes, wrong numbers, the `Pipeline` cache, and small differences from
+//! scikit-learn, pandas, XGBoost and LightGBM. The expected values come from those libraries.
+
+mod common;
+
+use rusmlai::polars::prelude::{Column, DataFrame, DataType, NamedFrom, Series, lit};
+use rusmlai::plot::error::PlotError;
+use rusmlai::{prelude::*, steps};
+
+fn frame(df: DataFrame) -> Dataset {
+    Dataset::new(df, "")
+}
+
+/// 597 distinct x, 3 missing, and a target that steps at 150: with `max_bins` 600 every value is its own
+/// two-byte bucket, and the impure nodes below the root take the path for nodes with fewer
+/// rows than buckets, which marked buckets in a 256-bit set.
+fn wide() -> Dataset {
+    let x: Vec<f64> = (0..600).map(f64::from).collect();
+    let y: Vec<f64> = x.iter().map(|v| if *v < 150.0 { 0.0 } else { 100.0 + v % 5.0 }).collect();
+    // Three missing values (all with y = 0): the missing bucket is the last one, 600.
+    let x: Vec<f64> = x.iter().map(|v| if [10.0, 20.0, 30.0].contains(v) { f64::NAN } else { *v }).collect();
+    frame(df!("x" => &x, "y" => &y).unwrap())
+}
+
+#[test]
+fn trees_with_more_than_256_buckets_grow_small_nodes() {
+    let ds: Dataset = wide();
+    let mut shallow: DecisionTreeRegressor = DecisionTreeRegressor::new().max_bins(600).max_depth(3);
+    shallow.fit(&ds, "y");
+    let mut full: DecisionTreeRegressor = DecisionTreeRegressor::new().max_bins(600);
+    full.fit(&ds, "y");
+    assert_eq!(full.score(&ds, "y"), 1.0, "one bucket per value: a full tree learns every row");
+    let mut boosted: XGBRegressor = XGBRegressor::new().max_bin(600).n_estimators(5).max_depth(3);
+    boosted.fit(&ds, "y");
+    assert!(boosted.score(&ds, "y") > 0.9);
+}
+
+#[test]
+fn kbins_whose_bins_are_all_too_narrow_put_every_row_in_bin_0() {
+    // scikit-learn 1.9 (ordinal): bin_edges_ [0.0], n_bins_ 0, every row 0 (one-hot crashes there).
+    let ds: Dataset = frame(df!("x" => [0.0, 1e-9, 2e-9, 3e-9, 4e-9, 5e-9]).unwrap());
+    let mut kbins: KBinsDiscretizer = KBinsDiscretizer::new().n_bins(3).strategy("quantile").encode("ordinal");
+    assert_eq!(kbins.fit_transform(&ds).to_list("x"), [0.0; 6]);
+    assert_eq!(kbins.n_bins_["x"], 0);
+    let _ = KBinsDiscretizer::new().n_bins(3).strategy("quantile").fit_transform(&ds); // one-hot: no panic
+}
+
+#[test]
+fn lgbm_weighted_quantile_interpolates_inside_the_values() {
+    // lightgbm 4.7: LGBMRegressor(objective="quantile", alpha=0.1, n_estimators=1,
+    // min_child_samples=100).fit(X, y, sample_weight=w).predict(X) == 3.0000002
+    let ds: Dataset = frame(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [0.0, 10.0, 20.0, 100.0]).unwrap());
+    let mut model: LGBMRegressor = LGBMRegressor::new().objective("quantile").alpha(0.1).n_estimators(1).min_child_samples(100);
+    model.try_train_weighted(&ds, "y", &[1.0, 1.0, 1.0, 10.0]).unwrap().unwrap();
+    let predicted: f64 = model.predict(&ds).f64().unwrap().get(0).unwrap();
+    assert!((predicted - 3.0).abs() < 1e-5, "{predicted}");
+
+    let error = LGBMRegressor::new().objective("quantile").alpha(1.5).try_fit(&wide(), "y").unwrap_err();
+    assert!(matches!(error, ModelError::InvalidSetting { setting: "alpha", .. }), "{error}");
+}
+
+#[test]
+fn a_target_encoder_with_smooth_0_gives_an_unseen_category_the_prior() {
+    // scikit-learn: TargetEncoder(smooth=0.0, cv=2, shuffle=False) -> [0.0, 0.0, 0.5, 0.5]
+    let ds: Dataset = frame(df!("c" => ["a", "a", "a", "b"], "y" => [0i64, 1, 0, 1]).unwrap());
+    let mut encoder: TargetEncoder = TargetEncoder::new().smooth(0.0).cv(2).shuffle(false);
+    assert_eq!(encoder.fit_transform(&ds, "y").to_list("c"), [0.0, 0.0, 0.5, 0.5]);
+}
+
+#[test]
+fn clip_keeps_nan_and_swaps_bounds_given_the_wrong_way_round() {
+    // pandas: s.clip(2, 8) == s.clip(8, 2) == [2.0, 5.0, 8.0, NaN]
+    let ds: Dataset = frame(df!("v" => [1.0, 5.0, 10.0, f64::NAN]).unwrap());
+    for (lower, upper) in [(2.0, 8.0), (8.0, 2.0)] {
+        let held: Vec<f64> = ds.clip(lower, upper).to_list("v");
+        assert_eq!(held[..3], [2.0, 5.0, 8.0], "clip({lower}, {upper})");
+        assert!(held[3].is_nan(), "clip({lower}, {upper}): {held:?}");
+    }
+}
+
+#[test]
+fn value_counts_leaves_nan_out() {
+    // pandas: Series([1.0, 2.0, nan, nan]).value_counts() == {1.0: 1, 2.0: 1}
+    let ds: Dataset = frame(df!("a" => [1.0, 2.0, f64::NAN, f64::NAN]).unwrap());
+    let counts: Dataset = ds.value_counts("a", false);
+    assert_eq!(counts.height(), 2, "{counts}");
+    assert!(counts.to_list("a").iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn round_keeps_float32() {
+    let ds: Dataset = frame(DataFrame::new(2, vec![Column::new("v".into(), [1.25f32, 2.5])]).unwrap());
+    let rounded: Dataset = ds.round(1);
+    assert_eq!(rounded.dataframe().column("v").unwrap().dtype(), &DataType::Float32);
+    assert_eq!(rounded.to_list("v"), [f64::from(1.2f32), 2.5]);
+}
+
+#[test]
+fn a_regplot_line_cut_by_ylim_keeps_its_slope() {
+    // y = x for x in 0..3, shown for y in 1..2: the line runs from (1, 1) to (2, 2). The plot
+    // spans x 0..3 over pixels 72..684 and y 1..2 over pixels 399..114; clamping each end
+    // drew (0, 1)-(3, 2) instead, a slope of 1/3.
+    let ds: Dataset = frame(df!("x" => [0.0, 1.0, 2.0, 3.0], "y" => [0.0, 1.0, 2.0, 3.0]).unwrap());
+    let svg: String = ds.regplot("x", "y", "").ylim(1.0, 2.0).svg();
+    let line: &str = svg.split("<line").find(|l| l.contains("<title>y = ")).unwrap();
+    let at = |name: &str| -> f64 { line.split(&format!("{name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap() };
+    let x_of = |x: f64| 72.0 + x * (684.0 - 72.0) / 3.0;
+    assert!((at("x1") - x_of(1.0)).abs() < 0.5 && (at("x2") - x_of(2.0)).abs() < 0.5, "{line}");
+    assert!((at("y1") - 399.0).abs() < 0.5 && (at("y2") - 114.0).abs() < 0.5, "{line}");
+}
+
+#[test]
+#[should_panic(expected = ".hue_order(): name at least one hue group")]
+fn an_empty_hue_order_is_refused() {
+    let ds: Dataset = frame(df!("x" => [1.0, 2.0, 3.0, 2.5], "h" => ["a", "b", "a", "b"]).unwrap());
+    let _ = ds.kdeplot("x", "h").hue_order(&[]); // drew NaN and inf coordinates
+}
+
+#[test]
+fn a_pairplot_column_named_twice_is_drawn_once() {
+    let ds: Dataset = frame(df!("x1" => [1.0, 2.0, 3.0], "x2" => [3.0, 1.0, 2.0]).unwrap());
+    let twice: String = ds.pairplot(&["x1", "x1"], "").svg();
+    let once: String = ds.pairplot(&["x1"], "").svg();
+    assert_eq!(twice.matches(">x1<").count(), once.matches(">x1<").count());
+}
+
+#[test]
+fn a_hist_whose_hue_is_always_missing_has_nothing_to_draw() {
+    let ds: Dataset = frame(df!("x" => [1.0, 2.0, 3.0], "h" => [None::<&str>, None, None]).unwrap());
+    assert!(matches!(ds.try_hist("x", "h", 10), Err(PlotError::EmptyResult(_))));
+}
+
+#[test]
+fn a_pipeline_with_a_target_encoder_uses_the_model_cache() {
+    let csv = common::scratch_csv("regressions-te-cache");
+    let ds: Dataset = read_csv(&csv).select(&["batch", "age", "cgpa"]).dropna(&[]);
+    let pipeline = || {
+        let prep = ColumnTransformer::new()
+            .add("te", &["batch"], steps![TargetEncoder::new().target_type("continuous")])
+            .add("num", &["age"], steps![StandardScaler::new()]);
+        Pipeline::new(prep, LinearRegression::new())
+    };
+    let mut first = pipeline();
+    first.fit(&ds, "cgpa");
+    assert!(first.model.run().is_some(), "the encoder's output lost the CSV's path");
+    // And the run loads back: the same cross-fitted encodings hash the same.
+    let mut loaded = pipeline();
+    loaded.try_load_run(&ds, "r01").unwrap();
+    assert_eq!(loaded.model.coef_, first.model.coef_);
+}
+
+/// A passthrough constant column: fit leaves it out whether or not its stats existed before,
+/// and `load_run` hashes the same columns. It was left out only when something had computed
+/// its stats, so a fresh read trained on other columns and refused to load its own run.
+#[test]
+fn a_pipeline_leaves_out_the_same_columns_on_every_run() {
+    let csv = common::scratch_csv("regressions-roles");
+    let load = || read_csv(&csv).select(&["age", "cgpa"]).dropna(&[]).assign(&[("k", lit(1.0))]);
+    let pipeline = || {
+        let prep = ColumnTransformer::new().add("num", &["age"], steps![StandardScaler::new()]).remainder("passthrough");
+        Pipeline::new(prep, LinearRegression::new())
+    };
+    let ds: Dataset = load();
+    let _ = ds.try_role("k"); // something earlier computed k's stats
+    let mut first = pipeline();
+    first.fit(&ds, "cgpa");
+    let mut fresh = pipeline();
+    fresh.fit(&load(), "cgpa");
+    assert_eq!(fresh.model.feature_names_in_, first.model.feature_names_in_);
+    assert_eq!(first.model.feature_names_in_, ["num__age"]);
+    pipeline().try_load_run(&load(), "r01").unwrap();
+}
+
+#[test]
+fn a_forest_oob_score_of_a_constant_target_is_1() {
+    // scikit-learn: RandomForestRegressor(oob_score=True) on y = [5.0] * 6 -> oob_score_ 1.0
+    let ds: Dataset = frame(df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "y" => [5.0; 6]).unwrap());
+    let mut forest: RandomForestRegressor = RandomForestRegressor::new().n_estimators(20).oob_score(true);
+    forest.fit(&ds, "y");
+    assert_eq!(forest.oob_score_, Some(1.0));
+}
+
+#[test]
+fn f1_of_only_the_negative_label_is_0() {
+    // scikit-learn: f1_score([0] * 5, [0] * 5) == 0.0 (pos_label 1 has no rows); [1] * 5 -> 1.0
+    let zeros = Series::new("y".into(), [0i64; 5]);
+    let ones = Series::new("y".into(), [1i64; 5]);
+    assert_eq!(f1_score(&zeros, &zeros, "", "binary"), 0.0);
+    assert_eq!(f1_score(&ones, &ones, "", "binary"), 1.0);
+}
+
+#[test]
+fn xgb_clamps_a_logistic_base_score_of_0_and_refuses_one_below_0() {
+    // xgboost 3.4: XGBClassifier(base_score=0.0, n_estimators=3) predicts 6.05e-6 for every
+    // row (it starts at 1e-6); -0.5 is an error. The log of 0 used to pin every row to 0.
+    let ds: Dataset = frame(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [0i64, 0, 1, 1]).unwrap());
+    let mut model: XGBClassifier = XGBClassifier::new().base_score(0.0).n_estimators(3);
+    model.fit(&ds, "y");
+    let p: Vec<f64> = model.predict_proba(&ds).to_list("1");
+    assert!(p.iter().all(|v| (v - 6.05e-6).abs() < 1e-7), "{p:?}");
+    let error = XGBClassifier::new().base_score(-0.5).try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::InvalidSetting { setting: "base_score", .. }), "{error}");
+    // XGBoost: "`base_score` must be greater than 0 for gamma regression".
+    let positive: Dataset = frame(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [1.0, 2.0, 3.0, 4.0]).unwrap());
+    let error = XGBRegressor::new().objective("reg:gamma").base_score(0.0).try_fit(&positive, "y").unwrap_err();
+    assert!(matches!(error, ModelError::InvalidSetting { setting: "base_score", .. }), "{error}");
+}
+
+#[test]
+fn an_all_missing_text_column_kept_by_the_imputer_stays_missing() {
+    // scikit-learn: SimpleImputer(strategy="most_frequent", keep_empty_features=True) on an
+    // all-None object column gives None, a number column 0.
+    let ds: Dataset = frame(df!("s" => [None::<&str>, None], "x" => [1.0, 2.0]).unwrap());
+    let out: Dataset = SimpleImputer::new().strategy("most_frequent").keep_empty_features(true).fit_transform(&ds);
+    assert_eq!(out.dataframe().column("s").unwrap().null_count(), 2, "{out}");
+}

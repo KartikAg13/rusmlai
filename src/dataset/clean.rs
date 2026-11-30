@@ -518,9 +518,10 @@ impl Dataset {
 
     /// [`Dataset::value_counts`], or the unknown column.
     pub fn try_value_counts(&self, column: &str, normalize: bool) -> Result<Dataset, DatasetError> {
-        self.column(column)?;
+        // NaN is missing, as everywhere here: pandas leaves it out (dropna=True).
+        let present: Expr = self.present(column)?;
         let counted: LazyFrame = (self.lazy())
-            .filter(col(column).is_not_null())
+            .filter(present)
             .group_by_stable([col(column)])
             .agg([len().alias("count")])
             .sort_by_exprs(

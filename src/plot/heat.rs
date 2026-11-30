@@ -1,6 +1,6 @@
 //! `heatmap` and `corrplot`: a grid of colored cells.
 
-use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit};
+use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit, when};
 
 use crate::utils::col;
 use crate::{
@@ -501,8 +501,10 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
             let finite: bool = [stats.mean, stats.variance, stats.min, stats.max]
                 .iter()
                 .all(|v| v.is_finite());
+            // A constant column has no correlation: NaN, as in pandas, not its rounding error
+            // divided by itself (the cached variance of one value repeated is not always 0).
             (finite && dataset.try_column_info(c).ok()?.null_count == 0)
-                .then_some((stats.mean, stats.variance))
+                .then_some((stats.mean, if stats.min == stats.max { f64::NAN } else { stats.variance }))
         })
         .collect();
     let freedom: f64 = dataset.metadata.height as f64 - 1.0;
@@ -544,16 +546,17 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
 }
 
 /// Σ(da·db) / √(Σda² · Σdb²) over the rows where `a` and `b` are both present, two passes. A
-/// constant column gives 0 / 0 = NaN (no correlation), not 0.
+/// column with one value in those rows gives NaN (no correlation), as in pandas: tested as
+/// max = min, because its mean can round one ulp away and leave noise ÷ noise instead of 0 / 0.
 pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     let finite = |c: &str| col(c).cast(DataType::Float64).is_finite(); // null and NaN are false
     let both: Expr = finite(a).and(finite(b));
-    let centered = |c: &str| {
-        let v: Expr = col(c).cast(DataType::Float64).filter(both.clone());
-        v.clone() - v.mean()
-    };
+    let present = |c: &str| col(c).cast(DataType::Float64).filter(both.clone());
+    let centered = |c: &str| present(c) - present(c).mean();
+    let constant = |c: &str| present(c).max().eq(present(c).min());
     let (da, db): (Expr, Expr) = (centered(a), centered(b));
-    (da.clone() * db.clone()).sum() / ((da.clone() * da).sum() * (db.clone() * db).sum()).sqrt()
+    let r: Expr = (da.clone() * db.clone()).sum() / ((da.clone() * da).sum() * (db.clone() * db).sum()).sqrt();
+    when(constant(a).or(constant(b))).then(lit(f64::NAN)).otherwise(r)
 }
 
 /// The old matrix: y labels on the left, x labels on top, rounded cells with numbers.
@@ -855,6 +858,22 @@ mod tests {
             "{}",
             grid[0][3]
         );
+    }
+
+    #[test]
+    fn a_constant_column_whose_mean_rounds_has_no_correlation() {
+        // 18 copies of this value have a mean one ulp off, so the centered values are noise,
+        // not 0: the cached-stats pass and `pearson` once gave 0 and 1 here, pandas NaN.
+        let x: Vec<f64> = (0..18).map(f64::from).collect();
+        let frame: DataFrame = df!("x" => &x, "c" => vec![2903.9257737729326; 18]).unwrap();
+        let ds: Dataset = Dataset::new(frame.clone(), "");
+        let PlotResult::Matrix { grid, .. } = compute_corr(&ds, &["x", "c"].map(String::from)).unwrap() else {
+            unreachable!()
+        };
+        assert!(grid[0][1].is_nan() && grid[1][1].is_nan(), "{grid:?}");
+        assert!((grid[0][0] - 1.0).abs() < 1e-12);
+        let r: DataFrame = frame.lazy().select([pearson("x", "c").alias("r")]).collect().unwrap();
+        assert!(f64s(&r, "r").unwrap()[0].is_nan());
     }
 
     #[test]
