@@ -215,3 +215,16 @@ fn an_all_missing_text_column_kept_by_the_imputer_stays_missing() {
     let out: Dataset = SimpleImputer::new().strategy("most_frequent").keep_empty_features(true).fit_transform(&ds);
     assert_eq!(out.dataframe().column("s").unwrap().null_count(), 2, "{out}");
 }
+
+#[test]
+fn the_imputer_fills_nan_by_default() {
+    // scikit-learn: SimpleImputer(add_indicator=True) on [1, nan, 5, nan] gives [1, 3, 5, 3] and
+    // the indicator [0, 1, 0, 1]; fit on [1, 2, 3], it fills a NaN met only in transform with 2.
+    let ds: Dataset = frame(df!("x" => [Some(1.0), Some(f64::NAN), Some(5.0), None]).unwrap());
+    let out: Dataset = SimpleImputer::new().add_indicator(true).fit_transform(&ds);
+    assert_eq!(out.to_list("x"), [1.0, 3.0, 5.0, 3.0]);
+    assert_eq!(out.to_list("missingindicator_x"), [0.0, 1.0, 0.0, 1.0]);
+    let mut imputer: SimpleImputer = SimpleImputer::new();
+    imputer.fit(&frame(df!("x" => [1.0, 2.0, 3.0]).unwrap()));
+    assert_eq!(imputer.transform(&frame(df!("x" => [f64::NAN]).unwrap())).to_list("x"), [2.0]);
+}

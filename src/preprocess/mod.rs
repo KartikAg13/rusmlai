@@ -215,11 +215,14 @@ pub(crate) mod literal {
         Text(String),
         Bool(bool),
         Null,
+        /// JSON has no NaN (serde_json writes `null`, which an `f64` refuses).
+        Nan,
     }
 
     fn to(expr: &Expr) -> Literal {
         let Expr::Literal(v) = expr else { return Literal::Null };
         match v.to_any_value() {
+            Some(a) if a.extract::<f64>().is_some_and(f64::is_nan) => Literal::Nan,
             Some(AnyValue::Float64(x)) => Literal::Float(x),
             Some(AnyValue::Float32(x)) => Literal::Float(f64::from(x)),
             Some(AnyValue::Int64(x)) => Literal::Int(x),
@@ -239,6 +242,7 @@ pub(crate) mod literal {
             Literal::Text(x) => lit(x),
             Literal::Bool(x) => lit(x),
             Literal::Null => lit(NULL),
+            Literal::Nan => lit(f64::NAN),
         }
     }
 

@@ -10,10 +10,11 @@ use crate::utils::col;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::{OrFatal, warn},
+    metadata::dataset::{info::ColumnInfo, stats::ColumnStats},
     preprocess::{Exprs, PreprocessError, Transform, apply, identity, one_of},
 };
 
-/// Fills nulls with a value learned from the column, like scikit-learn's `SimpleImputer`.
+/// Fills nulls and NaN with a value learned from the column, like scikit-learn's `SimpleImputer`.
 ///
 /// `strategy` is one of:
 /// - `"mean"` (the default) or `"median"`, for numeric columns;
@@ -26,8 +27,9 @@ use crate::{
 /// data `fit` saw. A column with no nulls in the data it transforms passes through unchanged, so
 /// a step after the imputer still reads its cached stats.
 ///
-/// - `missing_values(v)`: `v` counts as missing too, besides null (scikit-learn's default is
-///   NaN, which Polars keeps apart from null). `fit` then makes one pass for the stats.
+/// - `missing_values(v)`: the value that counts as missing besides null. The default is NaN,
+///   as in scikit-learn (Polars keeps NaN apart from null); another value replaces it, so NaN
+///   then stays. When a column may hold it, `fit` makes one pass for the stats.
 /// - `add_indicator(true)`: adds a 0/1 column `missingindicator_{column}` for each column that
 ///   had missing values in `fit`, after the filled columns.
 /// - A column with no value at all in `fit` is dropped with a warning, as in scikit-learn,
@@ -93,7 +95,7 @@ impl Default for SimpleImputer {
         Self {
             strategy: "mean".into(),
             fill_value: None,
-            missing_values: None,
+            missing_values: Some(lit(f64::NAN)),
             add_indicator: false,
             keep_empty_features: false,
             statistics_: IndexMap::new(),
@@ -124,7 +126,7 @@ impl SimpleImputer {
         self
     }
 
-    /// A value that counts as missing besides null, for example `-1`, `f64::NAN` or `"?"`.
+    /// The value that counts as missing besides null, for example `-1` or `"?"`. Default NaN.
     pub fn missing_values<L: Literal>(mut self, value: L) -> Self {
         self.missing_values = Some(lit(value));
         self
@@ -156,6 +158,16 @@ impl SimpleImputer {
             }
             _ => x,
         }
+    }
+
+    /// Whether column `name` may hold `missing_values`: a value other than NaN always may; NaN
+    /// may unless the column's cached mean shows none (a NaN makes Polars' mean NaN).
+    fn may_hold(&self, name: &str, info: &ColumnInfo) -> bool {
+        self.marked_columns.iter().any(|c| c == name)
+            && match &self.missing_values {
+                Some(v) if is_nan(v) => !matches!(info.stats.get(), Some(ColumnStats::Numeric(n)) if !n.mean.is_nan()),
+                _ => true,
+            }
     }
 }
 
@@ -200,7 +212,11 @@ impl Transform for SimpleImputer {
             None => Vec::new(),
         };
         let marked: Dataset;
-        let dataset: &Dataset = if self.missing_values.is_some() {
+        let mut may_hold: bool = false;
+        for c in &self.marked_columns {
+            may_hold |= self.may_hold(c, dataset.try_column_info(c)?);
+        }
+        let dataset: &Dataset = if may_hold {
             let exprs: Exprs = identity(dataset)
                 .into_iter()
                 .map(|(name, x)| {
@@ -294,11 +310,10 @@ impl Transform for SimpleImputer {
     /// A column with no nulls in `dataset` is left as it is, so it keeps its cached stats.
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
         let mut outputs: Exprs = self.exprs(&identity(dataset))?;
-        if self.missing_values.is_none() {
-            for (name, expr) in &mut outputs {
-                if self.statistics_.contains_key(name)
-                    && dataset.try_column_info(name)?.null_count == 0
-                {
+        for (name, expr) in &mut outputs {
+            if self.statistics_.contains_key(name) {
+                let info = dataset.try_column_info(name)?;
+                if info.null_count == 0 && !self.may_hold(name, info) {
                     *expr = col(name.as_str());
                 }
             }
@@ -334,6 +349,13 @@ fn mode(dataset: &Dataset, column: &str) -> Result<Expr, PreprocessError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_nan_default_survives_json() {
+        let json: String = serde_json::to_string(&SimpleImputer::new()).unwrap();
+        let back: SimpleImputer = serde_json::from_str(&json).unwrap();
+        assert!(back.missing_values.as_ref().is_some_and(is_nan), "{json}");
+    }
+
     use polars::df;
 
     use super::*;

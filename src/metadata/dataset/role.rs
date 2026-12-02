@@ -23,7 +23,7 @@ const LONG_TEXT: f64 = 30.0;
 /// |---|---|
 /// | `Constant` | one value only (and no nulls), or no values at all |
 /// | `Datetime` | a date or time type, or text whose values read as dates (`2024-05-31`) |
-/// | `Identifier` | integers or text with a value per row (95% distinct, 50 or more), integers in a dense range; or a name like `id`, `*_id`, `index`, `uuid`, `roll*`, `email`, `phone` with half of its values distinct |
+/// | `Identifier` | integers or text with a value per row (95% distinct, 50 or more), integers in a dense range; or a name like `id`, `*_id`, `id_*`, `index`, `uuid`, `roll_no` with half of its values distinct |
 /// | `FreeText` | near-unique text with a mean length of 30 characters or more |
 /// | `Feature` | everything else, and every float column that is not constant |
 ///
@@ -72,16 +72,16 @@ impl ColumnRole {
     }
 }
 
-/// Whether a column's name says it is a key.
+/// Whether a column's name says it is a key: `id` and its forms only. Other keys (an email, a
+/// phone number) are caught by their share of distinct values, never by name, so a feature
+/// named `rolling_mean` or `phone_type` stays a feature.
 fn id_like(name: &str) -> bool {
     let name: String = name.trim().to_lowercase();
-    matches!(name.as_str(), "id" | "idx" | "index" | "row" | "rowid")
+    matches!(name.as_str(), "id" | "idx" | "index" | "row" | "rowid" | "uuid" | "guid" | "roll_no" | "rollno" | "roll_number")
         || name.ends_with("_id")
         || name.ends_with(" id")
         || name.starts_with("id_")
         || name.starts_with("unnamed:")
-        || name.starts_with("roll")
-        || ["uuid", "guid", "email", "e-mail", "phone"].iter().any(|word| name.contains(word))
 }
 
 /// Whether `text` starts like a date: `2024-05-31`, `2024/05/31` or `31/05/2024`.
@@ -166,6 +166,11 @@ mod tests {
         assert_eq!(detect("hours", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Feature);
         assert_eq!(detect("student_id", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Identifier);
         assert_eq!(detect("Unnamed: 0", int, 0, 8, &ints(8, 0.0, 7.0)), ColumnRole::Identifier);
+        assert_eq!(detect("roll_no", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Identifier);
+        // Only id-like names: these are features however distinct.
+        for name in ["rolling_mean_7", "phone_type", "email_opens", "video_id_count"] {
+            assert_eq!(detect(name, int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Feature, "{name}");
+        }
         // A repeated code is a feature even with an id-like name.
         assert_eq!(detect("zone_id", int, 0, 1000, &ints(40, 1.0, 40.0)), ColumnRole::Feature);
         // One value; one value with nulls is not constant (the nulls say something).

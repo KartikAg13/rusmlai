@@ -31,3 +31,4 @@ CLAUDE.md
 # Python bytecode
 __pycache__/
 *.pyc
+.venv/
