@@ -355,6 +355,13 @@ pub trait Model: Debug {
         false
     }
 
+    /// Whether `predict_proba` gives probabilities: every classifier but `RidgeClassifier`.
+    /// Without them, `StackingClassifier` reads the decision function and `BaggingClassifier`
+    /// counts votes, as scikit-learn does.
+    fn has_predict_proba(&self) -> bool {
+        self.is_classifier()
+    }
+
     /// The cache record of the last fit (its id and the cache that holds it); `None` before
     /// `fit` or without a cache.
     fn run(&self) -> Option<&CachedRun>;

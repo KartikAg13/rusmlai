@@ -111,8 +111,17 @@ impl DummyRegressor {
         self
     }
 
-    /// The value `strategy("constant")` predicts.
+    /// The value `strategy("constant")` predicts: a finite number, as in scikit-learn.
+    #[track_caller]
     pub fn constant(mut self, value: f64) -> Self {
+        if !value.is_finite() {
+            Err::<(), ModelError>(ModelError::InvalidSetting {
+                setting: "constant",
+                value: value.to_string(),
+                expected: "a finite number",
+            })
+            .or_fatal();
+        }
         self.constant = Some(value);
         self
     }
@@ -248,5 +257,13 @@ mod tests {
             err.starts_with("column 'y' has NaN or infinite values"),
             "{err}"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "constant = NaN is not valid; use a finite number")]
+    fn a_nan_constant_panics_at_the_setter() {
+        // scikit-learn: "The 'constant' parameter of DummyRegressor must be a float in the
+        // range (-inf, inf)".
+        let _ = DummyRegressor::new().constant(f64::NAN);
     }
 }

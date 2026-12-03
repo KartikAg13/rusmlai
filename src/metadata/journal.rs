@@ -318,7 +318,7 @@ fn page(csv: &Path, runs: &[Run]) -> String {
     let metric: &str = tested.last().map_or("", |t| t.1.0);
     let best: String = tested
         .iter()
-        .filter(|t| t.1.0 == metric)
+        .filter(|t| t.1.0 == metric && !t.1.1.is_nan())
         .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
         .map_or(String::new(), |(r, (name, v))| {
             format!(

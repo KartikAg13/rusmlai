@@ -78,8 +78,12 @@ fn squared_error(y_true: &[f64], y_pred: &[f64]) -> f64 {
     sum_by(y_true, y_pred, |t, p| (t - p) * (t - p))
 }
 
-/// R² from Σ (t − p)².
+/// R² from Σ (t − p)². NaN with a warning for one row, as in scikit-learn.
 fn r2(y_true: &[f64], residual: f64) -> f64 {
+    if y_true.len() < 2 {
+        warn("R² is not defined for fewer than two rows; it is NaN");
+        return f64::NAN;
+    }
     let mean: f64 = sum_by(y_true, y_true, |t, _| t) / y_true.len() as f64;
     let total: f64 = sum_by(y_true, y_true, |t, _| (t - mean) * (t - mean));
     if total == 0.0 {
@@ -104,7 +108,7 @@ pub(crate) fn try_regression_scores(
 
 /// R², the share of the variance of `y_true` that the predictions explain. 1 is perfect, 0 is
 /// as good as predicting the mean, and it can be negative. A constant `y_true` gives 1 for
-/// perfect predictions and 0 otherwise, like scikit-learn.
+/// perfect predictions and 0 otherwise, like scikit-learn. One row gives NaN with a warning.
 ///
 /// ```
 /// use rusmlai::polars::prelude::*;
@@ -235,19 +239,8 @@ pub fn accuracy_score(y_true: &Series, y_pred: &Series) -> f64 {
 /// The same as [`try_r2_score`].
 pub fn try_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f64, ModelError> {
     check(y_pred.len(), y_true, &[("y_pred", y_pred)])?;
-    // Labels of one type compare as they are, in one Polars kernel; only two types need text.
-    let hits: usize = if y_true.dtype() == y_pred.dtype() {
-        y_true.equal(y_pred)?.sum().unwrap_or(0) as usize
-    } else {
-        let (t, p) = (
-            y_true.cast(&DataType::String)?,
-            y_pred.cast(&DataType::String)?,
-        );
-        (t.str()?.iter())
-            .zip(p.str()?.iter())
-            .filter(|(a, b)| a == b)
-            .count()
-    };
+    let (t, p): (Series, Series) = same_type(y_true, y_pred)?;
+    let hits: usize = t.equal(&p)?.sum().unwrap_or(0) as usize;
     Ok(hits as f64 / y_true.len() as f64)
 }
 
@@ -539,11 +532,7 @@ pub fn balanced_accuracy_score(y_true: &Series, y_pred: &Series) -> f64 {
 /// The same as [`try_r2_score`].
 pub fn try_balanced_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f64, ModelError> {
     check(y_pred.len(), y_true, &[("y_pred", y_pred)])?;
-    let (t, p): (Series, Series) = if y_true.dtype() == y_pred.dtype() {
-        (y_true.clone(), y_pred.clone())
-    } else {
-        (y_true.cast(&DataType::String)?, y_pred.cast(&DataType::String)?)
-    };
+    let (t, p): (Series, Series) = same_type(y_true, y_pred)?;
     let hit: Series = t.equal(&p)?.into_series().with_name("\0hit".into());
     let recall: DataFrame = DataFrame::new(t.len(), vec![
         t.with_name("\0t".into()).into_column(),
@@ -557,15 +546,22 @@ pub fn try_balanced_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f
     Ok(recall.column("\0hit")?.f64()?.get(0).unwrap_or(f64::NAN))
 }
 
+/// Two label inputs in one type: as they are when they share one, numbers and booleans as
+/// `Float64` (0 finds 0.0, as in scikit-learn), anything else as text.
+fn same_type(y_true: &Series, y_pred: &Series) -> Result<(Series, Series), ModelError> {
+    if y_true.dtype() == y_pred.dtype() {
+        return Ok((y_true.clone(), y_pred.clone()));
+    }
+    let number = |s: &Series| s.dtype().is_primitive_numeric() || s.dtype().is_bool();
+    let to: DataType = if number(y_true) && number(y_pred) { DataType::Float64 } else { DataType::String };
+    Ok((y_true.cast(&to)?, y_pred.cast(&to)?))
+}
+
 /// The labels of `y_true` and `y_pred` together, sorted (numbers as numbers, text as text),
 /// as text, and the two inputs as text: scikit-learn's `unique_labels`. Inputs of two types
-/// are compared as text.
+/// are compared as in [`same_type`].
 pub(crate) fn unique_labels(y_true: &Series, y_pred: &Series) -> Result<(Vec<String>, Series, Series), ModelError> {
-    let (t, p): (Series, Series) = if y_true.dtype() == y_pred.dtype() {
-        (y_true.clone(), y_pred.clone())
-    } else {
-        (y_true.cast(&DataType::String)?, y_pred.cast(&DataType::String)?)
-    };
+    let (t, p): (Series, Series) = same_type(y_true, y_pred)?;
     let mut both: Series = t.clone();
     both.append(&p)?;
     let labels: Series = both.unique()?.sort(Default::default())?.cast(&DataType::String)?;
@@ -694,6 +690,8 @@ fn label_counts(y_true: &Series, y_pred: &Series) -> Result<LabelCounts, ModelEr
 
 /// [`precision_score`], [`recall_score`] and [`f1_score`].
 fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, average: &str) -> Result<f64, ModelError> {
+    // `""` is the default, scikit-learn's "binary".
+    let average: &str = if average.is_empty() { "binary" } else { average };
     if !matches!(average, "binary" | "micro" | "macro" | "weighted") {
         return Err(ModelError::InvalidSetting {
             setting: "average",
@@ -723,8 +721,10 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
             let i: usize = if pos_label.is_empty() {
                 labels.len() - 1
             } else {
-                // Read in y_true's type, as `positive` does, so "1" finds the float label 1.0.
-                let typed: Series = Series::new("".into(), [pos_label]).cast(y_true.dtype())?.cast(&DataType::String)?;
+                // Read in y_true's type, as `positive` does, so "1" finds the float label 1.0,
+                // then in the labels' type.
+                let typed: Series = Series::new("".into(), [pos_label]).cast(y_true.dtype())?;
+                let typed: Series = same_type(&typed, y_pred)?.0.cast(&DataType::String)?;
                 let wanted: &str = typed.str()?.get(0).unwrap_or(pos_label);
                 labels.iter().position(|l| l == wanted).ok_or_else(|| ModelError::UnknownClass {
                     class: pos_label.into(),
@@ -740,7 +740,7 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
 }
 
 /// The share of the rows predicted as a label that have it: scikit-learn's `precision_score`.
-/// `average` is `"binary"` (the score of `pos_label` alone; `""` takes the greater of the two
+/// `average` is `"binary"` (the default, also `""`: the score of `pos_label` alone; `""` takes the greater of the two
 /// labels, as [`roc_curve`] does), `"micro"` (every row counts once), `"macro"` (the mean over
 /// the labels of both inputs) or `"weighted"` (that mean weighted by each label's rows in
 /// `y_true`). A label that is never predicted scores 0, with a warning. Labels compare as in
@@ -1144,6 +1144,25 @@ mod tests {
 
     fn s(values: &[f64]) -> Series {
         Series::new("v".into(), values)
+    }
+
+    #[test]
+    fn whole_number_labels_match_their_float_twins() {
+        // scikit-learn: accuracy_score([0, 1, 1], [0.0, 1.0, 0.0]) == 2 / 3
+        let (t, p): (Series, Series) = (Series::new("t".into(), [0i64, 1, 1]), s(&[0.0, 1.0, 0.0]));
+        assert!((try_accuracy_score(&t, &p).unwrap() - 2.0 / 3.0).abs() < 1e-15);
+        assert!((try_balanced_accuracy_score(&t, &p).unwrap() - 0.75).abs() < 1e-15);
+        assert!((try_f1_score(&t, &p, "1", "binary").unwrap() - 2.0 / 3.0).abs() < 1e-15);
+        assert_eq!(try_confusion_matrix(&t, &p, "").unwrap(), [[1.0, 0.0], [1.0, 1.0]]);
+        // `""` is the default average, "binary".
+        assert_eq!(try_f1_score(&t, &p, "1", "").unwrap(), try_f1_score(&t, &p, "1", "binary").unwrap());
+    }
+
+    #[test]
+    fn r2_of_one_row_is_nan() {
+        // scikit-learn: r2_score([5.0], [5.0]) is nan, with an UndefinedMetricWarning.
+        assert!(try_r2_score(&s(&[5.0]), &s(&[5.0])).unwrap().is_nan());
+        assert!(try_regression_scores(&s(&[5.0]), &s(&[4.0])).unwrap().0.is_nan());
     }
 
     /// scikit-learn 1.9.1 on tied scores (analysis/2026-11-21/model-charts: the values printed

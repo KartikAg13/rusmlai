@@ -37,6 +37,14 @@ pub use target_encoder::TargetEncoder;
 /// Output column name to the expression that computes it.
 pub type Exprs = IndexMap<String, Expr>;
 
+/// [`PreprocessError::Empty`] for a dataset with no rows, which a `fit` can learn nothing from.
+pub(crate) fn not_empty(dataset: &Dataset, transformer: &'static str) -> Result<(), PreprocessError> {
+    match dataset.height() {
+        0 => Err(PreprocessError::Empty { transformer }),
+        _ => Ok(()),
+    }
+}
+
 /// A step that learns from a dataset and then rewrites it, like a scikit-learn transformer.
 pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// Learns from every column of `dataset`, normally by reading its cached stats.

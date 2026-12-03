@@ -15,7 +15,7 @@ use crate::{
     models::{
         ModelError, check,
         folds::{KFold, StratifiedKFold},
-        label_target,
+        label_target, numeric_target,
     },
 };
 use crate::models::{at_least_zero};
@@ -488,6 +488,7 @@ fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<
             Ok(Target { kind, classes, columns, labels: Some(labels) })
         }
         Err(ModelError::ContinuousTarget { .. }) => {
+            numeric_target(dataset, target)?; // no nulls, NaN or infinity, as for a regressor
             let y: Series = dataset.column(target)?.cast(&DataType::Float64)?.as_materialized_series().clone();
             Ok(Target {
                 kind: "continuous",

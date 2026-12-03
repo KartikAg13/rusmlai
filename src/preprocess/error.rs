@@ -63,6 +63,34 @@ pub enum PreprocessError {
         step: &'static str,
     },
 
+    /// A scaler fit on a column that holds infinity (scikit-learn: "Input X contains infinity").
+    #[error("{transformer} can't fit column '{column}': it holds infinity. Clip it or make those values null first")]
+    Infinite {
+        /// The scaler's name.
+        transformer: &'static str,
+        /// The column.
+        column: String,
+    },
+
+    /// A `SimpleImputer` whose `missing_values` is not NaN fit on a column that holds NaN
+    /// (scikit-learn: "Input X contains NaN").
+    #[error(
+        "{transformer} can't fit column '{column}': it holds NaN, and missing_values is another value. Make the NaN null first, or fill them with a second SimpleImputer"
+    )]
+    Nan {
+        /// The transformer's name.
+        transformer: &'static str,
+        /// The column.
+        column: String,
+    },
+
+    /// `fit` got no rows (scikit-learn: "Found array with 0 sample(s)").
+    #[error("{transformer} can't fit on a dataset with no rows")]
+    Empty {
+        /// The transformer's name.
+        transformer: &'static str,
+    },
+
     /// A step that learns from the target failed (its own error, as text).
     #[error("{0}")]
     Step(String),

@@ -511,10 +511,7 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
                 .collect()
         };
         let (scores, fits, times) = (pick(|t| t.score), pick(|t| t.fit_seconds), pick(|t| t.score_seconds));
-        // scikit-learn's rank: 1 for the best mean, and ties share the best rank of their run.
-        let ranks: Vec<i64> = (scores.iter())
-            .map(|(mean, _)| 1 + scores.iter().filter(|(other, _)| other > mean).count() as i64)
-            .collect();
+        let ranks: Vec<i64> = ranks(&scores.iter().map(|(mean, _)| *mean).collect::<Vec<f64>>());
         let best: usize = (0..ranks.len()).find(|c| ranks[*c] == 1).unwrap_or(0);
 
         let mut columns: Vec<Column> = Vec::new();
@@ -617,6 +614,10 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         self.estimator.is_classifier()
     }
 
+    fn has_predict_proba(&self) -> bool {
+        self.estimator.has_predict_proba()
+    }
+
     fn run(&self) -> Option<&CachedRun> {
         self.best_estimator_.as_ref().and_then(Model::run)
     }
@@ -669,11 +670,26 @@ impl<M: Classifier + Clone + Send + Sync> Classifier for GridSearchCV<M> {
     }
 }
 
+/// scikit-learn's rank of each mean score: 1 for the best, ties share the best rank of their run,
+/// and a NaN mean (a model that predicts NaN) ties with the worst, below every number.
+fn ranks(means: &[f64]) -> Vec<i64> {
+    let floor: f64 = means.iter().copied().filter(|m| !m.is_nan()).fold(f64::INFINITY, f64::min) - 1.0;
+    let mean = |m: f64| if m.is_nan() { floor } else { m };
+    means.iter().map(|m| 1 + means.iter().filter(|other| mean(**other) > mean(*m)).count() as i64).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{DecisionTreeClassifier, DecisionTreeRegressor, ElasticNet, tree::tests::table};
     use crate::models::tree::tests::assert_close;
+
+    #[test]
+    fn a_nan_mean_ranks_with_the_worst() {
+        // scikit-learn's _store: NaN becomes nanmin - 1, then rankdata(-means, "min").
+        assert_eq!(ranks(&[f64::NAN, 0.5, 0.9, 0.5, f64::NAN]), [4, 2, 1, 2, 4]);
+        assert_eq!(ranks(&[f64::NAN, f64::NAN]), [1, 1]);
+    }
 
 
     #[test]

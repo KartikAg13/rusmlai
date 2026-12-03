@@ -11,7 +11,7 @@ use crate::{
     error::OrFatal,
     metadata::{
         Metadata,
-        dataset::{info::ColumnInfo, stats::ColumnStats},
+        dataset::{info::ColumnInfo, role::ColumnRole, stats::ColumnStats},
         error::MetadataError,
         plot::PlotCache,
     },
@@ -131,10 +131,12 @@ impl DatasetCache {
     }
 
     /// One row per numeric column whose stats are computed: count, mean, std, min, quartiles, max.
+    /// Identifier columns are left out: a mean of ids means nothing.
     pub fn describe_table(&self, height: usize) -> TableView {
         let rows: Vec<Vec<String>> = self
             .columns
             .iter()
+            .filter(|(_, info)| info.role() != ColumnRole::Identifier)
             .filter_map(|(name, info)| match info.stats.get() {
                 Some(ColumnStats::Numeric(s)) => Some(vec![
                     name.clone(),
@@ -165,7 +167,8 @@ impl DatasetCache {
         )
     }
 
-    /// Every cached stat of every column not in `skip`, under a caption with the file and shape.
+    /// Every cached stat of every column not in `skip` and not an identifier, under a caption
+    /// with the file and shape.
     pub fn metadata_table(
         &self,
         skip: &[&str],
@@ -175,7 +178,7 @@ impl DatasetCache {
     ) -> TableView {
         let mut rows: Vec<Vec<String>> = Vec::new();
         for (name, info) in &self.columns {
-            if skip.contains(&name.as_str()) {
+            if skip.contains(&name.as_str()) || info.role() == ColumnRole::Identifier {
                 continue;
             }
             let (mean_mode, min_max, std_var, quantile, unique_top3): (

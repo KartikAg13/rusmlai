@@ -14,7 +14,7 @@ use crate::{
     dataset::Dataset,
     error::{OrFatal, warn},
     models::{check, folds::Mt19937},
-    preprocess::{Exprs, PreprocessError, Transform, one_of, scaler::normal_ppf},
+    preprocess::{Exprs, PreprocessError, Transform, not_empty, one_of, scaler::normal_ppf},
 };
 
 /// numpy's `linspace(start, stop, num)`.
@@ -61,13 +61,13 @@ pub(crate) fn percentile(sorted: &[f64], q: f64, method: &str) -> f64 {
 
 /// A column's finite values, as `f64`, nulls and NaN left out.
 fn values(dataset: &Dataset, name: &str) -> Result<Vec<f64>, PreprocessError> {
-    let column = dataset.column(name)?.cast(&DataType::Float64)?;
+    let column = dataset.column(name)?.strict_cast(&DataType::Float64)?; // "abc" fails, "1" reads as 1, as in scikit-learn
     Ok(column.f64()?.iter().flatten().filter(|v| !v.is_nan()).collect())
 }
 
 /// `values` at the rows `rows`.
 fn take(dataset: &Dataset, name: &str, rows: &[usize]) -> Result<Vec<f64>, PreprocessError> {
-    let column = dataset.column(name)?.cast(&DataType::Float64)?;
+    let column = dataset.column(name)?.strict_cast(&DataType::Float64)?;
     let column = column.f64()?;
     Ok(rows.iter().filter_map(|r| column.get(*r)).filter(|v| !v.is_nan()).collect())
 }
@@ -328,6 +328,7 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
 
 impl Transform for KBinsDiscretizer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "KBinsDiscretizer")?;
         let n: usize = dataset.height();
         // One draw of rows for every column, with replacement, as `resample` makes it.
         let rows: Option<Vec<usize>> = self.subsample.filter(|s| n > *s).map(|s| {
@@ -355,7 +356,7 @@ impl Transform for KBinsDiscretizer {
                 transformer: "KBinsDiscretizer",
                 column: name.clone(),
             })?;
-            let x: Expr = expr.clone().cast(DataType::Float64);
+            let x: Expr = expr.clone().strict_cast(DataType::Float64);
             // The number of inner edges at or below x: numpy's searchsorted(side="right").
             // A column whose bins were all narrower than 1e-8 keeps one edge and no inner
             // ones: every row is bin 0, as in scikit-learn.
@@ -363,7 +364,9 @@ impl Transform for KBinsDiscretizer {
             let bin: Expr = inner.iter().fold(lit(0.0), |sum, edge| {
                 sum + x.clone().gt_eq(lit(*edge)).cast(DataType::Float64)
             });
-            let bin: Expr = when(x.clone().is_null()).then(lit(polars::prelude::NULL).cast(DataType::Float64)).otherwise(bin);
+            // A missing value (null or NaN) stays missing, never bin 0 or the last bin.
+            let missing: Expr = x.clone().is_null().or(x.clone().is_nan());
+            let bin: Expr = when(missing).then(lit(polars::prelude::NULL).cast(DataType::Float64)).otherwise(bin);
             if self.encode == "ordinal" {
                 out.insert(name.clone(), bin);
                 continue;
@@ -538,6 +541,7 @@ impl QuantileTransformer {
 
 impl Transform for QuantileTransformer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "QuantileTransformer")?;
         let n: usize = dataset.height();
         if let Some(s) = self.subsample.filter(|s| self.n_quantiles > *s) {
             return Err(PreprocessError::InvalidOption {
@@ -588,7 +592,7 @@ impl Transform for QuantileTransformer {
                 let references: Vec<f64> = self.references_.clone();
                 let reversed: Vec<f64> = quantiles.iter().rev().map(|q| -q).collect();
                 let back: Vec<f64> = references.iter().rev().map(|r| -r).collect();
-                let mapped: Expr = expr.clone().cast(DataType::Float64).map(
+                let mapped: Expr = expr.clone().strict_cast(DataType::Float64).map(
                     move |column: Column| {
                         let (ends, mirrored) = ((&quantiles[..], &references[..]), (&reversed[..], &back[..]));
                         let values: Float64Chunked = column
@@ -607,6 +611,20 @@ impl Transform for QuantileTransformer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_text_bins_like_numbers_and_other_text_fails() {
+        // scikit-learn reads ["1", "2", "10"] as numbers and raises on "abc".
+        let text = |v: [&str; 3]| Dataset::new(polars::df!("x" => v).unwrap(), "");
+        let codes = |out: Dataset| -> Vec<Option<f64>> { out.dataframe.column("x").unwrap().f64().unwrap().iter().collect() };
+        let ordinal = || KBinsDiscretizer::new().n_bins(2).encode("ordinal");
+        assert_eq!(codes(ordinal().try_fit_transform(&text(["1", "2", "10"])).unwrap()), [Some(0.0), Some(1.0), Some(1.0)]);
+        assert!(ordinal().try_fit_transform(&text(["1", "abc", "10"])).is_err());
+        assert!(QuantileTransformer::new().n_quantiles(3).try_fit_transform(&text(["1", "abc", "10"])).is_err());
+        // NaN stays missing, like a null, never a bin.
+        let ds: Dataset = Dataset::new(polars::df!("x" => [1.0, 2.0, f64::NAN, 10.0]).unwrap(), "");
+        assert_eq!(codes(ordinal().try_fit_transform(&ds).unwrap()), [Some(0.0), Some(1.0), None, Some(1.0)]);
+    }
 
     #[test]
     fn percentiles_are_numpys() {

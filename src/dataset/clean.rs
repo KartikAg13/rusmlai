@@ -293,14 +293,15 @@ impl Dataset {
     /// [`Dataset::rename`], or the unknown column.
     pub fn try_rename(&self, names: &[(&str, &str)]) -> Result<Dataset, DatasetError> {
         let mut frame: DataFrame = self.dataframe.clone();
-        for (old, new) in names {
+        for (old, _) in names {
             self.column(old)?;
-            frame.rename(old, (*new).into())?;
         }
+        // Every name at once, as pandas: a swap of two names never meets itself half done.
+        let renamed = |name: &str| names.iter().find(|(old, _)| *old == name).map_or(name, |(_, new)| *new).to_string();
+        frame.set_column_names(&self.columns().iter().map(|c| renamed(c)).collect::<Vec<String>>())?;
         let mut columns: IndexMap<String, Arc<ColumnInfo>> = IndexMap::new();
         for (name, info) in &self.metadata.dataset_cache.columns {
-            let renamed: &str = names.iter().find(|(old, _)| old == name).map_or(name.as_str(), |(_, new)| new);
-            columns.insert(renamed.to_string(), Arc::clone(info));
+            columns.insert(renamed(name), Arc::clone(info));
         }
         let mut metadata: Metadata = self.metadata.clone();
         metadata.dataset_cache = DatasetCache::new(columns);
@@ -546,6 +547,15 @@ mod tests {
     use polars::prelude::col as polars_col;
 
     use super::*;
+
+    #[test]
+    fn rename_swaps_two_names_as_pandas() {
+        // df.rename(columns={"x": "n", "n": "x"})
+        let ds: Dataset = messy().rename(&[("x", "n"), ("n", "x")]);
+        assert_eq!(ds.columns(), ["n", "s", "x"]);
+        assert_eq!(ds.to_list("x"), [1.0, 2.0, 2.0, 3.0, 3.0]);
+        assert!(ds.try_numeric_stats("x").is_ok_and(|s| s.max == 3.0));
+    }
 
     fn messy() -> Dataset {
         Dataset::new(

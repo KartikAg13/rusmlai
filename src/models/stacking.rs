@@ -77,6 +77,9 @@ impl Model for Box<dyn AnyModel> {
     fn is_classifier(&self) -> bool {
         (**self).is_classifier()
     }
+    fn has_predict_proba(&self) -> bool {
+        (**self).has_predict_proba()
+    }
     fn run(&self) -> Option<&CachedRun> {
         (**self).run()
     }
@@ -144,11 +147,13 @@ impl Stack {
         self.estimators.push((name.into(), model));
     }
 
-    /// The method each model's columns come from: `stack_method`, or with `"auto"`
-    /// `predict_proba` for a classifier and `predict` for a regressor.
+    /// The method each model's columns come from: `stack_method`, or with `"auto"` the first
+    /// the model has of `predict_proba`, `decision_function` (a classifier without
+    /// probabilities, `RidgeClassifier`) and `predict`, as scikit-learn.
     fn method(&self, model: &dyn AnyModel) -> String {
         match self.stack_method.as_str() {
-            "auto" if model.is_classifier() => "predict_proba".into(),
+            "auto" if model.has_predict_proba() => "predict_proba".into(),
+            "auto" if model.is_classifier() => "decision_function".into(),
             "auto" => "predict".into(),
             other => other.into(),
         }
@@ -215,6 +220,13 @@ impl Stack {
         }
         if self.passthrough {
             for feature in &self.feature_names_in_ {
+                if columns.iter().any(|c| c.name() == feature) {
+                    return Err(ModelError::InvalidSetting {
+                        setting: "passthrough",
+                        value: format!("a model whose columns are named like the feature '{feature}'"),
+                        expected: "model names that are not feature names, with passthrough(true)",
+                    });
+                }
                 columns.push(dataset.column(feature)?.clone());
             }
         }
@@ -601,6 +613,27 @@ mod tests {
         let z: Vec<f64> = (0..60).map(|i| ((i * 7) % 11) as f64).collect();
         let y: Vec<&str> = (0..60).map(|i| if i % 3 == 0 || i > 40 { "yes" } else { "no" }).collect();
         Dataset::new(df!("x" => x, "z" => z, "y" => y).unwrap(), "")
+    }
+
+    /// StackingClassifier([("ridge", RidgeClassifier()), ("tree", DecisionTreeClassifier(max_depth=3))],
+    /// cv=StratifiedKFold(shuffle=True, random_state=42)): RidgeClassifier has no predict_proba,
+    /// so "auto" reads its decision function.
+    #[test]
+    fn auto_reads_the_decision_function_of_a_classifier_without_probabilities() {
+        let ds: Dataset = toy();
+        let mut stack = StackingClassifier::new()
+            .add("ridge", crate::models::RidgeClassifier::new())
+            .add("tree", DecisionTreeClassifier::new().max_depth(3))
+            .cv(StratifiedKFold::new().shuffle(true));
+        stack.try_train(&ds, "y").unwrap();
+        assert_eq!(stack.stack_method_(), ["decision_function", "predict_proba"]);
+        assert!((stack.try_score(&ds, "y").unwrap() - 0.6833333333333333).abs() < 1e-12);
+        let want = [-0.7354914310477875, -0.6825544994719664, -0.6692616834797086, -0.6163247519038876];
+        let got: Vec<f64> = stack.transform(&ds).to_list("ridge");
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9), "{got:?}");
+        // A model named like a feature would give two columns one name.
+        let mut clash = StackingClassifier::new().add("x", DecisionTreeClassifier::new()).passthrough(true);
+        assert!(matches!(clash.try_train(&ds, "y"), Err(ModelError::InvalidSetting { setting: "passthrough", .. })));
     }
 
     /// scikit-learn 1.9 on the same rows: score 0.7333, final coefficients

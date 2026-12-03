@@ -11,7 +11,7 @@ use crate::{
     dataset::{Dataset, error::DatasetError},
     error::{OrFatal, warn},
     metadata::dataset::{info::ColumnInfo, stats::ColumnStats},
-    preprocess::{Exprs, PreprocessError, Transform, apply, identity, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, apply, identity, not_empty, one_of},
 };
 
 /// Fills nulls and NaN with a value learned from the column, like scikit-learn's `SimpleImputer`.
@@ -28,8 +28,9 @@ use crate::{
 /// a step after the imputer still reads its cached stats.
 ///
 /// - `missing_values(v)`: the value that counts as missing besides null. The default is NaN,
-///   as in scikit-learn (Polars keeps NaN apart from null); another value replaces it, so NaN
-///   then stays. When a column may hold it, `fit` makes one pass for the stats.
+///   as in scikit-learn (Polars keeps NaN apart from null); another value replaces it, and a
+///   float column that holds NaN then does not fit, as in scikit-learn. When a column may
+///   hold the value, `fit` makes one pass for the stats.
 /// - `add_indicator(true)`: adds a 0/1 column `missingindicator_{column}` for each column that
 ///   had missing values in `fit`, after the filled columns.
 /// - A column with no value at all in `fit` is dropped with a warning, as in scikit-learn,
@@ -194,6 +195,20 @@ fn is_nan(value: &Expr) -> bool {
 
 impl Transform for SimpleImputer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "SimpleImputer")?;
+        // Another missing value leaves NaN in the stats, which would then fill with NaN:
+        // refused, as scikit-learn does ("Input X contains NaN"). A NaN makes the mean NaN.
+        if self.missing_values.as_ref().is_some_and(|v| !is_nan(v)) {
+            for column in dataset.columns() {
+                let info = dataset.try_column_info(&column)?;
+                if info.dtype.is_float()
+                    && info.null_count < dataset.height()
+                    && dataset.try_numeric_stats(&column)?.mean.is_nan()
+                {
+                    return Err(PreprocessError::Nan { transformer: "SimpleImputer", column });
+                }
+            }
+        }
         self.statistics_.clear();
         self.indicator_features_.clear();
         self.dropped.clear();
@@ -377,6 +392,12 @@ mod tests {
         let mut text: SimpleImputer = SimpleImputer::new()
             .strategy("most_frequent")
             .missing_values("?");
+        // Another missing value refuses a column with NaN, as scikit-learn does.
+        assert!(text.try_fit(&ds).is_err());
+        let ds: Dataset = Dataset::new(
+            df!("x" => [1.0, 2.0, 3.0, 1.0], "s" => ["a", "?", "a", "b"]).unwrap(),
+            "",
+        );
         let out: Dataset = text.fit_transform(&ds);
         let s: Vec<Option<&str>> = out
             .dataframe
@@ -387,8 +408,9 @@ mod tests {
             .iter()
             .collect();
         assert_eq!(s, [Some("a"), Some("a"), Some("a"), Some("b")]);
-        assert!(
-            floats(&out, "x")[1].unwrap().is_nan(),
+        assert_eq!(
+            floats(&out, "x"),
+            [Some(1.0), Some(2.0), Some(3.0), Some(1.0)],
             "\"?\" never matches a number"
         );
     }
@@ -547,5 +569,18 @@ mod tests {
             unfitted.starts_with("SimpleImputer was not fitted on column 's'"),
             "{unfitted}"
         );
+    }
+
+    #[test]
+    fn another_missing_value_refuses_a_column_with_nan() {
+        // scikit-learn: SimpleImputer(missing_values=0.0) on [0, 2, nan, 4] raises "Input X
+        // contains NaN"; the mean would be NaN and fill the zeros with it.
+        let ds = Dataset::new(df!("x" => [0.0, 2.0, f64::NAN, 4.0], "y" => [0.0, 1.0, 2.0, 3.0]).unwrap(), "");
+        for strategy in ["mean", "median", "most_frequent"] {
+            let error = SimpleImputer::new().missing_values(0.0).strategy(strategy).try_fit(&ds).unwrap_err();
+            assert!(matches!(&error, PreprocessError::Nan { column, .. } if column == "x"), "{error}");
+        }
+        let fitted = SimpleImputer::new().missing_values(0.0).fit_transform(&ds.select(&["y"]));
+        assert_eq!(fitted.to_list("y"), [2.0, 1.0, 2.0, 3.0]);
     }
 }

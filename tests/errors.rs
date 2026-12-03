@@ -235,6 +235,47 @@ fn a_saved_file_loads_only_as_its_own_model() {
     std::fs::write(dir.join("tampered.model"), bytes).unwrap();
     let error = LinearRegression::try_load_from(dir.join("tampered.model")).unwrap_err();
     assert!(matches!(error, ModelError::Learned(_)), "{error}");
+
+    // A Pipeline names itself after its model, so only its preprocessing tells the files apart.
+    let mut pipeline = Pipeline::new(ColumnTransformer::new().add("num", &["x"], steps![StandardScaler::new()]), LinearRegression::new());
+    pipeline.fit(&ds, "y");
+    pipeline.save(dir.join("pipeline.model"));
+    let error = LinearRegression::try_load_from(dir.join("pipeline.model")).unwrap_err();
+    assert!(error.to_string().contains("Pipeline::<LinearRegression>::load"), "{error}");
+    let error = Pipeline::<LinearRegression>::try_load_from(dir.join("linear.model")).unwrap_err();
+    assert!(error.to_string().contains("LinearRegression::load"), "{error}");
+}
+
+#[test]
+fn a_continuous_target_encoder_target_with_nulls_does_not_fit() {
+    let ds = frame(df!("c" => ["a", "b", "a", "b"], "y" => [Some(1.0), None, Some(3.0), Some(4.0)]).unwrap());
+    let error = TargetEncoder::new().target_type("continuous").cv(2).try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::TargetNulls { nulls: 1, .. }), "{error}");
+}
+
+#[test]
+fn hill_climbing_refuses_a_target_with_nulls_or_nan() {
+    let ds = frame(df!("m1" => [0.1, 0.4, 0.8], "m2" => [0.2, 0.3, 0.9], "y" => [Some(0.0), None, Some(1.0)]).unwrap());
+    let error = HillClimbing::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::TargetNulls { .. }), "{error}");
+    let ds = frame(df!("m1" => [0.1, 0.4, 0.8], "m2" => [0.2, 0.3, 0.9], "y" => [0.0, f64::NAN, 1.0]).unwrap());
+    let error = HillClimbing::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::NotFinite { .. }), "{error}");
+}
+
+#[test]
+fn fit_eval_set_leaves_out_identifiers_and_refuses_a_class_training_never_saw() {
+    let x: Vec<f64> = (0..40).map(|i| (i * 7 % 13) as f64).collect();
+    let y: Vec<i64> = x.iter().map(|v| i64::from(*v > 6.0)).collect();
+    let mut train = frame(df!("id" => (0..40i64).collect::<Vec<i64>>(), "x" => x.clone(), "y" => y.clone()).unwrap());
+    train.set_role("id", ColumnRole::Identifier);
+    let eval = frame(df!("id" => [100i64, 101], "x" => [1.0, 9.0], "y" => [0i64, 1]).unwrap());
+    let mut model = XGBClassifier::new().n_estimators(3);
+    model.try_fit_eval_set(&train, "y", &eval).unwrap();
+    assert_eq!(model.feature_names_in_, ["x"]);
+    let eval = frame(df!("id" => [100i64, 101], "x" => [1.0, 9.0], "y" => [0i64, 2]).unwrap());
+    let error = model.try_fit_eval_set(&train, "y", &eval).unwrap_err();
+    assert!(matches!(&error, ModelError::UnknownClass { class, .. } if class == "2"), "{error}");
 }
 
 // A chained chart option fails at the caller's line (a panic), so these two variants never

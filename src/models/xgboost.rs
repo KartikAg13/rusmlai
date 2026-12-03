@@ -630,6 +630,7 @@ macro_rules! xgb_export {
                     baseline: &self.baseline,
                     names: &self.feature_names_in_,
                     objective: &self.params.objective,
+                    settings: serde_json::to_value(&self.params)?,
                 };
                 crate::models::export::xgboost_json(&model, path.as_ref())
             }

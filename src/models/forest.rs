@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use crate::{
     dataset::{Dataset, split::Rng},
+    error::warn,
     metadata::models::CachedRun,
     models::{
         Classifier, Model, ModelError, Regressor, check,
@@ -216,7 +217,7 @@ fn grow_forest(
 
 /// For each row, what the trees that did not draw it say: `width` sums per row (`add` adds a
 /// leaf's value), and how many such trees it had. Each tree's sample is drawn again from its
-/// seed, so no tree keeps its sample.
+/// seed, so no tree keeps its sample. A row that every tree drew has no vote, with a warning.
 #[allow(clippy::too_many_arguments)]
 fn out_of_bag(
     trees: &[Tree],
@@ -257,6 +258,12 @@ fn out_of_bag(
                     },
                 )
         });
+    }
+    if votes.contains(&0) {
+        warn(
+            "some rows were drawn by every tree, so they have no out-of-bag prediction: oob_score_ \
+             counts them as predicted 0 (the first class), as scikit-learn does; use more trees",
+        );
     }
     Ok((sums, votes))
 }
@@ -400,14 +407,13 @@ impl Model for $name {
         if let (true, Target::Classes { y, .. }) = (p.oob_score, &task) {
             let k: usize = classes.len();
             let add = |v: &[f64], sum: &mut [f64]| add_shares(0, v, sum);
-            let (sums, votes) = out_of_bag(&trees, dataset, &bins.names, p, &bag, k, add)?;
-            // The class with the largest sum, among the rows that some tree did not draw.
-            let voted = sums.chunks(k).zip(y).zip(&votes).filter(|(_, votes)| **votes > 0);
-            let (hits, rows): (usize, usize) = voted.fold((0, 0), |(hits, rows), ((sums, y), _)| {
-                let pick: usize = (1..k).fold(0, |b, c| if sums[c] > sums[b] { c } else { b });
-                (hits + usize::from(pick == *y as usize), rows + 1)
-            });
-            self.oob_score_ = Some(hits as f64 / rows as f64);
+            let (sums, _) = out_of_bag(&trees, dataset, &bins.names, p, &bag, k, add)?;
+            // The class with the largest sum, on every row as in scikit-learn: a row without a
+            // vote sums to 0 and counts as the first class.
+            let hits: usize = (sums.chunks(k).zip(y))
+                .filter(|(sums, y)| (1..k).fold(0, |b, c| if sums[c] > sums[b] { c } else { b }) == **y as usize)
+                .count();
+            self.oob_score_ = Some(hits as f64 / y.len() as f64);
         }
         self.dtype = Some(dataset.column(target)?.dtype().clone());
         self.n_features_in_ = bins.names.len();
@@ -632,15 +638,12 @@ impl Model for $name {
         if let (true, Target::Regression { y }) = (p.oob_score, &task) {
             let add = |mean: &[f64], sum: &mut [f64]| sum[0] += mean[0];
             let (sums, votes) = out_of_bag(&trees, dataset, &bins.names, p, &bag, 1, add)?;
-            // R² over the rows that some tree did not draw.
-            let voted = || sums.iter().zip(y).zip(&votes).filter(|(_, votes)| **votes > 0);
-            let (total, rows): (f64, f64) =
-                voted().fold((0.0, 0.0), |(total, rows), ((_, y), _)| (total + y, rows + 1.0));
+            // R² on every row as in scikit-learn: a row without a vote is predicted 0.
+            let mean: f64 = y.iter().sum::<f64>() / y.len() as f64;
             let (residual, spread): (f64, f64) =
-                voted().fold((0.0, 0.0), |(residual, spread), ((sum, y), votes)| {
-                    let error: f64 = y - sum / f64::from(*votes);
-                    let off: f64 = y - total / rows;
-                    (residual + error * error, spread + off * off)
+                sums.iter().zip(y).zip(&votes).fold((0.0, 0.0), |(residual, spread), ((sum, y), votes)| {
+                    let error: f64 = y - sum / f64::from((*votes).max(1));
+                    (residual + error * error, spread + (y - mean) * (y - mean))
                 });
             // A constant target scores 1 when predicted exactly, else 0, as `r2_score` and
             // scikit-learn do, not 0 / 0.
@@ -1042,6 +1045,23 @@ mod tests {
     #[should_panic(expected = "max_features = cube is not valid")]
     fn a_bad_setting_panics_at_the_setter() {
         let _ = RandomForestClassifier::new().max_features("cube");
+    }
+
+    /// scikit-learn 1.9.1: `RandomForestClassifier(n_estimators=1, oob_score=True,
+    /// max_samples=1.0, class_weight={"a": 50, "b": 50})` draws 500 rows of 10, so every row
+    /// is in the bag; it warns and scores every row as class "a": `oob_score_` 0.4.
+    #[test]
+    fn rows_without_an_out_of_bag_vote_count_as_the_first_class() {
+        let x: Vec<f64> = (0..10).map(f64::from).collect();
+        let class: Vec<&str> = (0..10).map(|i| if i % 3 == 0 { "a" } else { "b" }).collect();
+        let ds = Dataset::new(polars::df!("x" => x, "class" => class).unwrap(), "");
+        let mut forest = RandomForestClassifier::new()
+            .n_estimators(1)
+            .oob_score(true)
+            .max_samples(1.0)
+            .class_weight([("a", 50.0), ("b", 50.0)]);
+        forest.try_train(&ds, "class").unwrap();
+        assert_eq!(forest.oob_score_, Some(0.4));
     }
     /// scikit-learn 1.9's range over 20 seeds on this split
     /// (analysis/2026-11-18/new-features/extra-trees-parity.py): the test score and the mean

@@ -304,7 +304,8 @@ impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
         }
     }
 
-    /// The sum of the copies' probabilities for each row, one number per class.
+    /// The sum of the copies' probabilities for each row, one number per class (a copy
+    /// without probabilities, `RidgeClassifier`, gives a vote instead, as in scikit-learn).
     fn shares(&self, dataset: &Dataset) -> Result<Vec<f64>, ModelError> {
         if self.target.is_none() {
             return Err(ModelError::NotFitted {
@@ -314,6 +315,16 @@ impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
         let k: usize = self.classes_.len();
         let mut sums: Vec<f64> = vec![0.0; dataset.height() * k];
         for copy in &self.estimators_ {
+            if !copy.has_predict_proba() {
+                // scikit-learn's vote: a copy without probabilities adds 1 to the class it predicts.
+                let predicted: Series = copy.try_predict(dataset)?.cast(&DataType::String)?;
+                for (row, label) in predicted.str()?.iter().enumerate() {
+                    if let Some(c) = label.and_then(|label| self.classes_.iter().position(|c| c == label)) {
+                        sums[row * k + c] += 1.0;
+                    }
+                }
+                continue;
+            }
             let proba: Dataset = copy.try_predict_proba(dataset)?;
             for (c, class) in self.classes_.iter().enumerate() {
                 // A copy whose sample of copied rows had no row of this class gives it no
@@ -567,6 +578,21 @@ mod tests {
     use crate::models::{
         DecisionTreeClassifier, DecisionTreeRegressor, LinearRegression, LogisticRegression,
     };
+
+    #[test]
+    fn copies_without_probabilities_vote() {
+        // scikit-learn's BaggingClassifier counts each copy's predict when it has no
+        // predict_proba: the shares are votes, in steps of 1 / n_estimators.
+        let ds: Dataset = table();
+        let mut model = BaggingClassifier::new(crate::models::RidgeClassifier::new()).n_estimators(4);
+        model.try_train(&ds, "class").unwrap();
+        let proba: Dataset = model.try_predict_proba(&ds).unwrap();
+        let shares: Vec<Vec<f64>> = proba.columns().iter().map(|c| proba.to_list(c)).collect();
+        for row in 0..ds.height() {
+            let votes: Vec<f64> = shares.iter().map(|s| s[row] * 4.0).collect();
+            assert!(votes.iter().all(|v| (v - v.round()).abs() < 1e-12) && (votes.iter().sum::<f64>() - 4.0).abs() < 1e-12, "{votes:?}");
+        }
+    }
 
     /// 300 rows: `a` and `b` decide the class and the number, with noise.
     fn table() -> Dataset {

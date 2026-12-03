@@ -193,6 +193,10 @@ impl<M: Model> Model for Pipeline<M> {
         self.model.is_classifier()
     }
 
+    fn has_predict_proba(&self) -> bool {
+        self.model.has_predict_proba()
+    }
+
     fn run(&self) -> Option<&CachedRun> {
         self.model.run()
     }

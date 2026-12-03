@@ -2360,10 +2360,13 @@ fn add_group<C: Bucket>(
 /// A grown tree, scikit-learn's `feature_importances_` (the impurity each feature's splits
 /// took off, as shares that sum to 1; all 0 for a tree that is one leaf), and the rows the
 /// tree grew on, leaf after leaf in the order of the tree's leaves: the first
-/// `n_node_samples` of them are the rows of the first leaf.
+/// `n_node_samples` of them are the rows of the first leaf. Per feature also the total gain
+/// of its splits and their number, for the boosting libraries' importances.
 pub(crate) struct Grown {
     pub tree: Tree,
     pub importances: Vec<f64>,
+    pub gains: Vec<f64>,
+    pub splits: Vec<f64>,
     pub rows: Vec<u32>,
 }
 
@@ -2415,11 +2418,15 @@ fn grow_with(
         None => grower.subtree(&mut rows, 0, &total, 0, None),
     });
     let mut importances: Vec<f64> = vec![0.0; bins.names.len()];
+    let mut splits: Vec<f64> = vec![0.0; bins.names.len()];
     for (node, decrease) in nodes.nodes.iter().zip(&nodes.decrease) {
         if node.split != LEAF {
             importances[node.feature()] += decrease;
+            splits[node.feature()] += 1.0;
         }
     }
+    // `decrease` is the gain over the root's weight.
+    let gains: Vec<f64> = importances.iter().map(|d| d * grower.weight).collect();
     let sum: f64 = importances.iter().sum();
     if sum > 0.0 {
         importances.iter_mut().for_each(|share| *share /= sum);
@@ -2434,6 +2441,8 @@ fn grow_with(
     Grown {
         tree: Tree::from_parts(placed, nodes.value, nodes.samples).with_sets(nodes.sets),
         importances,
+        gains,
+        splits,
         rows,
     }
 }

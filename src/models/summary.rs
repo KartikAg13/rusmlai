@@ -274,11 +274,19 @@ impl LinearRegression {
         let centers: Vec<f64> = if constant { x_means.clone() } else { vec![0.0; p] };
         let (g, _) = matrix.gram(&centers, 0.0);
         let k: usize = p + usize::from(constant);
-        let (df_model, df_resid): (f64, f64) = (p as f64, n as f64 - k as f64);
+        // (XᵀX)⁺ of the centered features, from its eigendecomposition (statsmodels' pinv),
+        // with the cut of the model's own solve, so the directions kept are the ones it fit.
+        let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+        let (u, s) = (eigen.U(), eigen.S().column_vector());
+        let largest: f64 = (0..p).map(|i| s[i].abs()).fold(0.0, f64::max);
+        let cut: f64 = largest * f64::EPSILON * (n.max(p) as f64);
+        let kept: Vec<usize> = (0..p).filter(|m| s[*m] > cut).collect();
+        // statsmodels counts the rank, not the columns: collinear features add one.
+        let (df_model, df_resid): (f64, f64) = (kept.len() as f64, n as f64 - kept.len() as f64 - f64::from(constant));
         if df_resid <= 0.0 {
             return Err(ModelError::InvalidSetting {
                 setting: "summary",
-                value: format!("{n} rows for {k} coefficients"),
+                value: format!("{n} rows for {} coefficients", kept.len() + usize::from(constant)),
                 expected: "more rows than coefficients",
             });
         }
@@ -291,13 +299,8 @@ impl LinearRegression {
             false => y.iter().map(|v| v * v).sum(),
         };
         let sigma2: f64 = rss / df_resid;
-        // (XᵀX)⁺ of the centered features, from its eigendecomposition (statsmodels' pinv).
-        let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
-        let (u, s) = (eigen.U(), eigen.S().column_vector());
-        let largest: f64 = (0..p).map(|i| s[i].abs()).fold(0.0, f64::max);
-        let cut: f64 = largest * f64::EPSILON * (n.max(p) as f64);
         let mut inverse: Mat<f64> = Mat::zeros(p, p);
-        for m in (0..p).filter(|m| s[*m] > cut) {
+        for &m in &kept {
             for i in 0..p {
                 for j in 0..p {
                     inverse[(i, j)] += u[(i, m)] * u[(j, m)] / s[m];
@@ -369,8 +372,8 @@ impl LinearRegression {
             fvalue,
             f_pvalue: f_upper(fvalue, df_model, df_resid),
             llf,
-            aic: -2.0 * llf + 2.0 * k as f64,
-            bic: -2.0 * llf + nobs.ln() * k as f64,
+            aic: -2.0 * llf + 2.0 * (df_model + f64::from(constant)),
+            bic: -2.0 * llf + nobs.ln() * (df_model + f64::from(constant)),
             omnibus,
             omnibus_pvalue,
             durbin_watson,
@@ -458,5 +461,34 @@ mod tests {
         model.try_train(&ds, "y").unwrap();
         assert!(model.try_summary(&ds, "y").unwrap_err().to_string().contains("more rows than coefficients"));
         assert!(LinearRegression::new().try_summary(&ds, "y").is_err());
+    }
+
+    /// statsmodels 0.15: `sm.OLS(y, sm.add_constant(np.c_[a, 2 * a])).fit()` counts the rank.
+    #[test]
+    fn collinear_features_count_once() {
+        let a: [f64; 4] = [1.0, 2.0, 3.0, 4.0];
+        let ds = Dataset::new(df!("a" => a, "b" => a.map(|v| 2.0 * v), "y" => [1.1, 1.9, 3.2, 3.8]).unwrap(), "");
+        let mut model = LinearRegression::new();
+        model.try_train(&ds, "y").unwrap();
+        let s: OlsSummary = model.try_summary(&ds, "y").unwrap();
+        assert_eq!((s.df_model, s.df_resid), (1.0, 2.0));
+        let want: [f64; 6] = [0.2479919353527451, 0.01811077027627485, 0.036221540552549704, 107.75609756097542, -0.19781330571371036, -1.4252245834739292];
+        let got: [f64; 6] = [s.bse[0], s.bse[1], s.bse[2], s.fvalue, s.aic, s.bic];
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-9 * w.abs().max(1.0), "{got:?}");
+        }
+        assert!((s.rsquared_adj - 0.9726666666666666).abs() < 1e-12);
+
+        // Features of very different scales: the solve on XᵀX keeps one direction, as
+        // scikit-learn's LinearRegression does (rank_ 1), and the table counts what it fit.
+        // statsmodels fits both (df_model 2), with other coefficients.
+        let i: Vec<usize> = (0..1000).collect();
+        let a: Vec<f64> = i.iter().map(|i| (i * 37 % 101) as f64 * 1e6).collect();
+        let b: Vec<f64> = i.iter().map(|i| (i * 53 % 17) as f64).collect();
+        let y: Vec<f64> = i.iter().map(|&i| a[i] * 1e-6 + 3.0 * b[i] + (i * 29 % 13) as f64).collect();
+        let ds = Dataset::new(df!("a" => a, "b" => b, "y" => y).unwrap(), "");
+        model.try_train(&ds, "y").unwrap();
+        let s: OlsSummary = model.try_summary(&ds, "y").unwrap();
+        assert_eq!((s.df_model, model.rank_), (1.0, Some(1)));
     }
 }

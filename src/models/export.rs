@@ -32,6 +32,8 @@ pub(crate) struct XgbModel<'a> {
     pub baseline: &'a [f64],
     pub names: &'a [String],
     pub objective: &'a str,
+    /// The model's settings as `params()` gives them, for the objective's own settings.
+    pub settings: Value,
 }
 
 /// XGBoost's JSON model (format of xgboost 3.x). `base_score` is written in XGBoost's output
@@ -52,13 +54,15 @@ pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> 
     };
     let base: Vec<String> = m.baseline.iter().map(|b| format!("{:E}", output(*b) as f32)).collect();
     let trees: Vec<Value> = m.trees.iter().enumerate().map(|(id, tree)| xgb_tree(tree, id, m.names.len())).collect();
+    // The model's own value of a setting, or XGBoost's default when it has none.
+    let setting = |name: &str, default: f64| m.settings[name].as_f64().unwrap_or(default).to_string();
     let objective_json: Value = match objective {
         "multi:softprob" => json!({"name": objective, "softmax_multiclass_param": {"num_class": k.to_string()}}),
-        "count:poisson" => json!({"name": objective, "poisson_regression_param": {"max_delta_step": "0.7"}}),
-        "reg:tweedie" => json!({"name": objective, "tweedie_regression_param": {"tweedie_variance_power": "1.5"}}),
-        "reg:pseudohubererror" => json!({"name": objective, "pseudo_huber_param": {"huber_slope": "1"}}),
-        "reg:quantileerror" => json!({"name": objective, "quantile_loss_param": {"quantile_alpha": "[0.5]"}}),
-        _ => json!({"name": objective, "reg_loss_param": {"scale_pos_weight": "1"}}),
+        "count:poisson" => json!({"name": objective, "poisson_regression_param": {"max_delta_step": setting("max_delta_step", 0.7)}}),
+        "reg:tweedie" => json!({"name": objective, "tweedie_regression_param": {"tweedie_variance_power": setting("tweedie_variance_power", 1.5)}}),
+        "reg:pseudohubererror" => json!({"name": objective, "pseudo_huber_param": {"huber_slope": setting("huber_slope", 1.0)}}),
+        "reg:quantileerror" => json!({"name": objective, "quantile_loss_param": {"quantile_alpha": format!("[{}]", setting("quantile_alpha", 0.5))}}),
+        _ => json!({"name": objective, "reg_loss_param": {"scale_pos_weight": setting("scale_pos_weight", 1.0)}}),
     };
     let model: Value = json!({
         "learner": {
@@ -455,5 +459,20 @@ sys.exit(1 if bad else 0)
         }
         assert!(out.status.success(), "{report} (files kept in {})", dir.display());
         eprintln!("{report}");
+    }
+
+    #[test]
+    fn the_objective_settings_are_the_models_own() {
+        let ds: Dataset = data().select(&["a", "b", "c", "pos"]);
+        let file = std::env::temp_dir().join(format!("rusmlai-export-settings-{}.json", std::process::id()));
+        let mut tweedie = XGBRegressor::new().objective("reg:tweedie").tweedie_variance_power(1.2).n_estimators(2);
+        tweedie.try_train(&ds, "pos").unwrap();
+        tweedie.try_save_model(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(r#""tweedie_variance_power":"1.2""#));
+        let mut quantile = XGBRegressor::new().objective("reg:quantileerror").quantile_alpha(0.8).n_estimators(2);
+        quantile.try_train(&ds, "pos").unwrap();
+        quantile.try_save_model(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(r#""quantile_alpha":"[0.8]""#));
+        std::fs::remove_file(file).unwrap();
     }
 }

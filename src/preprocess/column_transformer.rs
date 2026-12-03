@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use indexmap::IndexMap;
-use polars::prelude::{Column, DataFrame, Expr, Series};
+use polars::prelude::{DataFrame, Expr, Series};
 
 use crate::utils::col;
 use crate::{
@@ -115,11 +115,17 @@ impl ColumnTransformer {
 
     /// The expression of every output column, built from the `inputs` expressions.
     fn plan(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
+        self.plan_with(inputs, &[])
+    }
+
+    /// [`Self::plan`], with each output `(add, name)` of `fitted` read from its [`hidden`]
+    /// column instead.
+    fn plan_with(&self, inputs: &Exprs, fitted: &[(usize, String)]) -> Result<Exprs, PreprocessError> {
         let mut produced: Exprs = IndexMap::new();
         // What later adds read: earlier outputs leave the result, inputs leave the remainder.
         let (mut read_outputs, mut read_inputs): (HashSet<String>, HashSet<String>) =
             (HashSet::new(), HashSet::new());
-        for add in &self.adds {
+        for (i, add) in self.adds.iter().enumerate() {
             let x: Exprs = reads(add, inputs, &produced)?;
             for name in x.keys() {
                 if produced.contains_key(name) {
@@ -128,7 +134,10 @@ impl ColumnTransformer {
                     read_inputs.insert(name.clone());
                 }
             }
-            for (name, expr) in run(add, x, self.plain_names)? {
+            for (name, mut expr) in run(add, x, self.plain_names)? {
+                if fitted.iter().any(|(a, n)| *a == i && *n == name) {
+                    expr = col(hidden(i, &name));
+                }
                 // With plain names, a step that rewrites an earlier output keeps its name.
                 if read_outputs.remove(&name) {
                     produced.shift_remove(&name);
@@ -168,25 +177,29 @@ impl ColumnTransformer {
 }
 
 impl ColumnTransformer {
-    /// Fits every add in order, each step with the target `y` when there is one. Gives the
-    /// training rows' output of each add whose last step made its own (cross fitting), with
-    /// the add's output names.
-    fn fit_adds(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<Vec<(Vec<String>, Dataset)>, PreprocessError> {
+    /// Fits every add in order, each step with the target `y` when there is one. An add whose
+    /// last step makes its own training output (a `TargetEncoder`'s cross fitting) gives that
+    /// output, not `transform`'s, to the adds that read it, as a scikit-learn `Pipeline` gives
+    /// `fit_transform`'s output to its next step. Returns `dataset` with those outputs as
+    /// [`hidden`] columns, and which outputs they are; `None` when no step made its own.
+    fn fit_adds(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
         let inputs: Exprs = identity(dataset);
         let mut produced: Exprs = IndexMap::new();
-        let mut own: Vec<(Vec<String>, Dataset)> = Vec::new();
-        for add in &mut self.adds {
+        let mut work: Option<Dataset> = None;
+        let mut fitted: Fitted = Vec::new();
+        for (i, add) in self.adds.iter_mut().enumerate() {
             let x: Exprs = reads(add, &inputs, &produced)?;
+            let base: &Dataset = work.as_ref().unwrap_or(dataset);
             let mut data: Dataset = if x.keys().any(|name| produced.contains_key(name)) {
                 // Earlier outputs: computed here, their stats on first use.
-                apply(dataset, &x)?
+                apply(base, &x)?
             } else {
                 // Input columns only: `select` shares the cached stats, so no pass over the data.
-                dataset.try_select(&x.keys().map(String::as_str).collect::<Vec<&str>>())?
+                base.try_select(&x.keys().map(String::as_str).collect::<Vec<&str>>())?
             };
             let last: usize = add.steps.len().saturating_sub(1);
             let mut trained: Option<Dataset> = None;
-            for (i, step) in add.steps.iter_mut().enumerate() {
+            for (j, step) in add.steps.iter_mut().enumerate() {
                 // Columns the step before changed have no stats yet: one pass for all of them,
                 // not one pass per column as each `try_*_stats` call would make.
                 data.try_fill_stats()?;
@@ -194,28 +207,44 @@ impl ColumnTransformer {
                     Some(y) => trained = step.try_fit_with_target(&data, y)?,
                     None => step.try_fit(&data)?,
                 }
-                if trained.is_some() && i < last {
+                if trained.is_some() && j < last {
                     return Err(PreprocessError::InvalidOption {
                         option: "add",
                         value: add.name.clone(),
                         expected: "a step that learns from the target (TargetEncoder) as the last step of its add".into(),
                     });
                 }
-                if i < last {
+                if j < last {
                     // The next step learns from this step's output.
                     data = step.try_transform(&data)?;
                 }
             }
-            let outputs: Exprs = run(add, x, self.plain_names)?;
+            let mut outputs: Exprs = run(add, x, self.plain_names)?;
             if let Some(trained) = trained {
-                own.push((outputs.keys().cloned().collect(), trained));
+                let base: &Dataset = work.as_ref().unwrap_or(dataset);
+                let mut frame: DataFrame = base.dataframe().clone();
+                for ((name, expr), column) in outputs.iter_mut().zip(trained.dataframe().columns()) {
+                    frame.with_column(column.clone().with_name(hidden(i, name).as_str().into()))?;
+                    *expr = col(hidden(i, name));
+                    fitted.push((i, name.clone()));
+                }
+                // `reshaped` keeps the CSV's path, so a `Pipeline`'s model still finds the model cache.
+                work = Some(base.reshaped(frame, |_| true));
             }
             produced.extend(outputs);
         }
         self.input_columns = dataset.columns();
         self.plan(&inputs)?; // names that clash fail here, not at transform
-        Ok(own)
+        Ok((work, fitted))
     }
+}
+
+/// The outputs `(add, name)` whose training rows' values a step made itself.
+type Fitted = Vec<(usize, String)>;
+
+/// The column that holds the training rows' own output `name` of add `add` while fitting.
+fn hidden(add: usize, name: &str) -> String {
+    format!("\0fitted{add}\0{name}")
 }
 
 impl Transform for ColumnTransformer {
@@ -224,26 +253,14 @@ impl Transform for ColumnTransformer {
     }
 
     /// Fits every step with the target, and gives the training rows' output when a step made
-    /// its own (a `TargetEncoder`'s cross-fitted encodings in place of `transform`'s).
+    /// its own (a `TargetEncoder`'s cross-fitted encodings in place of `transform`'s), carried
+    /// through every later add that reads it.
     fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
-        let own: Vec<(Vec<String>, Dataset)> = self.fit_adds(dataset, Some(y))?;
-        if own.is_empty() {
+        let (work, fitted): (Option<Dataset>, Fitted) = self.fit_adds(dataset, Some(y))?;
+        let Some(work) = work else {
             return Ok(None);
-        }
-        let transformed: Dataset = self.try_transform(dataset)?;
-        let mut frame: DataFrame = transformed.dataframe().clone();
-        let mut replaced: Vec<String> = Vec::new();
-        for (names, trained) in own {
-            for (name, column) in names.iter().zip(trained.dataframe().columns()) {
-                if frame.column(name).is_ok() {
-                    let column: Column = column.clone().with_name(name.as_str().into());
-                    frame.with_column(column)?;
-                    replaced.push(name.clone());
-                }
-            }
-        }
-        // `reshaped` keeps the CSV's path, so a `Pipeline`'s model still finds the model cache.
-        Ok(Some(transformed.reshaped(frame, |name| !replaced.iter().any(|r| r == name))))
+        };
+        Ok(Some(apply(&work, &self.plan_with(&identity(dataset), &fitted)?)?))
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -322,14 +339,31 @@ fn run(add: &Add, x: Exprs, plain_names: bool) -> Result<Exprs, PreprocessError>
 
 #[cfg(test)]
 mod tests {
-    use polars::prelude::{Column, DataFrame};
+    use polars::prelude::{Column, DataFrame, NamedFrom};
 
     use super::*;
     use crate::{
         dataset::read_csv,
-        preprocess::{MinMaxScaler, OneHotEncoder, SimpleImputer, StandardScaler},
+        preprocess::{MinMaxScaler, OneHotEncoder, SimpleImputer, StandardScaler, TargetEncoder},
         steps,
     };
+
+    #[test]
+    fn an_add_after_a_target_encoder_fits_on_its_cross_fitted_output() {
+        // scikit-learn: Pipeline([("te", TargetEncoder(target_type="continuous", cv=2,
+        // smooth=0.0, random_state=42)), ("sc", StandardScaler())]).fit_transform(X, y)
+        let ds: Dataset = Dataset::new(polars::df!("c" => ["a", "a", "a", "b", "b", "b", "c", "c", "c", "c"]).unwrap(), "");
+        let y: Series = Series::new("y".into(), [1.0, 2.0, 3.0, 10.0, 12.0, 14.0, 5.0, 6.0, 7.0, 8.0]);
+        let mut prep: ColumnTransformer = ColumnTransformer::new()
+            .add("te", &["c"], steps![TargetEncoder::new().target_type("continuous").cv(2).smooth(0.0)])
+            .add("sc", &["te__c"], steps![StandardScaler::new()]);
+        let out: Dataset = prep.try_fit_with_target(&ds, &y).unwrap().unwrap();
+        assert_eq!(out.columns(), ["sc__te__c"]);
+        let (a, b, c, d) = (-1.0112600311850204, 1.6061188730585616, 0.892288262810312, -0.17845765256206242);
+        let want: [f64; 10] = [a, a, -1.3681753363091451, b, b, c, d, d, d, d];
+        let got: Vec<Option<f64>> = values(&out.dataframe, "sc__te__c");
+        assert!(got.iter().zip(want).all(|(g, w)| (g.unwrap() - w).abs() < 1e-12), "{got:?}");
+    }
 
     fn values(frame: &DataFrame, name: &str) -> Vec<Option<f64>> {
         let column: &Column = frame.column(name).unwrap();

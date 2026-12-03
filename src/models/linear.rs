@@ -107,21 +107,20 @@ impl Penalty {
 
     /// How far `w` is from the best answer: scikit-learn's duality gap (its "formulation A")
     /// when there is an L1 part. Without one, only `positive` brings coordinate descent here,
-    /// and the gap has no closed form under a sign limit, so it is the squared norm of the
-    /// gradient, with the parts that push a zero coefficient below zero left out.
-    fn gap(&self, w: &[f64], gw: &[f64], v: &Mat<f64>, y_norm2: f64) -> f64 {
+    /// and the gap has no closed form under a sign limit, so it is what one exact step on
+    /// each coefficient would still take off the objective, Σ g² / (G_jj + l2), with the
+    /// parts that push a zero coefficient below zero left out. That is in the units of y²,
+    /// like the tolerance, however small the features are (Σ g² alone stopped at once on
+    /// features of 1e-8).
+    fn gap(&self, w: &[f64], gw: &[f64], g: &Mat<f64>, v: &Mat<f64>, y_norm2: f64) -> f64 {
         let grad = |j: usize| v[(j, 0)] - gw[j] - self.l2 * w[j];
         if self.l1 == 0.0 {
             return (0..w.len())
                 .map(|j| {
-                    let g: f64 = grad(j);
-                    if self.positive && w[j] == 0.0 {
-                        g.max(0.0)
-                    } else {
-                        g
-                    }
+                    let step: f64 = if self.positive && w[j] == 0.0 { grad(j).max(0.0) } else { grad(j) };
+                    let curve: f64 = g[(j, j)] + self.l2;
+                    if curve > 0.0 { step * step / curve } else { 0.0 }
                 })
-                .map(|g| g * g)
                 .sum();
         }
         let dot = |a: &[f64]| a.iter().zip(w).map(|(x, y)| x * y).sum::<f64>();
@@ -166,7 +165,7 @@ fn coordinate_descent(
         .map(|i| (0..p).map(|k| g[(i, k)] * w[k]).sum())
         .collect();
     let tol: f64 = params.tol * y_norm2;
-    let mut gap: f64 = penalty.gap(&w, &gw, v, y_norm2);
+    let mut gap: f64 = penalty.gap(&w, &gw, g, v, y_norm2);
     if (0.0..=tol).contains(&gap) {
         return (w, 0, gap, Vec::new());
     }
@@ -206,7 +205,7 @@ fn coordinate_descent(
         }
         losses.push(penalty.objective(&w, &gw, v, y_norm2));
         if w_max == 0.0 || step_max / w_max <= params.tol || round + 1 == params.max_iter {
-            gap = penalty.gap(&w, &gw, v, y_norm2);
+            gap = penalty.gap(&w, &gw, g, v, y_norm2);
             if gap <= tol {
                 converged = true;
                 break;
@@ -1532,6 +1531,10 @@ impl Model for RidgeClassifier {
         true
     }
 
+    fn has_predict_proba(&self) -> bool {
+        false
+    }
+
     fn run(&self) -> Option<&CachedRun> {
         self.run.as_ref()
     }
@@ -1672,6 +1675,11 @@ mod tests {
         );
         let nnls: LinearRegression = fitted(LinearRegression::new().positive(true), &flipped);
         assert_fit(&nnls.coef_, nnls.intercept_, &[2.270238095238096, 0.0], 0.22142857142856798, 1e-9);
+        // Tiny features: scikit-learn's nnls gives coef_ [1e8]. The stop test once stopped
+        // at 0 rounds here, with coef_ [0].
+        let tiny: Dataset = Dataset::new(df!("x" => [1e-8, 2e-8, 3e-8, 4e-8], "y" => [1.0, 2.0, 3.0, 4.0]).unwrap(), "");
+        let tiny: LinearRegression = fitted(LinearRegression::new().positive(true), &tiny);
+        assert!((tiny.coef_[0] / 1e8 - 1.0).abs() < 1e-9 && tiny.intercept_.abs() < 1e-6, "{:?} {}", tiny.coef_, tiny.intercept_);
         let positive_enet: ElasticNet = fitted(ElasticNet::new().alpha(0.5).l1_ratio(0.3).tol(1e-12).positive(true), &flipped);
         assert_fit(&positive_enet.coef_, positive_enet.intercept_, &[2.1015625, 0.0], 0.98046875, 1e-9);
     }

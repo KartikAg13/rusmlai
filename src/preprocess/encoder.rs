@@ -2,15 +2,15 @@
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    DataFrame, DataType, Expr, IntoLazy, NULL, NamedFrom, Series, SortMultipleOptions, len, lit,
-    when,
+    DataFrame, DataType, Expr, IntoLazy, NULL, NamedFrom, Series, SortMultipleOptions, concat_str, len,
+    lit, when,
 };
 
 use crate::utils::col;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::OrFatal,
-    preprocess::{Exprs, PreprocessError, Transform, apply, identity, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, apply, identity, not_empty, one_of},
 };
 
 /// The categories of `column` with their row counts, sorted like scikit-learn: text by name,
@@ -181,6 +181,7 @@ fn check_rare(min_frequency: Option<f64>, max_categories: Option<usize>) {
 /// `text` mapped from `old[i]` to `new[i]`. A value not in `old` gets `default`, or fails the
 /// query when there is none. A null stays null.
 pub(crate) fn lookup(text: Expr, old: &[String], new: Vec<f64>, default: Option<f64>) -> Expr {
+    let text: Expr = as_learned(text, old);
     let old: Series = Series::new("".into(), old);
     let new: Series = Series::new("".into(), new);
     let mapped: Expr = text.clone().replace_strict(
@@ -193,6 +194,25 @@ pub(crate) fn lookup(text: Expr, old: &[String], new: Vec<f64>, default: Option<
     when(text.is_null())
         .then(lit(NULL).cast(DataType::Float64))
         .otherwise(mapped)
+}
+
+/// `text` (a column cast to text) written as the `learned` categories are, so that a number
+/// matches its category whatever its type, as scikit-learn compares values: the float 1.0
+/// ("1.0") matches the category "1" learned from integers, and the integer 1 the category "1.0"
+/// learned from floats. Categories that are not all numbers match as they are written, and a
+/// float that is not whole never becomes an integer.
+pub(crate) fn as_learned(text: Expr, learned: &[String]) -> Expr {
+    let whole: bool = !learned.is_empty() && learned.iter().all(|c| c.parse::<i64>().is_ok());
+    let floats: bool = !whole && !learned.is_empty() && learned.iter().all(|c| c.parse::<f64>().is_ok());
+    if whole {
+        let float: Expr = text.clone().str().ends_with(lit(".0"));
+        when(float).then(text.clone().str().strip_suffix(lit(".0"))).otherwise(text)
+    } else if floats {
+        let integer: Expr = text.clone().str().contains(lit(r"^-?[0-9]+$"), true);
+        when(integer).then(concat_str([text.clone(), lit(".0")], "", false)).otherwise(text)
+    } else {
+        text
+    }
 }
 
 /// One 0/1 column per category, named `{column}_{category}`, like scikit-learn.
@@ -334,6 +354,7 @@ fn check_lists(order: &[Vec<String>], columns: usize) -> Result<(), PreprocessEr
 
 impl Transform for OneHotEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "OneHotEncoder")?;
         let columns: Vec<String> = dataset.columns();
         check_lists(&self.order, columns.len())?;
         let strict: bool = self.handle_unknown == "error";
@@ -349,16 +370,17 @@ impl Transform for OneHotEncoder {
                 "OneHotEncoder",
                 &self.rare,
             )?;
-            // The first category's column goes, or the rare column when it is rare.
-            let outputs: usize =
-                places(&names, &infrequent).1 + usize::from(!infrequent.is_empty());
+            // The first output column goes, as in scikit-learn: the first frequent category's,
+            // or the rare column when every category is rare. `drop_idx_` is that category.
+            let (places, frequent) = places(&names, &infrequent);
+            let outputs: usize = frequent + usize::from(!infrequent.is_empty());
+            let first: Option<usize> = places.iter().position(|place| *place == 0.0);
             let drop: Option<usize> = match self.drop.as_str() {
-                "first" => Some(0),
-                "if_binary" if outputs == 2 => Some(0),
+                "first" => first,
+                "if_binary" if outputs == 2 => first,
                 _ => None,
             };
-            self.drop_idx_
-                .insert(column.clone(), drop.filter(|_| !names.is_empty()));
+            self.drop_idx_.insert(column.clone(), drop);
             self.categories_.insert(column.clone(), names);
             self.infrequent_categories_.insert(column, infrequent);
         }
@@ -450,7 +472,9 @@ impl Transform for OneHotEncoder {
 pub struct OrdinalEncoder {
     order: Vec<Vec<String>>,
     handle_unknown: String,
+    #[serde(with = "nan_code")]
     unknown_value: Option<f64>,
+    #[serde(with = "nan_code")]
     encoded_missing_value: Option<f64>,
     rare: Rare,
     /// Column to its categories in code order, learned by `fit`.
@@ -532,6 +556,7 @@ impl OrdinalEncoder {
 
 impl Transform for OrdinalEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "OrdinalEncoder")?;
         let encoded: bool = self.handle_unknown == "use_encoded_value";
         if encoded != self.unknown_value.is_some() {
             return Err(PreprocessError::InvalidOption {
@@ -687,6 +712,14 @@ impl Transform for LabelEncoder {
         let columns: Vec<String> = dataset.columns();
         one_column(columns.len())?;
         self.classes_ = learn_categories(dataset, &columns[0])?;
+        if self.classes_.is_empty() {
+            // Missing values stay missing, so a column of nulls has no class to learn.
+            return Err(PreprocessError::InvalidOption {
+                option: "column",
+                value: columns[0].clone(),
+                expected: "a column with at least one value that is not null".into(),
+            });
+        }
         Ok(())
     }
 
@@ -697,7 +730,7 @@ impl Transform for LabelEncoder {
         Ok(inputs
             .iter()
             .map(|(name, expr)| {
-                let coded: Expr = expr.clone().cast(DataType::String).replace_strict(
+                let coded: Expr = as_learned(expr.clone().cast(DataType::String), &self.classes_).replace_strict(
                     lit(classes.clone()),
                     lit(codes.clone()),
                     None::<Expr>,
@@ -775,6 +808,7 @@ impl CountEncoder {
 
 impl Transform for CountEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        not_empty(dataset, "CountEncoder")?;
         self.counts_.clear();
         for name in dataset.columns() {
             let mut counts: Vec<(String, u64)> = learn_counts(dataset, &name)?;
@@ -803,11 +837,71 @@ impl Transform for CountEncoder {
     }
 }
 
+/// serde for a code that may be NaN. JSON has no NaN (serde_json writes `null`, which reads
+/// back as "no code"), so NaN is written as the text "NaN"; a number as before.
+mod nan_code {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Code {
+        Number(f64),
+        Text(String),
+    }
+
+    pub(super) fn serialize<S: Serializer>(code: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+        code.map(|c| if c.is_nan() { Code::Text("NaN".into()) } else { Code::Number(c) }).serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+        match Option::<Code>::deserialize(d)? {
+            Some(Code::Number(c)) => Ok(Some(c)),
+            Some(Code::Text(t)) if t == "NaN" => Ok(Some(f64::NAN)),
+            Some(Code::Text(t)) => Err(D::Error::custom(format!("a code is a number or \"NaN\", not \"{t}\""))),
+            None => Ok(None),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn drop_takes_the_first_output_column_when_the_first_category_is_rare() {
+        // OneHotEncoder(min_frequency=2, drop=...).fit(X).get_feature_names_out(), drop_idx_
+        let fit = |c: Vec<&str>, drop: &str| -> (Vec<String>, Option<usize>) {
+            let ds: Dataset = Dataset::new(df!("c" => c).unwrap(), "");
+            let mut encoder: OneHotEncoder = OneHotEncoder::new().min_frequency(2.0).drop(drop);
+            let out: Dataset = encoder.try_fit_transform(&ds).unwrap();
+            (out.columns(), encoder.drop_idx_["c"])
+        };
+        assert_eq!(fit(vec!["a", "b", "b", "c", "c", "c"], "first"), (vec!["c_c".into(), "c_infrequent_sklearn".into()], Some(1)));
+        assert_eq!(fit(vec!["a", "b", "c", "c", "c"], "if_binary"), (vec!["c_infrequent_sklearn".into()], Some(2)));
+    }
+
+    #[test]
+    fn a_nan_code_survives_json() {
+        let (train, test) = train_test();
+        let mut encoder: OrdinalEncoder = OrdinalEncoder::new().handle_unknown("use_encoded_value").unknown_value(f64::NAN);
+        encoder.try_fit(&train).unwrap();
+        let json: String = serde_json::to_string(&encoder).unwrap();
+        let back: OrdinalEncoder = serde_json::from_str(&json).unwrap();
+        let codes: Vec<Option<f64>> = values(&back.try_transform(&test).unwrap(), "c");
+        assert!(codes[0] == Some(1.0) && codes[1].is_some_and(f64::is_nan) && codes[2].is_none(), "{json}");
+        // A number is written as before, so files saved earlier still load.
+        let json: String = serde_json::to_string(&OrdinalEncoder::new().unknown_value(-1.0)).unwrap();
+        assert!(json.contains("\"unknown_value\":-1.0"), "{json}");
+    }
+
+    #[test]
+    fn a_label_encoder_on_nulls_only_does_not_fit() {
+        let ds: Dataset = Dataset::new(df!("y" => [None::<&str>, None]).unwrap(), "");
+        let error = LabelEncoder::new().try_fit(&ds).unwrap_err();
+        assert!(matches!(error, PreprocessError::InvalidOption { option: "column", .. }), "{error}");
+    }
 
     fn train_test() -> (Dataset, Dataset) {
         let train: Dataset = Dataset::new(df!("c" => [Some("a"), Some("b"), None]).unwrap(), "");
@@ -966,5 +1060,32 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.starts_with("LabelEncoder was not fitted"), "{err}");
+    }
+
+    /// scikit-learn 1.9.1 compares values: OneHotEncoder fit on [0, 1] gives [[1, 0], [0, 1]]
+    /// for [0.0, 1.0], and the same the other way round; OrdinalEncoder gives [0, 1].
+    #[test]
+    fn integers_and_floats_of_one_value_are_one_category() {
+        let ints: Dataset = Dataset::new(df!("c" => [0i64, 1]).unwrap(), "");
+        let floats: Dataset = Dataset::new(df!("c" => [0.0f64, 1.0]).unwrap(), "");
+        for (fit, transform) in [(&ints, &floats), (&floats, &ints)] {
+            let mut onehot: OneHotEncoder = OneHotEncoder::new();
+            onehot.fit(fit);
+            let out: Dataset = onehot.transform(transform);
+            let first: String = out.columns()[0].clone();
+            assert_eq!(values(&out, &first), [Some(1.0), Some(0.0)], "{:?}", out.columns());
+            let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
+            ordinal.fit(fit);
+            assert_eq!(values(&ordinal.transform(transform), "c"), [Some(0.0), Some(1.0)]);
+        }
+        // A float that is not whole is no integer's category, and text matches as written.
+        let mut onehot: OneHotEncoder = OneHotEncoder::new().handle_unknown("ignore");
+        onehot.fit(&ints);
+        let half: Dataset = onehot.transform(&Dataset::new(df!("c" => [0.5f64]).unwrap(), ""));
+        assert_eq!((values(&half, "c_0"), values(&half, "c_1")), (vec![Some(0.0)], vec![Some(0.0)]));
+        let codes: Dataset = Dataset::new(df!("c" => ["007", "7"]).unwrap(), "");
+        let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
+        ordinal.fit(&codes);
+        assert_eq!(values(&ordinal.transform(&codes), "c"), [Some(0.0), Some(1.0)]);
     }
 }

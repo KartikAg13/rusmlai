@@ -781,8 +781,9 @@ impl Dataset {
     /// Prints every cached stat of every column in one table: dtype, nulls, mean / median /
     /// mode, min / max, std / variance, quartiles, and the top 3 categories.
     ///
-    /// Prints HTML in an evcxr notebook and text elsewhere. `skip_columns` leaves columns out
-    /// of the table, for example a long free-text column. The table itself, for tests, is
+    /// Prints HTML in an evcxr notebook and text elsewhere. Identifier columns (see
+    /// [`ColumnRole`]) are left out; `skip_columns` leaves more out, for example a long
+    /// free-text column. The table itself, for tests, is
     /// `ds.metadata.try_metadata(skip)`.
     ///
     /// # Examples
@@ -828,14 +829,16 @@ impl Dataset {
         self.metadata.try_info().show()
     }
 
-    /// Prints count, mean, std, min, quartiles and max of every number column.
-    /// (pandas: `df.describe()`)
+    /// Prints count, mean, std, min, quartiles and max of every number column except the
+    /// identifiers (see [`ColumnRole`]). (pandas: `df.describe()`, which keeps them)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
     /// let ds = read_csv("tests/fixtures/data/students.csv");
     /// ds.describe();
-    /// assert!(!ds.metadata.try_describe().to_string().contains("batch")); // text: left out
+    /// let table: String = ds.metadata.try_describe().to_string();
+    /// assert!(!table.contains("batch")); // text: left out
+    /// assert!(!table.contains("id")); // an identifier: left out
     /// ```
     ///
     /// Python:
@@ -843,7 +846,9 @@ impl Dataset {
     /// ```python
     /// import pandas as pd
     /// ds = pd.read_csv("tests/fixtures/data/students.csv")
-    /// assert "batch" not in ds.describe().columns  # text: left out
+    /// table = ds.drop(columns=["id"]).describe()  # pandas keeps ids; drop them by hand
+    /// assert "batch" not in table.columns  # text: left out
+    /// assert "id" not in table.columns
     /// ```
     #[track_caller]
     pub fn describe(&self) {

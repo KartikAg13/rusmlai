@@ -62,7 +62,7 @@ pub(crate) fn try_load<M: Model + Default>(path: &Path) -> Result<M, ModelError>
         return Err(bad(path, format!("it has file format {format}; this rusmlai reads format {FORMAT}")));
     }
     let len: usize = u64::from_le_bytes(bytes[12..20].try_into().unwrap_or_default()) as usize;
-    let Some(head) = bytes.get(20..20 + len) else {
+    let Some(head) = 20usize.checked_add(len).and_then(|end| bytes.get(20..end)) else {
         return Err(bad(path, "the file is cut short"));
     };
     let head: Value = serde_json::from_slice(head)?;
@@ -70,6 +70,12 @@ pub(crate) fn try_load<M: Model + Default>(path: &Path) -> Result<M, ModelError>
     let saved: &str = head["model"].as_str().unwrap_or_default();
     if saved != model.name() {
         return Err(bad(path, format!("it holds a {saved}, not a {}", model.name())));
+    }
+    // A `Pipeline` names itself after its model: the preprocessing tells the two apart.
+    match (head["prep"].is_null(), model.prep_state()?.is_none()) {
+        (false, true) => return Err(bad(path, format!("it holds a Pipeline around a {saved}: load it with Pipeline::<{saved}>::load"))),
+        (true, false) => return Err(bad(path, format!("it holds a {saved} without preprocessing: load it with {saved}::load"))),
+        _ => {}
     }
     let target: &str = head["target"].as_str().unwrap_or_default();
     model.try_set_params(head["params"].clone())?;

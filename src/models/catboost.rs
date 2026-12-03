@@ -607,6 +607,8 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
         let active: Vec<u32> = (0..n as u32).into_par_iter().filter(|r| w[*r as usize] > 0.0).collect();
         let mut leaf: Vec<u32> = vec![0; n];
         let mut splits: Vec<Node> = Vec::new();
+        // The feature of each level, for the importances.
+        let mut levels: Vec<usize> = Vec::new();
         let mut sets: Vec<Left> = Vec::new();
         // The last level's histogram of each column, for the next by subtraction.
         let mut hists: Vec<Option<Vec<f64>>> = vec![None; cols.len()];
@@ -663,11 +665,9 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
                 }
                 hists[*c] = Some(hist);
             }
-            let Some((chosen, raw)) = chosen else { break };
+            let Some((chosen, _)) = chosen else { break };
             let column: &Column = &cols[chosen.column];
-            // The gain over the leaves as they were, for the importances.
-            let totals: Vec<f64> = leaf_totals(hists[chosen.column].as_deref().unwrap_or_default(), column, k, leaves);
-            boosted.importances[column.feature] += (raw - score(&totals, k, l2, s.cosine)).max(0.0);
+            levels.push(column.feature);
             let border: Code = chosen.border;
             leaf.par_iter_mut().zip(column.order.par_iter()).for_each(|(l, o)| *l |= u32::from(*o > border) << d);
             right = active.par_iter().copied().filter(|r| column.order[*r as usize] > border).collect();
@@ -712,8 +712,11 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
             sum_g.iter_mut().zip(bg).for_each(|(s, b)| *s += b);
             sum_h.iter_mut().zip(bh).for_each(|(s, b)| *s += b);
         }
-        let mut counts: Vec<u32> = vec![0; leaves];
-        leaf.iter().for_each(|l| counts[*l as usize] += 1);
+        let (mut counts, mut weights): (Vec<u32>, Vec<f64>) = (vec![0; leaves], vec![0.0; leaves]);
+        leaf.iter().zip(&base).for_each(|(l, w)| {
+            counts[*l as usize] += 1;
+            weights[*l as usize] += w;
+        });
         let mut values: Vec<f64> = vec![0.0; leaves * k];
         for at in 0..leaves {
             let step: Vec<f64> = match k {
@@ -730,6 +733,22 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
                 f[c] += values[*l as usize * k + c];
             }
         });
+        // CatBoost's PredictionValuesChange: on each level, how far the two leaves that differ
+        // only there are from their weighted mean, weighted by their rows' weights.
+        for (d, feature) in levels.iter().enumerate() {
+            for a in (0..leaves).filter(|a| a >> d & 1 == 0) {
+                let b: usize = a | 1 << d;
+                let both: f64 = weights[a] + weights[b];
+                if both == 0.0 {
+                    continue;
+                }
+                for c in 0..k {
+                    let (va, vb): (f64, f64) = (values[a * k + c], values[b * k + c]);
+                    let mean: f64 = (va * weights[a] + vb * weights[b]) / both;
+                    boosted.importances[*feature] += (va - mean).powi(2) * weights[a] + (vb - mean).powi(2) * weights[b];
+                }
+            }
+        }
         for c in 0..k {
             boosted.trees.push(oblivious(&splits, &sets, &values, &counts, k, c));
         }
@@ -737,7 +756,7 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
     }
     let sum: f64 = boosted.importances.iter().sum();
     if sum > 0.0 {
-        boosted.importances.iter_mut().for_each(|share| *share /= sum);
+        boosted.importances.iter_mut().for_each(|share| *share *= 100.0 / sum);
     }
     boosted
 }

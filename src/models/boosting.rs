@@ -911,8 +911,10 @@ fn boost(
         importances: vec![0.0; features],
     };
     let (mut drawn, mut rest): (Vec<u32>, Vec<u32>) = (train.clone(), Vec::new());
-    // The importances after each round, to keep those of the best round.
-    let mut importances_after: Vec<Vec<f64>> = Vec::new();
+    // Each feature's splits so far, and the importances and splits after each round, to keep
+    // those of the best round.
+    let mut splits: Vec<f64> = vec![0.0; features];
+    let mut importances_after: Vec<(Vec<f64>, Vec<f64>)> = Vec::new();
     loop {
         if !early && boosted.n_iter == p.rounds {
             break;
@@ -1007,14 +1009,18 @@ fn boost(
                     scores[*row as usize * k + class] += tree.value()[*leaf as usize];
                 }
             }
-            for (sum, share) in boosted.importances.iter_mut().zip(&grown.importances) {
-                *sum += share;
-            }
+            let add: &[f64] = match p.rules {
+                Rules::Sklearn => &grown.importances,
+                Rules::Xgboost => &grown.gains,
+                Rules::Lightgbm => &grown.splits,
+            };
+            boosted.importances.iter_mut().zip(add).for_each(|(sum, x)| *sum += x);
+            splits.iter_mut().zip(&grown.splits).for_each(|(sum, x)| *sum += x);
             boosted.trees.push(grown.tree);
         }
         boosted.n_iter += 1;
         if p.keep_best {
-            importances_after.push(boosted.importances.clone());
+            importances_after.push((boosted.importances.clone(), splits.clone()));
         }
     }
     // The libraries keep the trees up to the best round, and their importances.
@@ -1022,10 +1028,16 @@ fn boost(
         let best: usize = best_round(&boosted.validation_score);
         boosted.trees.truncate(best * k);
         boosted.n_iter = best;
-        boosted.importances = importances_after.swap_remove(best - 1);
+        (boosted.importances, splits) = importances_after.swap_remove(best - 1);
+    }
+    // Each library's `feature_importances_`: LightGBM's is the number of a feature's splits
+    // (its "split"), XGBoost's the mean gain of its splits as shares (its "gain"), and
+    // scikit-learn's histogram boosting has none, so rusmlai's is the mean of the trees' shares.
+    if p.rules == Rules::Xgboost {
+        boosted.importances.iter_mut().zip(&splits).for_each(|(gain, n)| *gain = if *n > 0.0 { *gain / n } else { 0.0 });
     }
     let sum: f64 = boosted.importances.iter().sum();
-    if sum > 0.0 {
+    if p.rules != Rules::Lightgbm && sum > 0.0 {
         boosted.importances.iter_mut().for_each(|share| *share /= sum);
     }
     Ok(boosted)
@@ -1174,6 +1186,14 @@ pub(crate) fn fit_classifier<L: Library>(
     let (joined, eval_rows): (Option<Dataset>, usize) = with_eval(dataset, eval)?;
     let all: &Dataset = joined.as_ref().unwrap_or(dataset);
     let (classes, codes): (Vec<String>, Series) = label_target(all, target)?;
+    // The classes are the training rows' own, as in XGBoost and LightGBM, which refuse an
+    // eval label that training never saw.
+    if eval.is_some() {
+        let (trained, _): (Vec<String>, Series) = label_target(dataset, target)?;
+        if let Some(unseen) = classes.iter().find(|c| !trained.contains(c)) {
+            return Err(ModelError::UnknownClass { class: unseen.clone(), classes: trained });
+        }
+    }
     let y: Vec<u32> = column(&codes).iter().map(|code| *code as u32).collect();
     let (bins, categories): (Bins, Vec<Option<Categories>>) = binned(dataset, target, p)?;
     // A class weight times the caller's weight of the row, in f64 like scikit-learn's. The
@@ -1235,8 +1255,11 @@ macro_rules! boosted_model {
             pub train_score_: Vec<f64>,
             /// The same for the rows held out.
             pub validation_score_: Vec<f64>,
-            /// How much of the loss the splits on each feature took off, as shares that sum
-            /// to 1.
+            /// Each feature's importance, as the model's library computes it by default:
+            /// XGBoost's mean gain of the feature's splits, as shares that sum to 1;
+            /// LightGBM's number of its splits; CatBoost's PredictionValuesChange, which sums
+            /// to 100. scikit-learn's histogram boosting has none: rusmlai's is the mean over
+            /// the trees of the share of the loss each feature's splits took off, summing to 1.
             pub feature_importances_: Vec<f64>,
             /// The trees: one per round, or one per class and round, round after round.
             pub estimators_: Vec<Tree>,
@@ -1291,7 +1314,11 @@ macro_rules! boosted_model {
             /// [`Self::fit_eval_set`] that returns the error.
             pub fn try_fit_eval_set(&mut self, train: &Dataset, target: &str, eval_set: &Dataset) -> Result<(), ModelError> {
                 crate::models::Model::set_run(self, None);
-                self.train(train, target, None, Some(eval_set))
+                // The columns `fit` would keep (no identifier or constant column), in both sets.
+                let kept: Option<Dataset> = crate::models::trainable(train, target)?;
+                let train: &Dataset = kept.as_ref().unwrap_or(train);
+                let eval_set: Dataset = eval_set.try_select(&train.columns().iter().map(String::as_str).collect::<Vec<&str>>())?;
+                self.train(train, target, None, Some(&eval_set))
             }
 
             fn take(&mut self, fitted: Fitted, target: &str) {

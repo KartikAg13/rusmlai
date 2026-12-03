@@ -9,7 +9,7 @@ use crate::{
     dataset::Dataset,
     error::OrFatal,
     metrics::positive,
-    models::{ModelError, check, design::column, hist::feature},
+    models::{ModelError, check, design::column, hist::feature, numeric_target},
 };
 use crate::models::{at_least_zero};
 
@@ -299,8 +299,16 @@ impl HillClimbing {
         }
         let y: Series = dataset.column(target)?.as_materialized_series().clone();
         let truth: Truth = match self.scoring.as_str() {
-            "roc_auc" | "neg_log_loss" => Truth::Binary(positive(&y, "")?),
-            _ => Truth::Number(column(&y.cast(&DataType::Float64)?.rechunk()).to_vec()),
+            "roc_auc" | "neg_log_loss" => {
+                if y.null_count() > 0 {
+                    return Err(ModelError::TargetNulls { column: target.into(), nulls: y.null_count() });
+                }
+                Truth::Binary(positive(&y, "")?)
+            }
+            _ => {
+                numeric_target(dataset, target)?; // no nulls, NaN or infinity
+                Truth::Number(column(&y.cast(&DataType::Float64)?.rechunk()).to_vec())
+            }
         };
         let x: Vec<Vec<f64>> = self.columns(dataset, &names)?;
         let scoring: &str = &self.scoring;
@@ -330,7 +338,10 @@ impl HillClimbing {
                 }).collect()
             });
             let best: usize = (0..scores.len()).fold(0, |best, i| if scores[i] > scores[best] { i } else { best });
-            if scores[best] - score < self.tol {
+            // `!(gain > 0)` also stops a NaN score and a plateau under `tol(0.0)`, which would
+            // pick the same model forever.
+            let gain: f64 = scores[best] - score;
+            if !(gain > 0.0 && gain >= self.tol) {
                 break;
             }
             let (k, w): (usize, f64) = candidates[best];

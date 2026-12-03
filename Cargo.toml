@@ -84,7 +84,7 @@ version = "0.2.2"
 # `read_excel`: .xlsx, .xls, .xlsb and .ods, in pure Rust. `dates` reads date cells as dates;
 # its chrono is already built for Polars.
 [dependencies.calamine]
-version = "0.38.0"
+version = "0.39.0"
 features = ["dates"]
 
 # `read_sql` on a SQLite file, with SQLite compiled in: no system library needed.

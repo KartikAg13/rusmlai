@@ -1,27 +1,57 @@
 //! [`StandardScaler`], [`MinMaxScaler`], [`MaxAbsScaler`] and [`RobustScaler`].
 //!
 //! Each one learns two numbers per column from the cached stats, so `fit` makes no pass over the
-//! data. They have scikit-learn's names (`mean_`, `scale_`, ...). A zero scale becomes 1, as in
-//! scikit-learn. Nulls stay null.
+//! data (one, when a column holds NaN: `fit` leaves NaN out, as scikit-learn does). They have
+//! scikit-learn's names (`mean_`, `scale_`, ...). A zero scale becomes 1, as in scikit-learn.
+//! Nulls and NaN stay as they are.
 
 use indexmap::IndexMap;
-use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, QuantileMethod, lit, when};
+use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, NULL, QuantileMethod, lit, when};
 
 use crate::{
     dataset::Dataset,
     error::OrFatal,
     metadata::dataset::stats::NumericStats,
-    preprocess::{Exprs, PreprocessError, Transform},
+    preprocess::{Exprs, PreprocessError, Transform, not_empty},
     utils::col,
 };
 
 /// `f(stats, non-null count)` for every column of `dataset`, as two maps.
 type Learned = (IndexMap<String, f64>, IndexMap<String, f64>);
 
+/// The data a scaler fits on: `dataset`, with NaN as null when a column holds one.
+/// scikit-learn's scalers fit around NaN (`np.nanmean`, `np.nanpercentile`), so one NaN doesn't
+/// turn the whole column into NaN, and refuse infinity, which would. The cached stats keep NaN
+/// (a NaN mean is how a regressor's target check finds one), so only a dataset that holds NaN
+/// is copied.
+fn fit_data(dataset: &Dataset, transformer: &'static str) -> Result<Option<Dataset>, PreprocessError> {
+    not_empty(dataset, transformer)?;
+    let (mut nan, mut floats): (bool, Vec<Expr>) = (false, Vec::new());
+    for name in dataset.columns() {
+        let stats: &NumericStats = dataset.try_numeric_stats(&name)?;
+        // Polars' min and max skip NaN and keep ±inf.
+        if stats.min.is_infinite() || stats.max.is_infinite() {
+            return Err(PreprocessError::Infinite { transformer, column: name });
+        }
+        nan |= stats.mean.is_nan();
+        if dataset.column(&name)?.dtype().is_float() {
+            floats.push(col(&name).fill_nan(lit(NULL).cast(DataType::Float64)));
+        }
+    }
+    if !nan {
+        return Ok(None);
+    }
+    let frame: DataFrame = dataset.dataframe.clone().lazy().with_columns(floats).collect()?;
+    Ok(Some(Dataset::new(frame, "")))
+}
+
 fn learn(
     dataset: &Dataset,
+    transformer: &'static str,
     f: impl Fn(&NumericStats, f64) -> (f64, f64),
 ) -> Result<Learned, PreprocessError> {
+    let clean: Option<Dataset> = fit_data(dataset, transformer)?;
+    let dataset: &Dataset = clean.as_ref().unwrap_or(dataset);
     let mut first: IndexMap<String, f64> = IndexMap::new();
     let mut second: IndexMap<String, f64> = IndexMap::new();
     for column in dataset.columns() {
@@ -142,7 +172,7 @@ impl StandardScaler {
 
 impl Transform for StandardScaler {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        (self.mean_, self.scale_) = learn(dataset, |stats, n| {
+        (self.mean_, self.scale_) = learn(dataset, "StandardScaler", |stats, n| {
             // The cache holds the sample variance (ddof = 1); scikit-learn divides by ddof = 0.
             let var: f64 = stats.variance * (n - 1.0) / n;
             // scikit-learn's `_is_constant_feature`: a variance within rounding of 0 is 0, so
@@ -214,14 +244,14 @@ impl MinMaxScaler {
         Self::default()
     }
 
-    /// The output range. `min` must be smaller than `max`.
+    /// The output range: two finite numbers, `min` smaller than `max`.
     #[track_caller]
     pub fn feature_range(mut self, min: f64, max: f64) -> Self {
-        if min.is_nan() || max.is_nan() || min >= max {
+        if !min.is_finite() || !max.is_finite() || min >= max {
             Err(PreprocessError::InvalidOption {
                 option: "feature_range",
                 value: format!("({min}, {max})"),
-                expected: "a min that is smaller than the max".into(),
+                expected: "two finite numbers, the min smaller than the max".into(),
             })
             .or_fatal()
         }
@@ -239,7 +269,7 @@ impl MinMaxScaler {
 impl Transform for MinMaxScaler {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         let (low, high): (f64, f64) = self.range;
-        (self.min_, self.scale_) = learn(dataset, |stats, _| {
+        (self.min_, self.scale_) = learn(dataset, "MinMaxScaler", |stats, _| {
             let scale: f64 = (high - low) / nonzero(stats.max - stats.min);
             (low - stats.min * scale, scale)
         })?;
@@ -253,11 +283,12 @@ impl Transform for MinMaxScaler {
             if !self.clip {
                 return Some(y);
             }
-            // `when` and not `Expr::clip`, which needs Polars' `round_series` feature.
+            // `when` and not `Expr::clip`, which needs Polars' `round_series` feature. Polars
+            // ranks NaN above every number, so NaN is kept out of the top.
             Some(
                 when(y.clone().lt(lit(low)))
                     .then(lit(low))
-                    .when(y.clone().gt(lit(high)))
+                    .when(y.clone().gt(lit(high)).and(y.clone().is_not_nan()))
                     .then(lit(high))
                     .otherwise(y),
             )
@@ -302,7 +333,7 @@ impl MaxAbsScaler {
 
 impl Transform for MaxAbsScaler {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        (self.max_abs_, self.scale_) = learn(dataset, |stats, _| {
+        (self.max_abs_, self.scale_) = learn(dataset, "MaxAbsScaler", |stats, _| {
             let max_abs: f64 = stats.min.abs().max(stats.max.abs());
             (max_abs, nonzero(max_abs))
         })?;
@@ -411,6 +442,8 @@ impl RobustScaler {
 
 impl Transform for RobustScaler {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        let clean: Option<Dataset> = fit_data(dataset, "RobustScaler")?;
+        let dataset: &Dataset = clean.as_ref().unwrap_or(dataset);
         let (q_min, q_max): (f64, f64) = self.quantile_range;
         let cached: bool = (q_min, q_max) == (25.0, 75.0);
         // Another range: every column's two quantiles in one query.
@@ -544,6 +577,46 @@ mod tests {
         x.f64().unwrap().into_no_null_iter().collect()
     }
 
+    #[test]
+    fn a_nan_stays_nan_and_the_other_rows_scale_as_in_scikit_learn() {
+        // StandardScaler().fit_transform([[1.0], [2.0], [nan], [4.0]]) and RobustScaler's.
+        let ds: Dataset = Dataset::new(df!("x" => [1.0, 2.0, f64::NAN, 4.0]).unwrap(), "");
+        let got = |out: &Dataset| -> Vec<f64> { out.dataframe.column("x").unwrap().f64().unwrap().into_no_null_iter().collect() };
+        let scaled: Vec<f64> = got(&StandardScaler::new().try_fit_transform(&ds).unwrap());
+        assert!(scaled[2].is_nan());
+        close(&[scaled[0], scaled[1], scaled[3]], &[-1.0690449676496978, -0.2672612419124245, 1.3363062095621219]);
+        let robust: Vec<f64> = got(&RobustScaler::new().try_fit_transform(&ds).unwrap());
+        close(&[robust[0], robust[1], robust[3]], &[-0.6666666666666666, 0.0, 1.3333333333333333]);
+    }
+
+    #[test]
+    fn a_column_with_infinity_does_not_fit() {
+        // scikit-learn: "Input X contains infinity" in every scaler.
+        let ds: Dataset = Dataset::new(df!("x" => [1.0, 2.0, f64::INFINITY]).unwrap(), "");
+        let error = MinMaxScaler::new().try_fit(&ds).unwrap_err();
+        assert!(matches!(&error, PreprocessError::Infinite { transformer: "MinMaxScaler", column } if column == "x"), "{error}");
+        assert!(StandardScaler::new().try_fit(&ds).is_err() && RobustScaler::new().try_fit(&ds).is_err());
+    }
+
+    #[test]
+    fn no_rows_does_not_fit() {
+        // scikit-learn: "Found array with 0 sample(s) (shape=(0, 1)) while a minimum of 1 is
+        // required", for every transformer.
+        let x: Dataset = Dataset::new(df!("x" => Vec::<f64>::new()).unwrap(), "");
+        let c: Dataset = Dataset::new(df!("c" => Vec::<String>::new()).unwrap(), "");
+        let empty = |error: PreprocessError| matches!(error, PreprocessError::Empty { .. });
+        assert!(empty(StandardScaler::new().try_fit(&x).unwrap_err()));
+        assert!(empty(MinMaxScaler::new().try_fit(&x).unwrap_err()));
+        assert!(empty(MaxAbsScaler::new().try_fit(&x).unwrap_err()));
+        assert!(empty(RobustScaler::new().try_fit(&x).unwrap_err()));
+        assert!(empty(crate::preprocess::SimpleImputer::new().try_fit(&x).unwrap_err()));
+        assert!(empty(crate::preprocess::KBinsDiscretizer::new().try_fit(&x).unwrap_err()));
+        assert!(empty(crate::preprocess::QuantileTransformer::new().try_fit(&x).unwrap_err()));
+        assert!(empty(crate::preprocess::OneHotEncoder::new().try_fit(&c).unwrap_err()));
+        assert!(empty(crate::preprocess::OrdinalEncoder::new().try_fit(&c).unwrap_err()));
+        assert!(empty(crate::preprocess::CountEncoder::new().try_fit(&c).unwrap_err()));
+    }
+
     fn close(got: &[f64], want: &[f64]) {
         let ok: bool = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-12);
         assert!(ok && got.len() == want.len(), "{got:?} against {want:?}");
@@ -610,5 +683,14 @@ mod tests {
         minmax.fit(&ds.select(&["x"]));
         let new: Dataset = Dataset::new(df!("x" => [-50.0, 50.5, 200.0]).unwrap(), "");
         close(&values(&minmax.transform(&new)), &[0.0, 0.5, 1.0]);
+        // scikit-learn's clip keeps NaN: [0.0, 0.5, 1.0, nan].
+        let nan: Dataset = Dataset::new(df!("x" => [-50.0, 50.5, 200.0, f64::NAN]).unwrap(), "");
+        assert!(values(&minmax.transform(&nan))[3].is_nan());
+    }
+
+    #[test]
+    #[should_panic(expected = "feature_range = '(-inf, 1)' is not valid")]
+    fn an_infinite_feature_range_panics_at_the_setter() {
+        let _ = MinMaxScaler::new().feature_range(f64::NEG_INFINITY, 1.0);
     }
 }

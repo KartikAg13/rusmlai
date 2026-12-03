@@ -316,3 +316,28 @@ fn a_tampered_cache_record_is_skipped_and_the_model_trains() {
     assert_eq!(second.coef_, first.coef_);
     assert_eq!(second.intercept_, first.intercept_);
 }
+
+/// Each booster's `feature_importances_` is its library's default, on rows where the trees
+/// match: XGBoost 3.4.1's mean gain as shares, CatBoost 1.2.10's PredictionValuesChange,
+/// LightGBM 4.7.0's split count (a split between two features of equal gain may go to the
+/// other one, so only the total is checked).
+#[test]
+fn booster_importances_are_their_librarys() {
+    let n: usize = 300;
+    let a: Vec<f64> = (0..n).map(|i| (i * 37 % 50) as f64).collect();
+    let b: Vec<f64> = (0..n).map(|i| (i * 53 % 17) as f64).collect();
+    let c: Vec<f64> = (0..n).map(|i| (i * 11 % 7) as f64).collect();
+    let y: Vec<f64> = (0..n).map(|i| a[i] * 0.2 + b[i] - 3.0 * c[i] + (i * 29 % 13) as f64 * 0.1).collect();
+    let ds = Dataset::new(df!("a" => a, "b" => b, "c" => c, "y" => y).unwrap(), "");
+    let close = |got: &[f64], want: &[f64], eps: f64| got.iter().zip(want).all(|(g, w)| (g - w).abs() < eps);
+    let mut xgb = XGBRegressor::new().n_estimators(10);
+    xgb.fit(&ds, "y");
+    assert!(close(&xgb.feature_importances_, &[0.06893295, 0.25232798, 0.6787391], 1e-6), "{:?}", xgb.feature_importances_);
+    let mut cat = CatBoostRegressor::new().iterations(8).depth(3).random_strength(0.0).bootstrap_type("No");
+    cat.fit(&ds, "y");
+    let want: [f64; 3] = [14.0365488508967, 37.40836428172635, 48.55508686737697];
+    assert!(close(&cat.feature_importances_, &want, 1e-5), "{:?}", cat.feature_importances_);
+    let mut lgbm = LGBMRegressor::new().n_estimators(10).min_child_samples(5);
+    lgbm.fit(&ds, "y");
+    assert_eq!(lgbm.feature_importances_.iter().sum::<f64>(), 300.0, "10 trees of 30 splits");
+}
