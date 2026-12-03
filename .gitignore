@@ -32,3 +32,4 @@ CLAUDE.md
 __pycache__/
 *.pyc
 .venv/
+review_hydrogen.md
