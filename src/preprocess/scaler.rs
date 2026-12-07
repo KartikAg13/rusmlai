@@ -596,6 +596,34 @@ mod tests {
         let error = MinMaxScaler::new().try_fit(&ds).unwrap_err();
         assert!(matches!(&error, PreprocessError::Infinite { transformer: "MinMaxScaler", column } if column == "x"), "{error}");
         assert!(StandardScaler::new().try_fit(&ds).is_err() && RobustScaler::new().try_fit(&ds).is_err());
+        // The same in the steps that bin or fill (QuantileTransformer gave [0, NaN, NaN]).
+        use crate::preprocess::{KBinsDiscretizer, QuantileTransformer, SimpleImputer};
+        let fits: [Result<(), PreprocessError>; 3] = [
+            QuantileTransformer::new().n_quantiles(3).try_fit(&ds),
+            KBinsDiscretizer::new().n_bins(2).try_fit(&ds),
+            SimpleImputer::new().try_fit(&ds),
+        ];
+        for fit in fits {
+            assert!(matches!(fit, Err(PreprocessError::Infinite { .. })), "{fit:?}");
+        }
+        // At transform too, alone or in a ColumnTransformer (scikit-learn refuses it in
+        // transform as in fit).
+        let finite: Dataset = Dataset::new(df!("x" => [1.0, 2.0, 3.0]).unwrap(), "");
+        let mut scaler: StandardScaler = StandardScaler::new();
+        scaler.fit(&finite);
+        let error = scaler.try_transform(&ds).unwrap_err();
+        assert!(matches!(&error, PreprocessError::Infinite { transformer: "StandardScaler", .. }), "{error}");
+        let mut ct = crate::preprocess::ColumnTransformer::new().add("q", &["x"], crate::steps![QuantileTransformer::new().n_quantiles(3)]);
+        ct.fit(&finite);
+        assert!(matches!(ct.try_transform(&ds), Err(PreprocessError::Infinite { .. })));
+        // A column the ColumnTransformer drops or passes through may hold it, as in scikit-learn.
+        let other: Dataset = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "u" => [1.0, f64::INFINITY, 3.0]).unwrap(), "");
+        for remainder in ["drop", "passthrough"] {
+            let mut ct = crate::preprocess::ColumnTransformer::new()
+                .add("sc", &["x"], crate::steps![StandardScaler::new()])
+                .remainder(remainder);
+            assert!(ct.try_fit_transform(&other).is_ok(), "{remainder}");
+        }
     }
 
     #[test]

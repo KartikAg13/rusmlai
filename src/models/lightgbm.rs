@@ -21,7 +21,7 @@ use crate::{
             Fitted, Learned, Library, Loss, Plan, boosted_model, categorical_columns, class_shares, fit_classifier,
             fit_regressor, scores_of,
         },
-        check,
+        rule,
         hist::{Categories, Rules, Step},
         tree::{ClassWeight, Tree, pick_classes, share_columns},
     },
@@ -119,7 +119,48 @@ const REGRESSION: &str = "\"regression\", \"regression_l1\", \"huber\", \"fair\"
                           \"quantile\", \"mape\", \"gamma\" or \"tweedie\" (or one of their aliases)";
 const CLASSIFICATION: &str = "\"binary\" (two classes) or \"multiclass\"";
 
+const REGRESSION_OBJECTIVES: [&str; 9] =
+    ["regression", "regression_l1", "huber", "fair", "quantile", "mape", "poisson", "gamma", "tweedie"];
+
 impl Library for LgbmParams {
+    fn check(&self, classifier: bool) -> Result<(), ModelError> {
+        let given: &str = self.objective.as_deref().unwrap_or_default();
+        match classifier {
+            true => {
+                let ok: bool = matches!(self.objective.as_deref(), None | Some("binary" | "multiclass" | "softmax"));
+                rule(ok, "objective", given, CLASSIFICATION)?;
+                self.class_weight.as_ref().map_or(Ok(()), |w| w.check(false))?;
+            }
+            false => {
+                let ok: bool = REGRESSION_OBJECTIVES.contains(&self.objective(false, 0));
+                rule(ok, "objective", given, REGRESSION)?;
+                rule(self.class_weight.is_none(), "class_weight", "set", "none: a regressor has no classes")?;
+            }
+        }
+        let rounds: usize = self.early_stopping_rounds.unwrap_or(1);
+        rule(rounds > 0, "early_stopping_rounds", rounds, "1 or more")?;
+        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        above_zero("learning_rate", self.learning_rate)?;
+        rule(self.num_leaves >= 2, "num_leaves", self.num_leaves, "2 or more")?;
+        at_least_zero("min_child_weight", self.min_child_weight)?;
+        at_least_zero("min_split_gain", self.min_split_gain)?;
+        share("subsample", self.subsample)?;
+        share("colsample_bytree", self.colsample_bytree)?;
+        share("feature_fraction_bynode", self.feature_fraction_bynode)?;
+        at_least_zero("reg_alpha", self.reg_alpha)?;
+        at_least_zero("reg_lambda", self.reg_lambda)?;
+        at_least_zero("max_delta_step", self.max_delta_step)?;
+        rule((2..=65_535).contains(&self.max_bin), "max_bin", self.max_bin, "2 to 65,535")?;
+        rule(self.min_data_in_bin >= 1, "min_data_in_bin", self.min_data_in_bin, "1 or more")?;
+        above_zero("alpha", self.alpha)?;
+        above_zero("fair_c", self.fair_c)?;
+        let step: f64 = self.poisson_max_delta_step;
+        rule(step.is_finite(), "poisson_max_delta_step", step, "a finite number")?;
+        let power: f64 = self.tweedie_variance_power;
+        rule((1.0..2.0).contains(&power), "tweedie_variance_power", power, "1.0 up to below 2.0")?;
+        above_zero("scale_pos_weight", self.scale_pos_weight)
+    }
+
     fn plan(&self, _rows: usize) -> Plan {
         Plan {
             rounds: self.n_estimators,
@@ -197,7 +238,8 @@ impl Library for LgbmParams {
 
     fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
         match (self.objective(true, classes), classes) {
-            ("binary", 2) => {
+            // One class boosts as two, as LightGBM's wrapper does.
+            ("binary", 1 | 2) => {
                 // LightGBM's `is_unbalance`: the rarer class counts as much as the other.
                 let positives: f64 = y.iter().filter(|c| **c == 1).count() as f64;
                 let negatives: f64 = y.len() as f64 - positives;
@@ -224,6 +266,10 @@ impl Library for LgbmParams {
         self.class_weight.as_ref()
     }
 
+    fn one_class(&self) -> bool {
+        true
+    }
+
     fn log_link(&self) -> bool {
         matches!(self.objective(false, 0), "poisson" | "gamma" | "tweedie")
     }
@@ -237,34 +283,30 @@ macro_rules! lgbm_settings {
             /// best round). Needs [`Self::fit_eval_set`]. Default: off, every round trains.
             #[track_caller]
             pub fn early_stopping_rounds(mut self, early_stopping_rounds: usize) -> Self {
-                check(early_stopping_rounds > 0, "early_stopping_rounds", early_stopping_rounds, "1 or more");
                 self.params.early_stopping_rounds = Some(early_stopping_rounds);
-                self
+                self.checked()
             }
 
             /// The rounds of trees. Default 100.
             #[track_caller]
             pub fn n_estimators(mut self, n_estimators: usize) -> Self {
-                check(n_estimators > 0, "n_estimators", n_estimators, "1 or more");
                 self.params.n_estimators = n_estimators;
-                self
+                self.checked()
             }
 
             /// How much of each tree's step is taken, above 0. Default 0.1.
             #[track_caller]
             pub fn learning_rate(mut self, learning_rate: f64) -> Self {
-                above_zero("learning_rate", learning_rate);
                 self.params.learning_rate = learning_rate;
-                self
+                self.checked()
             }
 
             /// The most leaves of a tree, 2 or more. Default 31. A tree splits its best leaf
             /// first.
             #[track_caller]
             pub fn num_leaves(mut self, num_leaves: usize) -> Self {
-                check(num_leaves >= 2, "num_leaves", num_leaves, "2 or more");
                 self.params.num_leaves = num_leaves;
-                self
+                self.checked()
             }
 
             /// The most splits between the root and a leaf; 0 or less (the default, -1) is no
@@ -284,26 +326,23 @@ macro_rules! lgbm_settings {
             /// The least sum of hessians in a leaf. Default 1e-3.
             #[track_caller]
             pub fn min_child_weight(mut self, min_child_weight: f64) -> Self {
-                at_least_zero("min_child_weight", min_child_weight);
                 self.params.min_child_weight = min_child_weight;
-                self
+                self.checked()
             }
 
             /// The least a split must take off the loss. Default 0.
             #[track_caller]
             pub fn min_split_gain(mut self, min_split_gain: f64) -> Self {
-                at_least_zero("min_split_gain", min_split_gain);
                 self.params.min_split_gain = min_split_gain;
-                self
+                self.checked()
             }
 
             /// The share of the rows the trees grow on, drawn anew every `subsample_freq`
             /// rounds. Default 1. Like LightGBM, it does nothing while `subsample_freq` is 0.
             #[track_caller]
             pub fn subsample(mut self, subsample: f64) -> Self {
-                share("subsample", subsample);
                 self.params.subsample = subsample;
-                self
+                self.checked()
             }
 
             /// How many rounds a draw of `subsample` lasts; 0 (the default) draws none.
@@ -316,42 +355,37 @@ macro_rules! lgbm_settings {
             /// least 2 of them. Default 1.
             #[track_caller]
             pub fn colsample_bytree(mut self, colsample_bytree: f64) -> Self {
-                share("colsample_bytree", colsample_bytree);
                 self.params.colsample_bytree = colsample_bytree;
-                self
+                self.checked()
             }
 
             /// The share of the tree's features each node draws. Default 1.
             #[track_caller]
             pub fn feature_fraction_bynode(mut self, feature_fraction_bynode: f64) -> Self {
-                share("feature_fraction_bynode", feature_fraction_bynode);
                 self.params.feature_fraction_bynode = feature_fraction_bynode;
-                self
+                self.checked()
             }
 
             /// The L1 penalty on the leaf values. Default 0.
             #[track_caller]
             pub fn reg_alpha(mut self, reg_alpha: f64) -> Self {
-                at_least_zero("reg_alpha", reg_alpha);
                 self.params.reg_alpha = reg_alpha;
-                self
+                self.checked()
             }
 
             /// The L2 penalty on the leaf values. Default 0.
             #[track_caller]
             pub fn reg_lambda(mut self, reg_lambda: f64) -> Self {
-                at_least_zero("reg_lambda", reg_lambda);
                 self.params.reg_lambda = reg_lambda;
-                self
+                self.checked()
             }
 
             /// The most a leaf value moves before the learning rate, 0 (the default) for no
             /// limit.
             #[track_caller]
             pub fn max_delta_step(mut self, max_delta_step: f64) -> Self {
-                at_least_zero("max_delta_step", max_delta_step);
                 self.params.max_delta_step = max_delta_step;
-                self
+                self.checked()
             }
 
             /// The seed of `subsample` and the feature draws. Default: LightGBM's fixed seeds.
@@ -364,9 +398,8 @@ macro_rules! lgbm_settings {
             /// feature of many values more finely, at the cost of larger histograms.
             #[track_caller]
             pub fn max_bin(mut self, max_bin: usize) -> Self {
-                check((2..=65_535).contains(&max_bin), "max_bin", max_bin, "2 to 65,535");
                 self.params.max_bin = max_bin;
-                self
+                self.checked()
             }
 
             /// The fewest rows of a bucket: a value of fewer rows shares its bucket with the
@@ -374,9 +407,8 @@ macro_rules! lgbm_settings {
             /// values is bucketed this way; one with more gets quantile buckets.
             #[track_caller]
             pub fn min_data_in_bin(mut self, min_data_in_bin: usize) -> Self {
-                check(min_data_in_bin >= 1, "min_data_in_bin", min_data_in_bin, "1 or more");
                 self.params.min_data_in_bin = min_data_in_bin;
-                self
+                self.checked()
             }
 
             /// `true` (the default) starts every prediction from the constant with the lowest
@@ -491,47 +523,37 @@ impl LGBMRegressor {
     #[track_caller]
     pub fn objective(mut self, objective: &str) -> Self {
         self.params.objective = Some(objective.into());
-        let name: &str = self.params.objective(false, 0);
-        const OBJECTIVES: [&str; 9] =
-            ["regression", "regression_l1", "huber", "fair", "quantile", "mape", "poisson", "gamma", "tweedie"];
-        check(OBJECTIVES.contains(&name), "objective", objective, REGRESSION);
-        self
+        self.checked()
     }
 
     /// The α of `"huber"` (where the loss turns from squared to absolute) and of
     /// `"quantile"` (the quantile it predicts). Default 0.9.
     #[track_caller]
     pub fn alpha(mut self, alpha: f64) -> Self {
-        above_zero("alpha", alpha);
         self.params.alpha = alpha;
-        self
+        self.checked()
     }
 
     /// The `c` of `"fair"`, above 0. Default 1.
     #[track_caller]
     pub fn fair_c(mut self, fair_c: f64) -> Self {
-        above_zero("fair_c", fair_c);
         self.params.fair_c = fair_c;
-        self
+        self.checked()
     }
 
     /// What `"poisson"` adds to the log of its hessian, so that a leaf moves less. Default
     /// 0.7.
     #[track_caller]
     pub fn poisson_max_delta_step(mut self, poisson_max_delta_step: f64) -> Self {
-        let ok: bool = poisson_max_delta_step.is_finite();
-        check(ok, "poisson_max_delta_step", poisson_max_delta_step, "a finite number");
         self.params.poisson_max_delta_step = poisson_max_delta_step;
-        self
+        self.checked()
     }
 
     /// The variance power ρ of `"tweedie"`, from 1 to 2. Default 1.5.
     #[track_caller]
     pub fn tweedie_variance_power(mut self, tweedie_variance_power: f64) -> Self {
-        let ok: bool = (1.0..2.0).contains(&tweedie_variance_power);
-        check(ok, "tweedie_variance_power", tweedie_variance_power, "1.0 up to below 2.0");
         self.params.tweedie_variance_power = tweedie_variance_power;
-        self
+        self.checked()
     }
 }
 
@@ -596,10 +618,8 @@ impl LGBMClassifier {
     /// `"binary"` (two classes) or `"multiclass"` (`"softmax"`). Default: by the classes.
     #[track_caller]
     pub fn objective(mut self, objective: &str) -> Self {
-        let ok: bool = matches!(objective, "binary" | "multiclass" | "softmax");
-        check(ok, "objective", objective, CLASSIFICATION);
         self.params.objective = Some(objective.into());
-        self
+        self.checked()
     }
 
     /// How much each class counts: `"balanced"`, or your own weights,
@@ -607,8 +627,8 @@ impl LGBMClassifier {
     /// start moves too. Default: every class counts once.
     #[track_caller]
     pub fn class_weight(mut self, class_weight: impl Into<ClassWeight>) -> Self {
-        self.params.class_weight = Some(class_weight.into().checked(false));
-        self
+        self.params.class_weight = Some(class_weight.into());
+        self.checked()
     }
 
     /// `true` makes the rarer of two classes count as much as the other in the gradients
@@ -621,9 +641,8 @@ impl LGBMClassifier {
     /// How much more a row of the second class counts in the gradients, above 0. Default 1.
     #[track_caller]
     pub fn scale_pos_weight(mut self, scale_pos_weight: f64) -> Self {
-        above_zero("scale_pos_weight", scale_pos_weight);
         self.params.scale_pos_weight = scale_pos_weight;
-        self
+        self.checked()
     }
 }
 

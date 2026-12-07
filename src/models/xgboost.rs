@@ -23,7 +23,7 @@ use crate::{
             Fitted, Learned, Library, Loss, Plan, boosted_model, categorical_columns, class_shares, fit_classifier,
             fit_regressor, scores_of,
         },
-        check,
+        rule,
         hist::{Categories, Rules, Step},
         tree::{Tree, pick_classes, share_columns},
     },
@@ -109,6 +109,39 @@ impl XgbParams {
 }
 
 impl Library for XgbParams {
+    fn check(&self, classifier: bool) -> Result<(), ModelError> {
+        let objective: &str = self.objective.as_str();
+        match classifier {
+            true => rule(CLASSIFICATION_OBJECTIVES.contains(&objective), "objective", objective, CLASSIFICATION)?,
+            false => rule(REGRESSION_OBJECTIVES.contains(&objective), "objective", objective, REGRESSION)?,
+        }
+        let rounds: usize = self.early_stopping_rounds.unwrap_or(1);
+        rule(rounds > 0, "early_stopping_rounds", rounds, "1 or more")?;
+        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        rule(self.max_leaves != 1, "max_leaves", self.max_leaves, "2 or more, or 0 for no limit")?;
+        let ok: bool = matches!(self.grow_policy.as_str(), "depthwise" | "lossguide");
+        rule(ok, "grow_policy", &self.grow_policy, "\"depthwise\" or \"lossguide\"")?;
+        above_zero("learning_rate", self.learning_rate)?;
+        at_least_zero("min_child_weight", self.min_child_weight)?;
+        at_least_zero("gamma", self.gamma)?;
+        at_least_zero("reg_alpha", self.reg_alpha)?;
+        at_least_zero("reg_lambda", self.reg_lambda)?;
+        at_least_zero("max_delta_step", self.max_delta_step.unwrap_or(0.0))?;
+        share("subsample", self.subsample)?;
+        share("colsample_bytree", self.colsample_bytree)?;
+        share("colsample_bylevel", self.colsample_bylevel)?;
+        share("colsample_bynode", self.colsample_bynode)?;
+        let base: f64 = self.base_score.unwrap_or(0.0);
+        rule(base.is_finite(), "base_score", base, "a finite number")?;
+        above_zero("scale_pos_weight", self.scale_pos_weight)?;
+        rule((2..=65_536).contains(&self.max_bin), "max_bin", self.max_bin, "2 to 65,536")?;
+        above_zero("huber_slope", self.huber_slope)?;
+        let alpha: f64 = self.quantile_alpha;
+        rule(alpha > 0.0 && alpha < 1.0, "quantile_alpha", alpha, "a number above 0 and below 1")?;
+        let power: f64 = self.tweedie_variance_power;
+        rule((1.0..2.0).contains(&power), "tweedie_variance_power", power, "1.0 up to below 2.0")
+    }
+
     fn plan(&self, _rows: usize) -> Plan {
         let leaves: Option<usize> = (self.max_leaves > 0).then_some(self.max_leaves);
         Plan {
@@ -161,8 +194,8 @@ impl Library for XgbParams {
         };
         Ok(match self.objective.as_str() {
             "reg:squarederror" => Loss::Squared(y),
-            "reg:absoluteerror" => Loss::Absolute(y),
-            "reg:quantileerror" => Loss::Quantile(y, self.quantile_alpha),
+            "reg:absoluteerror" => Loss::XgbAbsolute(y),
+            "reg:quantileerror" => Loss::XgbQuantile(y, self.quantile_alpha),
             "reg:pseudohubererror" => Loss::PseudoHuber(y, self.huber_slope),
             "count:poisson" if y.iter().all(|v| *v >= 0.0) => Loss::Poisson(y, self.max_delta_step.unwrap_or(0.7)),
             "count:poisson" => return Err(refuse("\"count:poisson\" only with a target of 0 or more")),
@@ -192,7 +225,8 @@ impl Library for XgbParams {
             });
         }
         match (self.objective.as_str(), classes) {
-            ("binary:logistic", 2) => Ok(Loss::Binary(y, [1.0, self.scale_pos_weight])),
+            // One class boosts as two, as XGBoost's wrapper does.
+            ("binary:logistic", 1 | 2) => Ok(Loss::Binary(y, [1.0, self.scale_pos_weight])),
             // Like XGBoost's scikit-learn wrapper: more than two classes take softprob.
             ("binary:logistic" | "multi:softprob" | "multi:softmax", k) => Ok(Loss::Classes(y, k, 2.0)),
             _ => Err(ModelError::InvalidSetting {
@@ -206,11 +240,25 @@ impl Library for XgbParams {
     fn log_link(&self) -> bool {
         matches!(self.objective.as_str(), "count:poisson" | "reg:gamma" | "reg:tweedie")
     }
+
+    fn one_class(&self) -> bool {
+        true
+    }
 }
 
 const REGRESSION: &str = "\"reg:squarederror\", \"reg:absoluteerror\", \"reg:quantileerror\", \
                           \"reg:pseudohubererror\", \"count:poisson\", \"reg:gamma\" or \"reg:tweedie\"";
 const CLASSIFICATION: &str = "\"binary:logistic\", \"multi:softprob\" or \"multi:softmax\"";
+const REGRESSION_OBJECTIVES: [&str; 7] = [
+    "reg:squarederror",
+    "reg:absoluteerror",
+    "reg:quantileerror",
+    "reg:pseudohubererror",
+    "count:poisson",
+    "reg:gamma",
+    "reg:tweedie",
+];
+const CLASSIFICATION_OBJECTIVES: [&str; 3] = ["binary:logistic", "multi:softprob", "multi:softmax"];
 
 macro_rules! xgb_settings {
     ($model:ident) => {
@@ -220,17 +268,15 @@ macro_rules! xgb_settings {
             /// best round). Needs [`Self::fit_eval_set`]. Default: off, every round trains.
             #[track_caller]
             pub fn early_stopping_rounds(mut self, early_stopping_rounds: usize) -> Self {
-                check(early_stopping_rounds > 0, "early_stopping_rounds", early_stopping_rounds, "1 or more");
                 self.params.early_stopping_rounds = Some(early_stopping_rounds);
-                self
+                self.checked()
             }
 
             /// The rounds of trees. Default 100.
             #[track_caller]
             pub fn n_estimators(mut self, n_estimators: usize) -> Self {
-                check(n_estimators > 0, "n_estimators", n_estimators, "1 or more");
                 self.params.n_estimators = n_estimators;
-                self
+                self.checked()
             }
 
             /// The most splits between the root and a leaf. Default 6; 0 is no limit.
@@ -243,61 +289,53 @@ macro_rules! xgb_settings {
             /// splits its best leaf first.
             #[track_caller]
             pub fn max_leaves(mut self, max_leaves: usize) -> Self {
-                check(max_leaves != 1, "max_leaves", max_leaves, "2 or more, or 0 for no limit");
                 self.params.max_leaves = max_leaves;
-                self
+                self.checked()
             }
 
             /// `"depthwise"` (the default) or `"lossguide"`: with `max_leaves`, split the
             /// leaf whose split takes most off first.
             #[track_caller]
             pub fn grow_policy(mut self, grow_policy: &str) -> Self {
-                let ok: bool = matches!(grow_policy, "depthwise" | "lossguide");
-                check(ok, "grow_policy", grow_policy, "\"depthwise\" or \"lossguide\"");
                 self.params.grow_policy = grow_policy.into();
-                self
+                self.checked()
             }
 
             /// How much of each tree's step is taken, above 0. Default 0.3 (XGBoost's `eta`).
             #[track_caller]
             pub fn learning_rate(mut self, learning_rate: f64) -> Self {
-                above_zero("learning_rate", learning_rate);
                 self.params.learning_rate = learning_rate;
-                self
+                self.checked()
             }
 
             /// The least sum of hessians in a child. Default 1: with the squared error, one
             /// row; with the log loss, about 4 rows where the model is unsure.
             #[track_caller]
             pub fn min_child_weight(mut self, min_child_weight: f64) -> Self {
-                at_least_zero("min_child_weight", min_child_weight);
                 self.params.min_child_weight = min_child_weight;
-                self
+                self.checked()
             }
 
             /// The least a split must take off the loss. Default 0 (XGBoost's
             /// `min_split_loss`).
             #[track_caller]
             pub fn gamma(mut self, gamma: f64) -> Self {
-                at_least_zero("gamma", gamma);
                 self.params.gamma = gamma;
-                self
+                self.checked()
             }
 
             /// The L1 penalty on the leaf values. Default 0.
             #[track_caller]
             pub fn reg_alpha(mut self, reg_alpha: f64) -> Self {
-                at_least_zero("reg_alpha", reg_alpha);
                 self.params.reg_alpha = reg_alpha;
-                self
+                self.checked()
             }
 
             /// The L2 penalty on the leaf values. Default 1.
             #[track_caller]
             pub fn reg_lambda(mut self, reg_lambda: f64) -> Self {
-                at_least_zero("reg_lambda", reg_lambda);
                 self.params.reg_lambda = reg_lambda;
-                self
+                self.checked()
             }
 
             /// The most a leaf value moves before the learning rate, 0 for no limit (the
@@ -305,50 +343,44 @@ macro_rules! xgb_settings {
             /// the log of the hessian.
             #[track_caller]
             pub fn max_delta_step(mut self, max_delta_step: f64) -> Self {
-                at_least_zero("max_delta_step", max_delta_step);
                 self.params.max_delta_step = Some(max_delta_step);
-                self
+                self.checked()
             }
 
             /// The share of the rows each tree grows on, drawn anew for each round. Default 1.
             #[track_caller]
             pub fn subsample(mut self, subsample: f64) -> Self {
-                share("subsample", subsample);
                 self.params.subsample = subsample;
-                self
+                self.checked()
             }
 
             /// The share of the features each tree draws. Default 1.
             #[track_caller]
             pub fn colsample_bytree(mut self, colsample_bytree: f64) -> Self {
-                share("colsample_bytree", colsample_bytree);
                 self.params.colsample_bytree = colsample_bytree;
-                self
+                self.checked()
             }
 
             /// The share of the tree's features each depth draws. Default 1.
             #[track_caller]
             pub fn colsample_bylevel(mut self, colsample_bylevel: f64) -> Self {
-                share("colsample_bylevel", colsample_bylevel);
                 self.params.colsample_bylevel = colsample_bylevel;
-                self
+                self.checked()
             }
 
             /// The share of the depth's features each node draws. Default 1.
             #[track_caller]
             pub fn colsample_bynode(mut self, colsample_bynode: f64) -> Self {
-                share("colsample_bynode", colsample_bynode);
                 self.params.colsample_bynode = colsample_bynode;
-                self
+                self.checked()
             }
 
             /// Where every prediction starts. Default: the constant with the lowest loss (the
             /// mean, the median, the share of class 1, ...), as XGBoost estimates it.
             #[track_caller]
             pub fn base_score(mut self, base_score: f64) -> Self {
-                check(base_score.is_finite(), "base_score", base_score, "a finite number");
                 self.params.base_score = Some(base_score);
-                self
+                self.checked()
             }
 
             /// The seed of `subsample` and the `colsample_*` draws. Default 0.
@@ -361,9 +393,8 @@ macro_rules! xgb_settings {
             /// them for the missing values, so 256 gives 255 buckets of values.
             #[track_caller]
             pub fn max_bin(mut self, max_bin: usize) -> Self {
-                check((2..=65_536).contains(&max_bin), "max_bin", max_bin, "2 to 65,536");
                 self.params.max_bin = max_bin;
-                self
+                self.checked()
             }
         }
     };
@@ -389,10 +420,10 @@ boosted_model! {
     /// XGBoost settings with no setter: `n_jobs`, `device`, `tree_method` (always `"hist"`),
     /// `verbosity`, `validate_parameters`, `callbacks`, `importance_type`, `missing` (NaN and
     /// nulls are missing), `eval_metric`. Not yet: `booster="dart"`, `monotone_constraints`, `interaction_constraints`,
-    /// XGBoost's own split of categories (a text column is split as LightGBM splits it), a
-    /// depth-wise order for `max_leaves`, and XGBoost 3's hessian for `"reg:absoluteerror"`
-    /// and `"reg:quantileerror"`, which falls as the residual grows (rusmlai's is 1, as in
-    /// XGBoost 2: the leaves still take the median or the quantile, but the trees differ).
+    /// XGBoost's own split of categories (a text column is split as LightGBM splits it) and a
+    /// depth-wise order for `max_leaves`. `"reg:absoluteerror"` and `"reg:quantileerror"` are
+    /// XGBoost 3's smooth surrogates, whose hessian falls as the residual grows, with Newton
+    /// leaves (XGBoost 2 took the median or the quantile of each leaf's residuals).
     ///
     /// ```
     /// use rusmlai::prelude::*;
@@ -454,44 +485,29 @@ impl XGBRegressor {
     /// log link.
     #[track_caller]
     pub fn objective(mut self, objective: &str) -> Self {
-        const OBJECTIVES: [&str; 7] = [
-            "reg:squarederror",
-            "reg:absoluteerror",
-            "reg:quantileerror",
-            "reg:pseudohubererror",
-            "count:poisson",
-            "reg:gamma",
-            "reg:tweedie",
-        ];
-        check(OBJECTIVES.contains(&objective), "objective", objective, REGRESSION);
         self.params.objective = objective.into();
-        self
+        self.checked()
     }
 
     /// The slope δ of `"reg:pseudohubererror"`, above 0. Default 1.
     #[track_caller]
     pub fn huber_slope(mut self, huber_slope: f64) -> Self {
-        above_zero("huber_slope", huber_slope);
         self.params.huber_slope = huber_slope;
-        self
+        self.checked()
     }
 
     /// The quantile `"reg:quantileerror"` predicts, above 0 and below 1. Default 0.5.
     #[track_caller]
     pub fn quantile_alpha(mut self, quantile_alpha: f64) -> Self {
-        let ok: bool = quantile_alpha > 0.0 && quantile_alpha < 1.0;
-        check(ok, "quantile_alpha", quantile_alpha, "a number above 0 and below 1");
         self.params.quantile_alpha = quantile_alpha;
-        self
+        self.checked()
     }
 
     /// The variance power ρ of `"reg:tweedie"`, from 1 to 2. Default 1.5.
     #[track_caller]
     pub fn tweedie_variance_power(mut self, tweedie_variance_power: f64) -> Self {
-        let ok: bool = (1.0..2.0).contains(&tweedie_variance_power);
-        check(ok, "tweedie_variance_power", tweedie_variance_power, "1.0 up to below 2.0");
         self.params.tweedie_variance_power = tweedie_variance_power;
-        self
+        self.checked()
     }
 }
 
@@ -556,10 +572,8 @@ impl XGBClassifier {
     /// `"multi:softmax"` (the same trees; `predict` is the same).
     #[track_caller]
     pub fn objective(mut self, objective: &str) -> Self {
-        let ok: bool = matches!(objective, "binary:logistic" | "multi:softprob" | "multi:softmax");
-        check(ok, "objective", objective, CLASSIFICATION);
         self.params.objective = objective.into();
-        self
+        self.checked()
     }
 
     /// How much more a row of the second class counts, above 0: its gradient and hessian
@@ -567,9 +581,8 @@ impl XGBClassifier {
     /// class 1) for unbalanced classes.
     #[track_caller]
     pub fn scale_pos_weight(mut self, scale_pos_weight: f64) -> Self {
-        above_zero("scale_pos_weight", scale_pos_weight);
         self.params.scale_pos_weight = scale_pos_weight;
-        self
+        self.checked()
     }
 }
 
@@ -682,9 +695,11 @@ pub(crate) mod tests {
     #[test]
     fn regressors_match_xgboost() {
         let ds: Dataset = data();
-        let cases: [(&str, XGBRegressor, &str, Want); 9] = [
+        let cases: [(&str, XGBRegressor, &str, Want); 11] = [
             ("default", XGBRegressor::new(), "y", (227, 16.237516403198242, [4.879846572875977, 8.267618179321289, 19.68661880493164, 4.830348491668701])),
             ("shallow", XGBRegressor::new().max_depth(3).reg_lambda(0.0).min_child_weight(0.0), "y", (40, 16.235000610351562, [4.36831521987915, 8.202165603637695, 18.886581420898438, 6.421261310577393])),
+            ("absolute", XGBRegressor::new().objective("reg:absoluteerror"), "y", (207, 16.226184844970703, [7.554290294647217, 8.468043327331543, 20.038061141967773, 5.202460765838623])),
+            ("quantile", XGBRegressor::new().objective("reg:quantileerror").quantile_alpha(0.8), "y", (165, 21.263498306274414, [16.629318237304688, 18.37600326538086, 22.842317581176758, 16.054224014282227])),
             ("pseudohuber", XGBRegressor::new().objective("reg:pseudohubererror").huber_slope(2.0), "y", (5, -158.1951904296875, [-158.1951904296875; 4])),
             ("poisson", XGBRegressor::new().objective("count:poisson"), "pos", (315, 22.310043334960938, [14.123397827148438, 16.813804626464844, 24.75596809387207, 14.896202087402344])),
             ("gamma", XGBRegressor::new().objective("reg:gamma"), "pos", (221, 21.652259826660156, [7.480661392211914, 14.052299499511719, 26.649232864379883, 11.628669738769531])),
@@ -700,23 +715,6 @@ pub(crate) mod tests {
             let leaves: usize = model.estimators_.iter().map(Tree::n_leaves).sum();
             let preds: Vec<f64> = model.predict(&x).f64().unwrap().into_no_null_iter().collect();
             assert_like(name, leaves, &preds, want, 1e-3);
-        }
-    }
-
-    /// XGBoost 3.4 gives these two a hessian that falls with the residual, and starts the
-    /// absolute error elsewhere than the median: rusmlai keeps a hessian of 1 (XGBoost 2's),
-    /// so the trees differ, but each leaf still takes its quantile.
-    #[test]
-    fn quantile_objectives_fit_their_quantile() {
-        let ds: Dataset = data();
-        let x: Dataset = features(&ds, "y");
-        let y: Vec<f64> = ds.to_list("y");
-        for (objective, q) in [("reg:absoluteerror", 0.5), ("reg:quantileerror", 0.8)] {
-            let mut model: XGBRegressor = XGBRegressor::new().objective(objective).quantile_alpha(0.8);
-            model.fit(&x, "y");
-            let preds: Vec<f64> = model.predict(&x).f64().unwrap().into_no_null_iter().collect();
-            let below: f64 = y.iter().zip(&preds).filter(|(y, p)| y <= p).count() as f64 / y.len() as f64;
-            assert!((below - q).abs() < 0.1, "{objective}: {below} of the rows at or below");
         }
     }
 

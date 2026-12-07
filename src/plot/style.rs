@@ -239,16 +239,16 @@ pub(crate) enum Sort {
     Count,
 }
 
-// The names of the settings (`utils::setting`): in a notebook, environment variables, because
-// evcxr builds each cell with its own copy of rusmlai's statics. A shell can set them too.
+// The names of the settings (`utils::setting`). A shell can set them as environment variables;
+// in a notebook a setter's choice goes to the kernel's settings file, which every cell reads.
 const THEME_VAR: &str = "RUSMLAI_THEME";
 const PALETTE_VAR: &str = "RUSMLAI_PALETTE";
 
 /// The card style of every chart that follows: `"dark"` (the default) or `"light"`.
 /// (seaborn: `sns.set_theme`)
 ///
-/// In a notebook the choice lives in the `RUSMLAI_THEME` environment variable, so every cell
-/// sees it; a shell can set that variable too. A chart's own `.theme` wins over it.
+/// In a notebook every later cell keeps the choice. A shell can set it with the `RUSMLAI_THEME`
+/// environment variable. A chart's own `.theme` wins over it.
 ///
 /// # Panics
 ///
@@ -300,9 +300,9 @@ pub fn set_theme(name: &str) {
 
 /// The group colors of every chart that follows. (seaborn: `sns.set_palette`)
 ///
-/// The names are the ones of [`Figure::palette`]. In a notebook the choice lives in the
-/// `RUSMLAI_PALETTE` environment variable, so every cell sees it; a shell can set that variable
-/// too. A chart's own `.palette` or `.colors` wins over it.
+/// The names are the ones of [`Figure::palette`]. In a notebook every later cell keeps the
+/// choice. A shell can set it with the `RUSMLAI_PALETTE` environment variable. A chart's own
+/// `.palette` or `.colors` wins over it.
 ///
 /// # Panics
 ///

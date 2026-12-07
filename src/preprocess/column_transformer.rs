@@ -16,7 +16,8 @@ use crate::{
 ///
 /// - `.add(name, columns, steps![..])` runs `steps` in order on `columns`. Outputs are named
 ///   `{name}__{column}`, like scikit-learn's `get_feature_names_out`.
-///   `verbose_feature_names_out(false)` keeps the plain names, which must then be unique.
+///   `verbose_feature_names_out(false)` keeps the plain names, which must then be unique, and
+///   an add can't name a column that is both an input and an earlier output.
 /// - An add can read input columns or the outputs of earlier adds. `&[]` means every input
 ///   column in the first add, and the joined outputs of every earlier add after that.
 /// - An add uses up what it reads. The result is every output that no later add reads, plus the
@@ -303,6 +304,18 @@ fn reads(add: &Add, inputs: &Exprs, produced: &Exprs) -> Result<Exprs, Preproces
     add.columns
         .iter()
         .map(|name| {
+            // With plain names, "x" can be an input and an earlier output: scikit-learn would
+            // read the input, so refuse rather than pick one.
+            if produced.contains_key(name) && inputs.contains_key(name) {
+                return Err(PreprocessError::InvalidOption {
+                    option: "add",
+                    value: add.name.clone(),
+                    expected: format!(
+                        "an add whose column '{name}' is not both an input column and an earlier add's output: \
+                         chain those steps in one add (steps![a, b]), or keep verbose_feature_names_out(true)"
+                    ),
+                });
+            }
             let expr: &Expr = produced
                 .get(name)
                 .or_else(|| inputs.get(name))
@@ -482,10 +495,18 @@ mod tests {
             prep.fit_transform(&ds).columns(),
             ["age", "batch_B13", "batch_B14", "batch_B15"]
         );
-        // A rewrite of an earlier output keeps the name and replaces it.
-        let mut chained: ColumnTransformer = ColumnTransformer::new()
+        // "age" is an input and the first add's output: scikit-learn would scale the input
+        // twice, so it is refused, not read from the first add.
+        let mut twice: ColumnTransformer = ColumnTransformer::new()
             .add("a", &["age"], steps![StandardScaler::new()])
             .add("b", &["age"], steps![MinMaxScaler::new()])
+            .verbose_feature_names_out(false);
+        let err: String = twice.try_fit(&ds).unwrap_err().to_string();
+        assert!(err.contains("column 'age' is not both an input column"), "{err}");
+        // A rewrite of the earlier outputs through `&[]` keeps the names and replaces them.
+        let mut chained: ColumnTransformer = ColumnTransformer::new()
+            .add("a", &["age"], steps![StandardScaler::new()])
+            .add("b", &[], steps![MinMaxScaler::new()])
             .verbose_feature_names_out(false);
         assert_eq!(chained.fit_transform(&ds).columns(), ["age"]);
         // An encoder output and a passed-through input with one name clash.

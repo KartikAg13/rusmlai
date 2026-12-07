@@ -156,7 +156,8 @@ impl Model for DummyRegressor {
         self.constant_ = Some(value);
         // mean((y - c)²) = population variance + (mean - c)², from the cached stats.
         let n: f64 = dataset.height() as f64;
-        let variance: f64 = stats.variance * (n - 1.0) / n;
+        // One row has no sample variance (NaN) and a population variance of 0.
+        let variance: f64 = if n > 1.0 { stats.variance * (n - 1.0) / n } else { 0.0 };
         self.loss = Some(0.5 * (variance + (stats.mean - value).powi(2)));
         self.target = target.into();
         Ok(())
@@ -195,7 +196,10 @@ impl Model for DummyRegressor {
         struct Learned {
             constant_: Option<f64>,
         }
-        self.constant_ = serde_json::from_value::<Learned>(learned)?.constant_;
+        let constant: f64 = serde_json::from_value::<Learned>(learned)?
+            .constant_
+            .ok_or_else(|| crate::models::bad_learned("constant_ is null".into()))?;
+        self.constant_ = Some(constant);
         self.target = target.into();
         Ok(())
     }
@@ -265,5 +269,18 @@ mod tests {
         // scikit-learn: "The 'constant' parameter of DummyRegressor must be a float in the
         // range (-inf, inf)".
         let _ = DummyRegressor::new().constant(f64::NAN);
+    }
+
+    #[test]
+    fn one_row_has_a_loss_and_a_null_constant_is_not_loaded() {
+        let ds: Dataset = Dataset::new(df!("y" => [5.0]).unwrap(), "");
+        let mut mean: DummyRegressor = DummyRegressor::new();
+        mean.try_train(&ds, "y").unwrap();
+        assert_eq!(mean.loss_curve(), Some(vec![0.0]));
+        let mut off: DummyRegressor = DummyRegressor::new().strategy("constant").constant(7.0);
+        off.try_train(&ds, "y").unwrap();
+        assert_eq!(off.loss_curve(), Some(vec![2.0])); // ½ (5 - 7)²
+        let err = DummyRegressor::new().try_load(json!({"constant_": null}), &[], "y");
+        assert!(matches!(err, Err(ModelError::Learned(_))), "{err:?}");
     }
 }

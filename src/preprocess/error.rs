@@ -63,10 +63,11 @@ pub enum PreprocessError {
         step: &'static str,
     },
 
-    /// A scaler fit on a column that holds infinity (scikit-learn: "Input X contains infinity").
-    #[error("{transformer} can't fit column '{column}': it holds infinity. Clip it or make those values null first")]
+    /// A transformer fit or applied on a column that holds infinity (scikit-learn: "Input X
+    /// contains infinity").
+    #[error("{transformer} can't use column '{column}': it holds infinity. Clip it or make those values null first")]
     Infinite {
-        /// The scaler's name.
+        /// The transformer's name.
         transformer: &'static str,
         /// The column.
         column: String,

@@ -2,7 +2,7 @@
 
 A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn and seaborn. Tables run on [Polars](https://docs.pola.rs/). The same code works in a `.rs` program and in a Jupyter notebook through the [evcxr](https://github.com/evcxr/evcxr) kernel.
 
-rusmlai is young, but it works end to end today: load a CSV, look at it, clean it, draw 18 kinds of chart, preprocess, split, train linear models, trees, forests and boosters, score them, and compare every run in a training journal. On a 630,000-row Kaggle file the linear models train 9× to 26× faster than scikit-learn, and logistic regression 1.3× to 5.6× faster, with the same coefficients. Decision trees train 3.5× to 33× faster, forests and bags 2.7× to 5.4×, AdaBoost 24× to 41× and a grid search 17×. Histogram gradient boosting trains 1.17× to 1.86× faster. The scores are scikit-learn's.
+rusmlai is young, but it works end to end today: load a CSV, look at it, clean it, draw 18 kinds of chart, preprocess, split, train linear models, trees, forests and boosters, score them, and compare every run in a training journal. In earlier runs (November 2026, Python 3.15, since retired; fresh runs are pending) on a 630,000-row Kaggle file the linear models trained 9× to 26× faster than scikit-learn, and logistic regression 1.3× to 5.6× faster, with the same coefficients. Decision trees trained 3.5× to 33× faster, forests and bags 2.7× to 5.4×, AdaBoost 24× to 41× and a grid search 17×. Histogram gradient boosting trained 1.17× to 1.86× faster. The scores are scikit-learn's.
 
 ## Install
 
@@ -117,7 +117,7 @@ fn main() {
 - A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file.
 - Errors name the fix: `feature 'course' is str, not a number: encode it with OneHotEncoder or OrdinalEncoder in the ColumnTransformer`.
 
-Fit times on the same 630,000-row file, against scikit-learn 1.9:
+Fit times on the same 630,000-row file, against scikit-learn 1.9, from the November 2026 runs (Python 3.15, since retired; rerun before citing them):
 
 | Fit | rusmlai, 1 core | scikit-learn, 1 core | rusmlai, all cores | scikit-learn, all cores |
 |---|---:|---:|---:|---:|

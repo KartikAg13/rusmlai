@@ -19,7 +19,7 @@ use crate::{
     error::{OrFatal, warn},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, bad_learned, check, class_labels,
+        Classifier, Model, ModelError, bad_learned, class_labels, rule,
         design::{CHUNK, DesignMatrix, col, scores},
         folds::Cv,
         label_target,
@@ -63,6 +63,15 @@ struct Params {
     max_iter: usize,
     tol: f64,
     warm_start: bool,
+}
+
+impl Params {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        rule(self.c > 0.0, "C", self.c, "a number above 0, or f64::INFINITY for no penalty")?;
+        rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        at_least_zero("tol", self.tol)
+    }
 }
 
 impl Default for Params {
@@ -189,13 +198,8 @@ impl LogisticRegression {
     #[track_caller]
     #[allow(non_snake_case)]
     pub fn C(mut self, c: f64) -> Self {
-        check(
-            c > 0.0,
-            "C",
-            c,
-            "a number above 0, or f64::INFINITY for no penalty",
-        );
         self.params.c = c;
+        self.params.check().or_fatal();
         self
     }
 
@@ -208,8 +212,8 @@ impl LogisticRegression {
     /// The most Newton steps. Default 100.
     #[track_caller]
     pub fn max_iter(mut self, max_iter: usize) -> Self {
-        check(max_iter > 0, "max_iter", max_iter, "1 or more");
         self.params.max_iter = max_iter;
+        self.params.check().or_fatal();
         self
     }
 
@@ -217,8 +221,8 @@ impl LogisticRegression {
     /// most `tol`. Default 1e-4.
     #[track_caller]
     pub fn tol(mut self, tol: f64) -> Self {
-        at_least_zero("tol", tol);
         self.params.tol = tol;
+        self.params.check().or_fatal();
         self
     }
 
@@ -453,7 +457,7 @@ fn newton(
     for step in 1..=params.max_iter {
         steps = step;
         let minus_g: Mat<f64> = Mat::from_fn(theta.len(), 1, |t, _| -at.grad[t]);
-        let s: Vec<f64> = solve(at.hess.clone(), &minus_g, 0.0, rows)?.coef;
+        let s: Vec<f64> = solve(at.hess.clone(), &minus_g, 0.0, rows, 0.0)?.coef;
         let slope: f64 = at.grad.iter().zip(&s).map(|(g, s)| g * s).sum();
         let hs: Vec<f64> = (0..s.len())
             .map(|a| (0..s.len()).map(|b| at.hess[(a, b)] * s[b]).sum())
@@ -511,6 +515,7 @@ impl Model for LogisticRegression {
 
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let (classes, codes): (Vec<String>, Series) = label_target(dataset, target)?;
+        crate::models::two_classes(&classes, target)?;
         let matrix: DesignMatrix = DesignMatrix::try_with_target(dataset, target, codes, 0.0)?;
         let p: &Params = &self.params;
         let features: usize = matrix.names.len();
@@ -590,7 +595,9 @@ impl Model for LogisticRegression {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: Params = serde_json::from_value(params)?;
+        params.check()?;
+        self.params = params;
         Ok(())
     }
 
@@ -640,6 +647,10 @@ impl Model for LogisticRegression {
 
     fn set_run(&mut self, run: Option<CachedRun>) {
         self.run = run;
+    }
+
+    fn forget(&mut self) {
+        *self = Self { params: self.params.clone(), ..Self::default() };
     }
 
     fn loss_curve(&self) -> Option<Vec<f64>> {
@@ -775,6 +786,21 @@ struct CvParams {
     refit: bool,
 }
 
+impl CvParams {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        let ok: bool = match &self.cs {
+            Cs::Count(n) => *n > 0,
+            Cs::Values(values) => !values.is_empty() && values.iter().all(|c| c.is_finite() && *c > 0.0),
+        };
+        rule(ok, "Cs", format!("{:?}", self.cs), "a count of 1 or more, or finite values above 0")?;
+        self.cv.check()?;
+        crate::models::search::check_scoring(&self.scoring)?;
+        rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        at_least_zero("tol", self.tol)
+    }
+}
+
 /// What `LogisticRegressionCV` learns besides its final model.
 #[derive(Serialize, Deserialize)]
 #[allow(non_snake_case)]
@@ -896,13 +922,8 @@ impl LogisticRegressionCV {
     #[track_caller]
     #[allow(non_snake_case)]
     pub fn Cs(mut self, cs: impl Into<Cs>) -> Self {
-        let cs: Cs = cs.into();
-        let ok: bool = match &cs {
-            Cs::Count(n) => *n > 0,
-            Cs::Values(values) => !values.is_empty() && values.iter().all(|c| c.is_finite() && *c > 0.0),
-        };
-        check(ok, "Cs", format!("{cs:?}"), "a count of 1 or more, or finite values above 0");
-        self.params.cs = cs;
+        self.params.cs = cs.into();
+        self.params.check().or_fatal();
         self
     }
 
@@ -910,9 +931,8 @@ impl LogisticRegressionCV {
     /// as `StratifiedKFold::new().shuffle(true)`. Default 5.
     #[track_caller]
     pub fn cv(mut self, cv: impl Into<Cv>) -> Self {
-        let cv: Cv = cv.into();
-        cv.check().or_fatal();
-        self.params.cv = cv;
+        self.params.cv = cv.into();
+        self.params.check().or_fatal();
         self
     }
 
@@ -921,8 +941,8 @@ impl LogisticRegressionCV {
     /// Default `""`: the accuracy, scikit-learn 1.9's default.
     #[track_caller]
     pub fn scoring(mut self, scoring: &str) -> Self {
-        crate::models::search::check_scoring(scoring).or_fatal();
         self.params.scoring = scoring.into();
+        self.params.check().or_fatal();
         self
     }
 
@@ -935,16 +955,16 @@ impl LogisticRegressionCV {
     /// The most Newton steps of each fit. Default 100.
     #[track_caller]
     pub fn max_iter(mut self, max_iter: usize) -> Self {
-        check(max_iter > 0, "max_iter", max_iter, "1 or more");
         self.params.max_iter = max_iter;
+        self.params.check().or_fatal();
         self
     }
 
     /// Newton's stopping tolerance in each fit ([`LogisticRegression::tol`]). Default 1e-4.
     #[track_caller]
     pub fn tol(mut self, tol: f64) -> Self {
-        at_least_zero("tol", tol);
         self.params.tol = tol;
+        self.params.check().or_fatal();
         self
     }
 
@@ -992,8 +1012,9 @@ impl Model for LogisticRegressionCV {
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let p: &CvParams = &self.params;
         let cs: Vec<f64> = p.cs.values();
-        let folds: Vec<(Dataset, Dataset)> = p.cv.datasets(dataset, target, true)?;
         let (classes, _): (Vec<String>, Series) = label_target(dataset, target)?;
+        crate::models::two_classes(&classes, target)?;
+        let folds: Vec<(Dataset, Dataset)> = p.cv.datasets(dataset, target, true)?;
         let base: LogisticRegression = LogisticRegression {
             params: Params { c: cs[0], fit_intercept: p.fit_intercept, max_iter: p.max_iter, tol: p.tol, warm_start: true },
             ..LogisticRegression::default()
@@ -1081,7 +1102,9 @@ impl Model for LogisticRegressionCV {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: CvParams = serde_json::from_value(params)?;
+        params.check()?;
+        self.params = params;
         Ok(())
     }
 

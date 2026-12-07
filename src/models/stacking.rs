@@ -86,6 +86,9 @@ impl Model for Box<dyn AnyModel> {
     fn set_run(&mut self, run: Option<CachedRun>) {
         (**self).set_run(run)
     }
+    fn forget(&mut self) {
+        (**self).forget()
+    }
     fn name(&self) -> &'static str {
         (**self).name()
     }
@@ -178,8 +181,7 @@ impl Stack {
                     let (columns, full) = rayon::join(
                         || oof(model, dataset, target, cv, method),
                         || {
-                            let mut full: Box<dyn AnyModel> = model.clone();
-                            full.set_run(None);
+                            let mut full: Box<dyn AnyModel> = crate::models::fresh(model);
                             full.try_train(dataset, target).map(|()| full)
                         },
                     );
@@ -191,8 +193,7 @@ impl Stack {
         self.feature_names_in_ = dataset.columns().into_iter().filter(|c| c != target).collect();
         let mut meta: DataFrame = self.meta(columns, dataset)?;
         meta.with_column(dataset.column(target)?.clone())?;
-        let mut last: Box<dyn AnyModel> = self.final_estimator.clone();
-        last.set_run(None);
+        let mut last: Box<dyn AnyModel> = crate::models::fresh(&self.final_estimator);
         last.try_train(&Dataset::new(meta, ""), target)?;
         (self.estimators_, self.final_estimator_, self.stack_method_) = (fitted, Some(last), methods);
         self.target = Some(target.into());
@@ -274,7 +275,9 @@ impl Stack {
             self.final_estimator.try_set_params(inner.clone())?;
         }
         if let Some(cv) = params.get("cv") {
-            self.cv = serde_json::from_value(cv.clone())?;
+            let cv: Cv = serde_json::from_value(cv.clone())?;
+            cv.check()?;
+            self.cv = cv;
         }
         if let Some(method) = params.get("stack_method") {
             self.stack_method = serde_json::from_value(method.clone())?;
@@ -396,6 +399,11 @@ macro_rules! stacking_model {
                 Err(bad_learned("a stack is not kept in the model cache".into()))
             }
 
+            /// A stack is not saved: `load` could not rebuild its boxed models.
+            fn try_save(&self, _: impl AsRef<std::path::Path>) -> Result<(), ModelError> {
+                Err(ModelError::CantSave { model: self.name(), hint: "save each of its models, then build it again" })
+            }
+
             fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
                 self.stack.set_params(params)
             }
@@ -511,7 +519,7 @@ impl StackingClassifier {
             });
         }
         self.classes_ = label_target(dataset, target)?.0;
-        Ok(())
+        crate::models::two_classes(&self.classes_, target)
     }
 }
 
@@ -634,6 +642,12 @@ mod tests {
         // A model named like a feature would give two columns one name.
         let mut clash = StackingClassifier::new().add("x", DecisionTreeClassifier::new()).passthrough(true);
         assert!(matches!(clash.try_train(&ds, "y"), Err(ModelError::InvalidSetting { setting: "passthrough", .. })));
+        // `load` can't rebuild a stack, so `save` writes nothing; a search is the same.
+        let path = std::env::temp_dir().join(format!("rusmlai-stack-{}.bin", std::process::id()));
+        assert!(matches!(stack.try_save(&path), Err(ModelError::CantSave { .. })));
+        let search = crate::models::GridSearchCV::new(DecisionTreeClassifier::new());
+        assert!(matches!(search.try_save(&path), Err(ModelError::CantSave { model: "GridSearchCV", .. })));
+        assert!(!path.exists());
     }
 
     /// scikit-learn 1.9 on the same rows: score 0.7333, final coefficients

@@ -1,39 +1,95 @@
 //! Helpers every module shares.
 
-use std::sync::{Mutex, PoisonError};
+use std::{
+    fs::OpenOptions,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
 use polars::prelude::{Expr, PlSmallStr};
 
 use crate::display::in_notebook;
 
-/// What `set_theme`, `set_palette` and `set_cache` chose in a program, by variable name.
+/// What `set_theme`, `set_palette`, `set_cache` and `set_warnings` chose in a program, by
+/// variable name.
 static SETTINGS: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
 
-/// Sets a rusmlai-wide setting. In a program it stays in this process's memory, so no thread
-/// can race on the environment. In a notebook it goes into the environment variable `var`:
-/// evcxr builds each cell with its own copy of rusmlai's statics, and the environment is the
-/// only state the cells share.
+/// Sets a rusmlai-wide setting. In a program it stays in this process's memory. In a notebook
+/// it goes into a small file of the kernel process ([`notebook_file`]): evcxr builds each cell
+/// with its own copy of rusmlai's statics, so memory is not shared from cell to cell, and
+/// `std::env::set_var` is unsound while another thread may read the environment. When that
+/// file can't be written, the setting holds in this cell only, with a warning.
 pub(crate) fn set_setting(var: &'static str, value: &str) {
     if in_notebook() {
-        // SAFETY: changing the environment is unsound only while another thread reads it. evcxr
-        // runs one cell at a time, and Polars' threads wait idle between the queries of a cell.
-        unsafe { std::env::set_var(var, value) };
-    } else {
-        let mut settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
-        settings.retain(|(name, _)| *name != var);
-        settings.push((var, value.to_string()));
+        let mut kept: Vec<(String, String)> = notebook_settings();
+        kept.retain(|(name, _)| name != var);
+        kept.push((var.into(), value.into()));
+        let text: String = kept.iter().map(|(name, value)| format!("{name}={value}\n")).collect();
+        match keep(&notebook_file(), &text) {
+            Ok(()) => return,
+            Err(error) => crate::error::warn(format!("{var} = {value} holds in this cell only: {error}")),
+        }
     }
+    let mut settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
+    settings.retain(|(name, _)| *name != var);
+    settings.push((var, value.to_string()));
 }
 
-/// A setting: what [`set_setting`] chose in this program, else the environment variable `var`
-/// (set in a notebook, or by the shell).
+/// A setting: what [`set_setting`] chose in this program (or this cell, when the notebook file
+/// failed), else in this notebook's kernel, else the environment variable `var`, set by the
+/// shell.
 pub(crate) fn setting(var: &str) -> Option<String> {
-    let settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
-    settings
-        .iter()
-        .find(|(name, _)| *name == var)
-        .map(|(_, value)| value.clone())
-        .or_else(|| std::env::var(var).ok())
+    let mine: Option<String> = {
+        let settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
+        settings.iter().find(|(name, _)| *name == var).map(|(_, value)| value.clone())
+    };
+    mine.or_else(|| {
+        let kept: Vec<(String, String)> = if in_notebook() { notebook_settings() } else { Vec::new() };
+        kept.into_iter().find(|(name, _)| name == var).map(|(_, value)| value)
+    })
+    .or_else(|| std::env::var(var).ok())
+}
+
+/// The file of a notebook kernel's settings, one `VAR=value` line each: named after the
+/// process, in the user's own runtime folder when the system has one (`XDG_RUNTIME_DIR`).
+// ponytail: a later kernel with the same process id, before the folder is cleared (logout or
+// reboot), starts with the old kernel's settings; add the process start time to the name if
+// that happens.
+fn notebook_file() -> PathBuf {
+    let dir: PathBuf = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    dir.join(format!("rusmlai-{}.settings", std::process::id()))
+}
+
+/// Writes `text` to a new file next to `path`, then renames it to `path`. In a shared folder
+/// (`/tmp`) another user's file at either name makes it fail instead of writing into theirs.
+fn keep(path: &Path, text: &str) -> std::io::Result<()> {
+    let spare: PathBuf = path.with_extension("settings.new");
+    let _ = std::fs::remove_file(&spare);
+    OpenOptions::new().write(true).create_new(true).open(&spare)?.write_all(text.as_bytes())?;
+    std::fs::rename(&spare, path)
+}
+
+/// The settings that the cells of this notebook chose so far: none from a link, or from a
+/// file another user owns.
+fn notebook_settings() -> Vec<(String, String)> {
+    let mut text: String = String::new();
+    if let Ok(mut file) = crate::metadata::utils::no_symlink(OpenOptions::new().read(true)).open(notebook_file()) {
+        #[cfg(unix)]
+        // SAFETY: geteuid has no preconditions and can't fail.
+        let mine: bool = file
+            .metadata()
+            .is_ok_and(|meta| std::os::unix::fs::MetadataExt::uid(&meta) == unsafe { libc::geteuid() });
+        #[cfg(not(unix))]
+        let mine: bool = true;
+        if mine {
+            let _ = file.read_to_string(&mut text);
+        }
+    }
+    (text.lines())
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.into(), value.into()))
+        .collect()
 }
 
 /// The column with exactly this name. Polars' own `col` reads `"*"` as every column and
@@ -89,5 +145,46 @@ mod did_you_mean_tests {
         assert_eq!(did_you_mean("study_hour", "study_hours,age"), " Did you mean 'study_hours'?");
         assert_eq!(did_you_mean("grade", "id,name,age"), "");
         assert_eq!(did_you_mean("x", ""), "");
+    }
+}
+
+#[cfg(test)]
+mod notebook_tests {
+    use super::*;
+
+    /// Run by [`a_notebook_setting_goes_to_a_file_not_the_environment`] in a child process
+    /// that looks like an evcxr kernel.
+    #[test]
+    #[ignore = "run in a notebook-like child process"]
+    fn notebook_child() {
+        set_setting("RUSMLAI_THEME", "light");
+        set_setting("RUSMLAI_CACHE", "off");
+        set_setting("RUSMLAI_THEME", "dark");
+        assert_eq!(setting("RUSMLAI_THEME").as_deref(), Some("dark"));
+        assert!(std::env::var_os("RUSMLAI_THEME").is_none());
+    }
+
+    #[test]
+    fn a_notebook_setting_goes_to_a_file_not_the_environment() {
+        let dir: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/tmp/notebook-settings"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "utils::notebook_tests::notebook_child", "--ignored", "--quiet"])
+            .env("EVCXR_IS_RUNTIME", "1")
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env_remove("RUSMLAI_THEME")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
+        let file: PathBuf = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.to_string_lossy().ends_with(".settings"))
+            .unwrap();
+        let text: String = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        // The new file was renamed over the old one, so none is left behind.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        assert_eq!(text, "RUSMLAI_CACHE=off\nRUSMLAI_THEME=dark\n");
     }
 }

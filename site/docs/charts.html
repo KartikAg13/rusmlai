@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Charts | rusmlai</title>
+  <meta name="description" content="All 18 rusmlai data charts and 5 model evaluation displays with seaborn and scikit-learn names, chained options, palettes, themes, and plot caching.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c4)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html" aria-current="true">Charts</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 04 · Exploratory &amp; model plots</p>
+      <h1>Charts</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">Each chart is a method on <code>Dataset</code> with seaborn’s or matplotlib’s name, returning a <code>Figure</code>. Options chain cleanly after the call, and model diagnostic displays follow scikit-learn’s display classes.</p>
+
+      <section class="doc-section" aria-labelledby="pattern">
+        <h2 id="pattern">The pattern</h2>
+
+        <h3 id="pattern-args">Arguments and optional strings</h3>
+        <pre><code class="rust">ds.bar("course", "exam_score", "gender", "mean")
+    .title("Mean score by course and gender")
+    .palette("colorblind");</code></pre>
+        <ul>
+          <li>Arguments are column names in fixed positional order. Pass <code>""</code> when an optional slot is unused—for example, <code>hue = ""</code> draws a single group.</li>
+          <li><code>bar</code> and <code>heatmap</code> take an estimator string at the end: <code>"mean"</code>, <code>"median"</code>, <code>"sum"</code>, <code>"min"</code>, <code>"max"</code>, <code>"std"</code>, or <code>"count"</code> (<code>""</code> picks <code>"mean"</code> with a value column or <code>"count"</code> without one).</li>
+        </ul>
+
+        <h3 id="pattern-chaining">Builder checks and clean missing handling</h3>
+        <p>Every chart validates chained options via <code>Chart::check</code>: calling an option a chart doesn’t support (like <code>.stacked()</code> on a pie chart) panics with a clear message pointing at your line of code. Nulls, <code>NaN</code>, and infinite values are skipped before plotting, matching pandas.</p>
+        <figure class="chart-figure">
+          <img src="../img/mean-score-by-sleep-quality.png" width="1440" height="938" loading="lazy" alt="Bar chart of mean exam score for poor, average and good sleep quality, in gold, with a dashed reference line labeled overall mean at 62.51.">
+          <figcaption><code>ds.bar("sleep_quality", "exam_score", "", "mean").order(&amp;["poor", "average", "good"]).color("#E8C547").ylim(55.0, 70.0).hline(62.51, "overall mean")</code></figcaption>
+        </figure>
+      </section>
+
+      <section class="doc-section" aria-labelledby="all">
+        <h2 id="all">All 18 data charts</h2>
+
+        <h3 id="all-counts">Counts, proportions, and missing data</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
+            <tbody>
+              <tr><td><code>ds.countplot("course", "")</code></td><td>row counts per category (supports <code>hue</code>)</td></tr>
+              <tr><td><code>ds.bar("course", "exam_score", "", "mean")</code></td><td>aggregated statistic per category</td></tr>
+              <tr><td><code>ds.pie("study_method")</code></td><td>each category’s share of rows (use <code>.top(n)</code> to group long tails)</td></tr>
+              <tr><td><code>ds.describe_bar("exam_score", "")</code></td><td>mean, std, min, quartiles, and max as bars</td></tr>
+              <tr><td><code>ds.missing()</code></td><td>null counts or percentages per column</td></tr>
+              <tr><td><code>ds.missing_matrix()</code></td><td>row-by-row null pattern across columns</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="all-dist">Distributions and spreads</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
+            <tbody>
+              <tr><td><code>ds.hist("exam_score", "", 30)</code></td><td>binned counts; chain <code>.kde()</code> for an overlaid density curve</td></tr>
+              <tr><td><code>ds.kdeplot("exam_score", "sleep_quality")</code></td><td>smooth kernel density estimate (Scott’s bandwidth)</td></tr>
+              <tr><td><code>ds.boxplot("course", "exam_score", "")</code></td><td>quartiles, 1.5 × IQR whiskers, and outliers</td></tr>
+              <tr><td><code>ds.violinplot("course", "exam_score", "")</code></td><td>mirrored density shape wrapped around an inner box</td></tr>
+              <tr><td><code>ds.stripplot("course", "exam_score", "")</code></td><td>jittered dot strip per row</td></tr>
+              <tr><td><code>ds.qqplot("exam_score")</code></td><td>sample quantiles plotted against theoretical normal quantiles</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="all-xy">Relationships and correlation matrices</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
+            <tbody>
+              <tr><td><code>ds.scatter("study_hours", "exam_score", "")</code></td><td>one point per sampled row (default 2,500; change via <code>.sample(n)</code>)</td></tr>
+              <tr><td><code>ds.regplot("class_attendance", "exam_score", "")</code></td><td>scatter points plus a fitted OLS regression line</td></tr>
+              <tr><td><code>ds.plot("sleep_hours", "exam_score", "")</code></td><td>line plot of y against sorted x</td></tr>
+              <tr><td><code>ds.heatmap("course", "study_method", "exam_score", "mean")</code></td><td>2D category matrix colored by aggregate value</td></tr>
+              <tr><td><code>ds.corrplot()</code></td><td>Pearson correlation matrix across all numeric columns</td></tr>
+              <tr><td><code>ds.pairplot(&amp;["study_hours", "exam_score"], "")</code></td><td>pairwise grid of histograms and scatters</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="model-charts">
+        <h2 id="model-charts">Model evaluation charts</h2>
+        <p>Five scikit-learn display structs are exported in <code>rusmlai::prelude::*</code>. Each offers <code>from_estimator</code> (taking a fitted model, a <code>Dataset</code>, and the target column) and <code>from_predictions</code> (taking <code>Series</code> directly), returning a normal <code>Figure</code> you can chain <code>.title()</code>, <code>.theme()</code>, <code>.save()</code>, or <code>.svg()</code> onto.</p>
+
+        <h3 id="model-charts-reg">Regression residual and actual-vs-predicted plots</h3>
+        <pre><code class="rust">let mut model = LinearRegression::new();
+model.fit(&amp;train, "exam_score");
+
+PredictionErrorDisplay::from_estimator(&amp;model, &amp;test, "exam_score", "residual_vs_predicted")
+    .title("LinearRegression residuals")
+    .save("residuals.png");
+
+PredictionErrorDisplay::from_estimator(&amp;model, &amp;test, "exam_score", "actual_vs_predicted")
+    .title("Actual vs predicted")
+    .sample(4000);</code></pre>
+
+        <h3 id="model-charts-clf">Classification curves and confusion matrices</h3>
+        <pre><code class="rust">// Confusion matrix (normalize: "", "true", "pred", or "all")
+ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
+    .cmap("blues")
+    .title("Normalized confusion matrix");
+
+// ROC, Precision-Recall, and Calibration (pass "" for pos_label on binary targets)
+RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
+PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
+CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 10, "uniform", "");</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="options">
+        <h2 id="options">Options</h2>
+
+        <h3 id="options-text">Text, limits, and reference lines</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Group</th><th scope="col">Methods</th></tr></thead>
+            <tbody>
+              <tr><td>Text</td><td><code>.title("...")</code>, <code>.subtitle("...")</code>, <code>.xlabel("...")</code>, <code>.ylabel("...")</code></td></tr>
+              <tr><td>Axes &amp; lines</td><td><code>.xlim(low, high)</code>, <code>.ylim(low, high)</code>, <code>.hline(y, "label")</code>, <code>.vline(x, "label")</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="options-shape">Ordering, sampling, shape, and layout</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Group</th><th scope="col">Methods</th></tr></thead>
+            <tbody>
+              <tr><td>Order</td><td><code>.order(&amp;[...])</code>, <code>.hue_order(&amp;[...])</code>, <code>.sort("value" | "name" | "count")</code>, <code>.top(n)</code></td></tr>
+              <tr><td>Shape</td><td><code>.horizontal()</code>, <code>.stacked()</code>, <code>.percent()</code>, <code>.kde()</code>, <code>.values(true | false)</code></td></tr>
+              <tr><td>Layout</td><td><code>.size(w, h)</code>, <code>.legend("right" | "bottom" | "none")</code>, <code>.sample(n)</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure class="chart-figure">
+          <img src="../img/scores-stacked-by-difficulty.png" width="1440" height="938" loading="lazy" alt="Histogram of exam scores in 20 bins, stacked by exam difficulty easy, moderate and hard, with a vertical line labeled mean at 62.51.">
+          <figcaption><code>ds.hist("exam_score", "exam_difficulty", 20).hue_order(&amp;["easy", "moderate", "hard"]).stacked().vline(62.51, "mean")</code></figcaption>
+        </figure>
+        <figure class="chart-figure">
+          <img src="../img/courses-ranked-by-mean-score.png" width="1440" height="938" loading="lazy" alt="Horizontal bar chart of mean exam score per course, sorted from highest to lowest, on an axis from 60 to 64.">
+          <figcaption><code>ds.bar("course", "exam_score", "", "mean").sort("value").horizontal().ylim(60.0, 64.0)</code></figcaption>
+        </figure>
+      </section>
+
+      <section class="doc-section" aria-labelledby="colors">
+        <h2 id="colors">Colors and themes</h2>
+
+        <h3 id="colors-palettes">Built-in palettes and color scales</h3>
+        <ul>
+          <li><strong>Discrete palettes (<code>.palette(...)</code>):</strong> <code>rusmlai</code> (default), <code>colorblind</code>, <code>tab10</code>, <code>deep</code>, <code>muted</code>, <code>pastel</code>, <code>bright</code>, <code>dark</code>, and <code>greens</code>.</li>
+          <li><strong>Continuous color scales (<code>.cmap(...)</code>):</strong> <code>greens</code> (default), <code>viridis</code>, <code>magma</code>, <code>blues</code>, <code>redgreen</code>, <code>coolwarm</code>, and <code>rdbu</code>.</li>
+        </ul>
+
+        <h3 id="colors-custom">Custom hex colors, CSS names, and theme switching</h3>
+        <ul>
+          <li><strong>Custom paints:</strong> pass hex codes (<code>"#E8C547"</code>), CSS/matplotlib names (<code>"teal"</code>, <code>"tab:blue"</code>), or palette slots (<code>"C0"</code>..<code>"C9"</code>) via <code>.color(...)</code>, <code>.colors(&amp;[...])</code>, or <code>.color_map(&amp;[("yes", "#3A86FF"), ("no", "#FF006E")])</code>.</li>
+          <li><strong>Themes:</strong> default is <code>"dark"</code> (<code>CLASSIC</code>). Pass <code>.theme("light")</code> for a white card, or call <code>set_theme("light")</code> / <code>set_palette("colorblind")</code> for all charts that follow.</li>
+        </ul>
+        <figure class="chart-figure">
+          <img src="../img/study-hours-with-and-without-internet.png" width="1906" height="938" loading="lazy" alt="Two overlapping histograms of study hours on a white card, blue for students with internet access and pink for those without.">
+          <figcaption><code>ds.hist("study_hours", "internet_access", 16).theme("light").color_map(&amp;[("yes", "#3A86FF"), ("no", "#FF006E")])</code></figcaption>
+        </figure>
+      </section>
+
+      <section class="doc-section" aria-labelledby="output">
+        <h2 id="output">Where a chart goes</h2>
+
+        <h3 id="output-auto">Automatic rendering in notebooks vs binaries</h3>
+        <p>When a <code>Figure</code> is dropped without calling <code>.save()</code> or <code>.svg()</code>, Jupyter notebooks display it inline as SVG with hover tooltips, while standalone binaries render a 2× PNG via <code>resvg</code> to <code>metadata/plots/{title}.png</code> next to the CSV.</p>
+
+        <h3 id="output-explicit">Explicit export methods</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Method</th><th scope="col">Behavior</th></tr></thead>
+            <tbody>
+              <tr><td><code>.save("chart.png")</code> / <code>.save("chart.svg")</code></td><td>writes PNG or SVG to your exact path (and displays inline in notebooks)</td></tr>
+              <tr><td><code>.show()</code></td><td>saves the PNG and opens it in your OS image viewer (inline in notebooks)</td></tr>
+              <tr><td><code>.svg()</code></td><td>returns the SVG markup as a <code>String</code> without writing any file</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="cache">
+        <h2 id="cache">Charts are cached too</h2>
+
+        <h3 id="cache-agg">Cached aggregations vs fresh row samples</h3>
+        <p><code>bar</code>, <code>countplot</code>, <code>hist</code>, <code>kdeplot</code>, <code>boxplot</code>, <code>heatmap</code>, <code>corrplot</code>, and <code>missing_matrix</code> persist their computed bin counts and summaries inside <code>metadata/train.plots.jsonl</code>. Calling them again on the same file loads immediately even after restarts. Row-level plots (<code>scatter</code>, <code>regplot</code>, <code>stripplot</code>, <code>pairplot</code>) sample fresh points each run.</p>
+
+        <h3 id="cache-qq">Example cached distribution check</h3>
+        <figure class="chart-figure">
+          <img src="../img/are-exam-scores-normal.png" width="1440" height="938" loading="lazy" alt="Q-Q plot of exam score quantiles against normal quantiles, with the points close to the reference line.">
+          <figcaption><code>ds.qqplot("exam_score").title("Are exam scores normal?")</code></figcaption>
+        </figure>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="data.html"><small>Previous</small><span>Loading data</span></a>
+        <a class="next" href="preprocessing.html"><small>Next</small><span>Preprocessing</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

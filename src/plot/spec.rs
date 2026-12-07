@@ -122,7 +122,9 @@ pub enum PlotSpec {
     Corrplot {
         columns: Vec<String>,
     },
-    /// Null counts per band of rows, for `missing_matrix`. The columns go in the key too.
+    /// Null and NaN counts per band of rows, for `missing_matrix`. The columns go in the key
+    /// too. Named apart from the old null-only counts, so their cached lines are recomputed.
+    #[serde(rename = "MissingNan")]
     Missing {
         columns: Vec<String>,
     },

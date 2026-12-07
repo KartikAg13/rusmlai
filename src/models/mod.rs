@@ -154,7 +154,7 @@ pub enum ModelError {
     },
 
     /// A column has NaN or infinite values.
-    #[error("column '{column}' has NaN or infinite values; a model needs finite numbers")]
+    #[error("column '{column}' has NaN or infinite values; models and metrics need finite numbers")]
     NotFinite {
         /// The column.
         column: String,
@@ -195,13 +195,14 @@ pub enum ModelError {
         expected: &'static str,
     },
 
-    /// A classifier's target has one class only, so there is nothing to tell apart.
+    /// A classifier that needs two classes (logistic regression, the CatBoost type, a stack)
+    /// got a target of one class only.
     #[error(
         "target '{column}' has continuous values (like {value}), not classes: use a regressor such as LinearRegression, or cut it into classes first, like scikit-learn"
     )]
     ContinuousTarget { column: String, value: f64 },
 
-    #[error("target '{column}' has one class only ({class}); a classifier needs two or more")]
+    #[error("target '{column}' has one class only ({class}); this model needs two or more")]
     OneClass {
         /// The target column.
         column: String,
@@ -279,6 +280,15 @@ pub enum ModelError {
     /// version.
     #[error("these learned values don't fit the model: {0}")]
     Learned(#[from] serde_json::Error),
+
+    /// `save` on a model that `load` could not read back.
+    #[error("{model} can't be saved: {hint}")]
+    CantSave {
+        /// The model's name.
+        model: &'static str,
+        /// What to save instead.
+        hint: &'static str,
+    },
 }
 
 /// What every model shares: training, the settings and learned values that the model cache
@@ -300,8 +310,9 @@ pub trait Model: Debug {
 
     /// [`Model::try_train`] where row `i` counts `weights[i]` times (0 leaves it out), like
     /// scikit-learn's `sample_weight`; `None` when the model takes no weights, which is the
-    /// default. `Bagging*` gives a bootstrap sample this way to the models that take it, the
-    /// trees, and copies the rows for the others.
+    /// default. One finite weight of 0 or more per row, not all 0, else
+    /// an error and the model is unchanged. `Bagging*` gives a bootstrap sample this way to
+    /// the models that take it, the trees, and copies the rows for the others.
     fn try_train_weighted(
         &mut self,
         _dataset: &Dataset,
@@ -368,6 +379,12 @@ pub trait Model: Debug {
 
     /// Sets the cache record of the last fit.
     fn set_run(&mut self, run: Option<CachedRun>);
+
+    /// Drops what a fit learned, so that the next fit starts cold even with `warm_start`. The
+    /// copies that folds, bags, stacks and searches train go through it, as scikit-learn's
+    /// `clone` does: a copy of a fitted model never starts from rows it will score. Only a model
+    /// whose fit reads what it learned before, or that holds one in place, needs more than this.
+    fn forget(&mut self) {}
 
     /// The model's name, scikit-learn's class name.
     fn name(&self) -> &'static str {
@@ -473,7 +490,7 @@ pub trait Model: Debug {
     where
         Self: Sized,
     {
-        persist::try_save(self, path.as_ref()).or_fatal()
+        self.try_save(path).or_fatal()
     }
 
     /// [`Model::save`] that returns the error.
@@ -745,6 +762,26 @@ pub(crate) fn numeric_target<'a>(
 /// [`GridSearchCV`] and [`cross_val_score`] train on what this keeps.
 ///
 /// [`ColumnRole::left_out`]: crate::metadata::dataset::role::ColumnRole::left_out
+/// Refuses `weights` unless there is one per row of `dataset`, each finite and 0 or more, and
+/// not all 0: what every [`Model::try_train_weighted`] checks before it trains.
+pub(crate) fn check_weights(dataset: &Dataset, weights: &[f32]) -> Result<(), ModelError> {
+    let expected: &str = "one finite weight of 0 or more per row, not all 0";
+    let rows: usize = dataset.height();
+    rule(weights.len() == rows, "sample_weight", format!("{} weights for {rows} rows", weights.len()), expected)?;
+    if let Some(row) = weights.iter().position(|w| !w.is_finite() || *w < 0.0) {
+        return rule(false, "sample_weight", format!("{} at row {row}", weights[row]), expected);
+    }
+    rule(weights.iter().any(|w| *w > 0.0), "sample_weight", "all 0", expected)
+}
+
+/// A copy of `model` with its settings and nothing learned, as scikit-learn's `clone`.
+pub(crate) fn fresh<M: Model + Clone>(model: &M) -> M {
+    let mut copy: M = model.clone();
+    copy.set_run(None);
+    copy.forget();
+    copy
+}
+
 pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
     // A role comes with the stats. A column without them yet (a preprocessed one, in a
     // `Pipeline`) would read as a feature, so the same rows could train on other columns
@@ -771,35 +808,43 @@ pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Datase
     Ok(Some(dataset.try_select(&kept)?))
 }
 
-/// Panics at the caller's line with [`ModelError::InvalidSetting`] unless `ok`.
-#[track_caller]
-pub(crate) fn check(ok: bool, setting: &'static str, value: impl ToString, expected: &'static str) {
-    if !ok {
-        Err::<(), ModelError>(ModelError::InvalidSetting {
+/// [`ModelError::InvalidSetting`] unless `ok`. Each settings struct's `check` is made of
+/// these, so a setter, a search and a loaded file refuse the same values.
+pub(crate) fn rule(
+    ok: bool,
+    setting: &'static str,
+    value: impl ToString,
+    expected: &'static str,
+) -> Result<(), ModelError> {
+    match ok {
+        true => Ok(()),
+        false => Err(ModelError::InvalidSetting {
             setting,
             value: value.to_string(),
             expected,
-        })
-        .or_fatal();
+        }),
     }
 }
 
-/// [`check`] that `value` is a finite number above 0.
+/// Panics at the caller's line with [`ModelError::InvalidSetting`] unless `ok`.
 #[track_caller]
-pub(crate) fn above_zero(name: &'static str, value: f64) {
-    check(value.is_finite() && value > 0.0, name, value, "a finite number above 0");
+pub(crate) fn check(ok: bool, setting: &'static str, value: impl ToString, expected: &'static str) {
+    rule(ok, setting, value, expected).or_fatal();
 }
 
-/// [`check`] that `value` is a finite number of 0 or more.
-#[track_caller]
-pub(crate) fn at_least_zero(name: &'static str, value: f64) {
-    check(value.is_finite() && value >= 0.0, name, value, "a finite number of 0 or more");
+/// [`rule`] that `value` is a finite number above 0.
+pub(crate) fn above_zero(name: &'static str, value: f64) -> Result<(), ModelError> {
+    rule(value.is_finite() && value > 0.0, name, value, "a finite number above 0")
 }
 
-/// [`check`] that `value` is a share above 0 up to 1.
-#[track_caller]
-pub(crate) fn share(name: &'static str, value: f64) {
-    check(value > 0.0 && value <= 1.0, name, value, "a share above 0.0 up to 1.0");
+/// [`rule`] that `value` is a finite number of 0 or more.
+pub(crate) fn at_least_zero(name: &'static str, value: f64) -> Result<(), ModelError> {
+    rule(value.is_finite() && value >= 0.0, name, value, "a finite number of 0 or more")
+}
+
+/// [`rule`] that `value` is a share above 0 up to 1.
+pub(crate) fn share(name: &'static str, value: f64) -> Result<(), ModelError> {
+    rule(value > 0.0 && value <= 1.0, name, value, "a share above 0.0 up to 1.0")
 }
 
 /// "null" or "nulls", for the error messages.
@@ -829,16 +874,22 @@ pub(crate) fn label_target(
     // A float target with a fraction is a regression target, as in scikit-learn's
     // `type_of_target`; whole numbers like 0.0 / 1.0 are classes.
     if dataset.column(target)?.dtype().is_float() {
-        let t = col(target);
+        // Float32 too, as Float64.
+        let t = col(target).cast(DataType::Float64);
         let fraction: DataFrame = dataset
             .dataframe
             .clone()
             .lazy()
             .select([t
                 .clone()
-                .filter((t.clone() % lit(1.0)).neq(lit(0.0)).and(t.is_not_nan()))
-                .first()])
+                .filter((t.clone() % lit(1.0)).neq(lit(0.0)).and(t.clone().is_finite()))
+                .first(), t.is_finite().not().any(true).alias("nan")])
             .collect()?;
+        // NaN is missing, as a null is, not a class (scikit-learn: "Input y contains NaN"), and
+        // an infinity is no class either.
+        if fraction.columns()[1].bool()?.get(0) == Some(true) {
+            return Err(ModelError::NotFinite { column: target.into() });
+        }
         if let Some(value) = fraction.columns()[0].f64()?.get(0) {
             return Err(ModelError::ContinuousTarget {
                 column: target.into(),
@@ -849,12 +900,6 @@ pub(crate) fn label_target(
     let y: Dataset = dataset.try_select(&[target])?;
     let mut encoder: LabelEncoder = LabelEncoder::new();
     encoder.try_fit(&y)?;
-    if encoder.classes_.len() < 2 {
-        return Err(ModelError::OneClass {
-            column: target.into(),
-            class: encoder.classes_.first().cloned().unwrap_or_default(),
-        });
-    }
     let codes: Series = encoder
         .try_transform(&y)?
         .column(target)?
@@ -862,6 +907,18 @@ pub(crate) fn label_target(
         .cast(&DataType::Float64)?
         .rechunk();
     Ok((encoder.classes_, codes))
+}
+
+/// Refuses a target of one class, for the classifiers that need two (scikit-learn's
+/// `LogisticRegression`; a tree or a forest learns one class).
+pub(crate) fn two_classes(classes: &[String], target: &str) -> Result<(), ModelError> {
+    if classes.len() < 2 {
+        return Err(ModelError::OneClass {
+            column: target.into(),
+            class: classes.first().cloned().unwrap_or_default(),
+        });
+    }
+    Ok(())
 }
 
 /// `classes` as a series of the target's type `dtype`: what a classifier's `predict` returns.

@@ -506,16 +506,11 @@ impl Dataset {
     /// ```
     pub fn try_missing(&self) -> Result<Figure, PlotError> {
         let rows: usize = self.metadata.height;
-        let (labels, values): (Vec<String>, Vec<f64>) = self
-            .columns()
-            .into_iter()
-            .map(|c| {
-                let nulls: usize = self.try_column_info(&c)?.null_count;
-                Ok((c, nulls as f64 / rows.max(1) as f64 * 100.0))
-            })
-            .collect::<Result<Vec<(String, f64)>, PlotError>>()?
-            .into_iter()
-            .unzip();
+        let labels: Vec<String> = self.columns();
+        // NaN counts as missing, as in pandas' `isna`.
+        let values: Vec<f64> = (self.missing_counts(&labels)?.into_iter())
+            .map(|nulls| nulls as f64 / rows.max(1) as f64 * 100.0)
+            .collect();
         let with_nulls: usize = values.iter().filter(|v| **v > 0.0).count();
         let texts: Texts = Texts {
             title: "Missing values".to_string(),

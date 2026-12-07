@@ -39,6 +39,10 @@ fn check(
         if nulls > 0 {
             return Err(ModelError::MetricNulls { input, nulls });
         }
+        // scikit-learn: "Input contains NaN" / "Input contains infinity", in every metric.
+        if series.dtype().is_float() && series.cast(&DataType::Float64)?.f64()?.into_no_null_iter().any(|v| !v.is_finite()) {
+            return Err(ModelError::NotFinite { column: input.into() });
+        }
     }
     Ok(())
 }
@@ -79,7 +83,7 @@ fn squared_error(y_true: &[f64], y_pred: &[f64]) -> f64 {
 }
 
 /// R² from Σ (t − p)². NaN with a warning for one row, as in scikit-learn.
-fn r2(y_true: &[f64], residual: f64) -> f64 {
+pub(crate) fn r2(y_true: &[f64], residual: f64) -> f64 {
     if y_true.len() < 2 {
         warn("R² is not defined for fewer than two rows; it is NaN");
         return f64::NAN;
@@ -134,7 +138,8 @@ pub fn r2_score(y_true: &Series, y_pred: &Series) -> f64 {
 ///
 /// # Errors
 ///
-/// [`ModelError::LengthMismatch`], [`ModelError::MetricNulls`] and [`ModelError::Empty`].
+/// [`ModelError::LengthMismatch`], [`ModelError::MetricNulls`], [`ModelError::NotFinite`] (NaN
+/// or infinity, as in scikit-learn) and [`ModelError::Empty`].
 pub fn try_r2_score(y_true: &Series, y_pred: &Series) -> Result<f64, ModelError> {
     let (y_true, y_pred) = values(y_true, y_pred)?;
     let (t, p): (&[f64], &[f64]) = (slice(&y_true)?, slice(&y_pred)?);
@@ -247,8 +252,8 @@ pub fn try_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f64, Model
 /// The mean of −ln(p), where p is the probability given to each row's true class: 0 when every
 /// true class gets 1, ln 2 for a coin flip between two classes. `y_proba` has one column per
 /// class, named after it, as `predict_proba` gives; each row should sum to 1. Probabilities are
-/// clipped to [ε, 1 − ε] (f64's epsilon), so a 0 for the true class costs about 36, not
-/// infinity, like scikit-learn.
+/// clipped to [ε, 1 − ε], ε being the epsilon of their type, so a 0 for the true class costs
+/// about 36 (Float64) or 16 (Float32), not infinity, like scikit-learn.
 ///
 /// ```
 /// use rusmlai::polars::prelude::*;
@@ -274,8 +279,8 @@ pub fn log_loss(y_true: &Series, y_proba: &Dataset) -> f64 {
 ///
 /// # Errors
 ///
-/// The same as [`try_r2_score`], and [`ModelError::UnknownClass`] for a label that has no
-/// column in `y_proba`.
+/// The same as [`try_r2_score`], [`ModelError::UnknownClass`] for a label that has no
+/// column in `y_proba`, and [`ModelError::InvalidSetting`] for a probability outside [0, 1].
 pub fn try_log_loss(y_true: &Series, y_proba: &Dataset) -> Result<f64, ModelError> {
     let classes: Vec<String> = y_proba.columns();
     let columns: Vec<Series> = classes
@@ -292,11 +297,20 @@ pub fn try_log_loss(y_true: &Series, y_proba: &Dataset) -> Result<f64, ModelErro
         .iter()
         .map(|p| Ok(p.f64()?.cont_slice()?))
         .collect::<Result<_, ModelError>>()?;
+    // scikit-learn: "y_prob contains values greater than 1" (or lower than 0).
+    if let Some(p) = slices.iter().flat_map(|s| s.iter()).find(|p| !(0.0..=1.0).contains(*p)) {
+        return Err(ModelError::InvalidSetting { setting: "y_proba", value: p.to_string(), expected: "probabilities in [0, 1]" });
+    }
     let place: PlHashMap<&str, usize> = classes
         .iter()
         .enumerate()
         .map(|(i, c)| (c.as_str(), i))
         .collect();
+    // scikit-learn clips at the epsilon of the probabilities' type.
+    let eps: f64 = match columns.iter().all(|c| c.dtype() == &DataType::Float32) {
+        true => f64::from(f32::EPSILON),
+        false => f64::EPSILON,
+    };
     let labels: Series = y_true.cast(&DataType::String)?;
     let mut total: f64 = 0.0;
     for (row, label) in labels.str()?.iter().enumerate() {
@@ -305,7 +319,7 @@ pub fn try_log_loss(y_true: &Series, y_proba: &Dataset) -> Result<f64, ModelErro
             class: label.into(),
             classes: classes.clone(),
         })?;
-        total -= slices[k][row].clamp(f64::EPSILON, 1.0 - f64::EPSILON).ln();
+        total -= slices[k][row].clamp(eps, 1.0 - eps).ln();
     }
     Ok(total / y_true.len() as f64)
 }
@@ -332,6 +346,9 @@ pub(crate) fn positive(y_true: &Series, pos_label: &str) -> Result<Vec<bool>, Mo
                 });
             }
         }
+    } else if y_true.dtype() == &DataType::Boolean {
+        // Polars casts no text to a boolean; scikit-learn's True == 1.
+        Series::new("".into(), [matches!(pos_label, "true" | "True" | "1")])
     } else {
         Series::new("".into(), [pos_label]).cast(y_true.dtype())?
     };
@@ -339,18 +356,12 @@ pub(crate) fn positive(y_true: &Series, pos_label: &str) -> Result<Vec<bool>, Mo
     Ok(mask.iter().map(|hit| hit.unwrap_or(false)).collect())
 }
 
-/// `(score, is positive)` per row, highest score first. A NaN or infinite-free score is not
-/// required, but a NaN is refused, like scikit-learn.
+/// `(score, is positive)` per row, highest score first.
 fn ranked(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Vec<(f64, bool)>, ModelError> {
     check(y_score.len(), y_true, &[("y_score", y_score)])?;
     let mask: Vec<bool> = positive(y_true, pos_label)?;
     let scores: Series = y_score.cast(&DataType::Float64)?.rechunk();
     let scores: &[f64] = slice(&scores)?;
-    if scores.iter().any(|s| s.is_nan()) {
-        return Err(ModelError::NotFinite {
-            column: "y_score".into(),
-        });
-    }
     let mut pairs: Vec<(f64, bool)> = scores.iter().copied().zip(mask).collect();
     // The order of rows that tie on the score does not change the curve.
     THREAD_POOL.install(|| pairs.par_sort_unstable_by(|a, b| b.0.total_cmp(&a.0)));
@@ -549,12 +560,27 @@ pub fn try_balanced_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f
 /// Two label inputs in one type: as they are when they share one, numbers and booleans as
 /// `Float64` (0 finds 0.0, as in scikit-learn), anything else as text.
 fn same_type(y_true: &Series, y_pred: &Series) -> Result<(Series, Series), ModelError> {
+    labels_only(y_true)?;
+    labels_only(y_pred)?;
     if y_true.dtype() == y_pred.dtype() {
         return Ok((y_true.clone(), y_pred.clone()));
     }
     let number = |s: &Series| s.dtype().is_primitive_numeric() || s.dtype().is_bool();
     let to: DataType = if number(y_true) && number(y_pred) { DataType::Float64 } else { DataType::String };
     Ok((y_true.cast(&to)?, y_pred.cast(&to)?))
+}
+
+/// Refuses a float input that holds a fraction: scikit-learn's "continuous" target, which no
+/// classification metric takes. Whole numbers like 1.0 are labels.
+fn labels_only(labels: &Series) -> Result<(), ModelError> {
+    if !labels.dtype().is_float() {
+        return Ok(());
+    }
+    let floats: Series = labels.cast(&DataType::Float64)?;
+    match floats.f64()?.iter().flatten().find(|v| v.is_finite() && v.fract() != 0.0) {
+        Some(value) => Err(ModelError::ContinuousTarget { column: labels.name().to_string(), value }),
+        None => Ok(()),
+    }
 }
 
 /// The labels of `y_true` and `y_pred` together, sorted (numbers as numbers, text as text),
@@ -962,7 +988,9 @@ pub type PrecisionRecallCurve = (Vec<f64>, Vec<f64>, Vec<f64>);
 /// The precision and the recall of a binary target at each distinct score taken as the
 /// threshold, lowest threshold first, then a last point of precision 1 and recall 0 with no
 /// threshold: scikit-learn's `precision_recall_curve` (`drop_intermediate=False`).
-/// `y_score` and `pos_label` are those of [`roc_curve`].
+/// `y_score` and `pos_label` are those of [`roc_curve`]. With `""` and one class in `y_true`,
+/// the positive label is 1 (or `true`), scikit-learn's default: a target of 0s has no positive
+/// row (every recall is 1, with a warning).
 ///
 /// ```
 /// use rusmlai::polars::prelude::*;
@@ -999,6 +1027,8 @@ pub fn try_precision_recall_curve(
     y_score: &Series,
     pos_label: &str,
 ) -> Result<PrecisionRecallCurve, ModelError> {
+    // One class: scikit-learn's `pos_label=1`, so every row is positive (1 or true) or none is.
+    let pos_label: &str = if pos_label.is_empty() && y_true.n_unique()? == 1 { "1" } else { pos_label };
     let (fps, tps, mut thresholds) = counts(&ranked(y_true, y_score, pos_label)?);
     let positives: f64 = *tps.last().unwrap_or(&0.0);
     if positives == 0.0 {
@@ -1014,15 +1044,18 @@ pub fn try_precision_recall_curve(
 
 /// The average precision of a binary target: Σ (Rₙ − Rₙ₋₁) Pₙ over the points of
 /// [`precision_recall_curve`], the area under it without interpolation (scikit-learn's
-/// `average_precision_score`). `y_score` is the positive class's score; the positive class is
-/// the greater of the two labels.
+/// `average_precision_score`). `y_score` is the positive class's score; `pos_label` is that of
+/// [`precision_recall_curve`]: `""` takes the greater of the two labels, or 1 when `y_true` has
+/// one class, so a target of 0s scores 0 and one of 1s scores 1, as in scikit-learn.
 ///
 /// ```
 /// use rusmlai::polars::prelude::*;
 /// use rusmlai::prelude::*;
 /// let y = Series::new("y".into(), [0, 0, 1, 1]);
 /// let score = Series::new("s".into(), [0.1, 0.4, 0.35, 0.8]);
-/// assert!((average_precision_score(&y, &score) - 5.0 / 6.0).abs() < 1e-15);
+/// assert!((average_precision_score(&y, &score, "") - 5.0 / 6.0).abs() < 1e-15);
+/// // 0 as the positive label: scikit-learn's pos_label=0.
+/// assert_eq!(average_precision_score(&y, &score, "0"), 0.5);
 /// ```
 ///
 /// Python:
@@ -1030,10 +1063,11 @@ pub fn try_precision_recall_curve(
 /// ```python
 /// from sklearn.metrics import average_precision_score
 /// assert abs(average_precision_score([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) - 5 / 6) < 1e-15
+/// assert average_precision_score([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8], pos_label=0) == 0.5
 /// ```
 #[track_caller]
-pub fn average_precision_score(y_true: &Series, y_score: &Series) -> f64 {
-    try_average_precision_score(y_true, y_score).or_fatal()
+pub fn average_precision_score(y_true: &Series, y_score: &Series, pos_label: &str) -> f64 {
+    try_average_precision_score(y_true, y_score, pos_label).or_fatal()
 }
 
 /// [`average_precision_score`] that returns an error instead of panicking.
@@ -1041,8 +1075,8 @@ pub fn average_precision_score(y_true: &Series, y_score: &Series) -> f64 {
 /// # Errors
 ///
 /// The same as [`try_roc_curve`].
-pub fn try_average_precision_score(y_true: &Series, y_score: &Series) -> Result<f64, ModelError> {
-    let (precision, recall, _) = try_precision_recall_curve(y_true, y_score, "")?;
+pub fn try_average_precision_score(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<f64, ModelError> {
+    let (precision, recall, _) = try_precision_recall_curve(y_true, y_score, pos_label)?;
     Ok(average_precision(&precision, &recall))
 }
 
@@ -1050,7 +1084,7 @@ pub fn try_average_precision_score(y_true: &Series, y_score: &Series) -> Result<
 /// `-np.sum(np.diff(recall) * precision[:-1])`, in its order.
 pub(crate) fn average_precision(precision: &[f64], recall: &[f64]) -> f64 {
     let terms: Vec<f64> = recall.windows(2).zip(precision).map(|(r, p)| (r[1] - r[0]) * p).collect();
-    -terms.iter().sum::<f64>()
+    0.0 - terms.iter().sum::<f64>() // 0, not -0, when no row is positive
 }
 
 /// What [`calibration_curve`] gives: the share of positives and the mean predicted
@@ -1165,6 +1199,63 @@ mod tests {
         assert!(try_regression_scores(&s(&[5.0]), &s(&[4.0])).unwrap().0.is_nan());
     }
 
+    #[test]
+    fn nan_infinity_and_bad_probabilities_are_refused_as_in_scikit_learn() {
+        // "Input contains NaN" / "Input contains infinity" in every metric.
+        let finite: Series = s(&[1.0, 2.0, 3.0]);
+        for bad in [s(&[1.0, f64::NAN, 3.0]), s(&[1.0, f64::INFINITY, 3.0])] {
+            assert!(matches!(try_r2_score(&finite, &bad), Err(ModelError::NotFinite { .. })));
+            assert!(matches!(try_mean_absolute_error(&bad, &finite), Err(ModelError::NotFinite { .. })));
+        }
+        // log_loss: "y_prob contains values greater than 1: 1.1".
+        let proba: Dataset = Dataset::new(polars::df!("0" => [-0.1, 0.2], "1" => [1.1, 0.8]).unwrap(), "");
+        let error = try_log_loss(&Series::new("y".into(), [0i64, 1]), &proba).unwrap_err();
+        assert!(matches!(error, ModelError::InvalidSetting { setting: "y_proba", .. }), "{error}");
+    }
+
+    #[test]
+    fn log_loss_clips_at_the_probabilities_epsilon() {
+        // scikit-learn 1.9: 15.942384719848633 on float32 (computed in float32), 36.04365338911715 on float64.
+        let y: Series = Series::new("y".into(), [0, 1]);
+        let wrong = |a: Series, b: Series| try_log_loss(&y, &Dataset::new(DataFrame::new_infer_height(vec![a.into(), b.into()]).unwrap(), "")).unwrap();
+        let f32_loss: f64 = wrong(Series::new("0".into(), [0.0_f32, 1.0]), Series::new("1".into(), [1.0_f32, 0.0]));
+        assert!((f32_loss - 15.942_384_719_848_633).abs() < 1e-6, "{f32_loss}");
+        let f64_loss: f64 = wrong(Series::new("0".into(), [0.0, 1.0]), Series::new("1".into(), [1.0, 0.0]));
+        assert!((f64_loss - 36.043_653_389_117_15).abs() < 1e-9, "{f64_loss}");
+    }
+
+    #[test]
+    fn classification_metrics_refuse_continuous_labels() {
+        let floats: Series = Series::new("y".into(), [0.1, 0.2]);
+        let error = try_accuracy_score(&floats, &floats).unwrap_err();
+        assert!(matches!(error, ModelError::ContinuousTarget { .. }), "{error}");
+        assert!(try_f1_score(&floats, &floats, "", "").is_err());
+        assert!(try_balanced_accuracy_score(&floats, &floats).is_err());
+        // Whole numbers are labels.
+        let whole: Series = Series::new("y".into(), [0.0, 1.0]);
+        assert_eq!(try_accuracy_score(&whole, &whole).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn one_class_average_precision_is_scikit_learns() {
+        // average_precision_score(y, [0.1, 0.5, 0.9]): 1 is the positive label.
+        let score: Series = s(&[0.1, 0.5, 0.9]);
+        let cases: [(Series, f64); 5] = [
+            (Series::new("y".into(), [0, 0, 0]), 0.0),
+            (Series::new("y".into(), [-1, -1, -1]), 0.0),
+            (Series::new("y".into(), ["a", "a", "a"]), 0.0),
+            (Series::new("y".into(), [1, 1, 1]), 1.0),
+            (Series::new("y".into(), [true, true, true]), 1.0),
+        ];
+        for (y, want) in cases {
+            let ap: f64 = try_average_precision_score(&y, &score, "").unwrap();
+            assert_eq!(ap.to_bits(), want.to_bits(), "{y:?}: {ap}");
+        }
+        // A label given for a boolean target (Polars casts no text to a boolean).
+        let flags: Series = Series::new("y".into(), [false, true, true]);
+        assert_eq!(try_average_precision_score(&flags, &score, "true").unwrap(), 1.0);
+    }
+
     /// scikit-learn 1.9.1 on tied scores (analysis/2026-11-21/model-charts: the values printed
     /// by `precision_recall_curve`, `average_precision_score`, `calibration_curve` and
     /// `confusion_matrix` on the same inputs).
@@ -1177,7 +1268,7 @@ mod tests {
         assert!(close(&p, &[0.6, 0.5555555555555556, 0.5714285714285714, 0.5, 0.6666666666666666, 0.5, 1.0]), "{p:?}");
         assert!(close(&r, &[1.0, 0.8333333333333334, 0.6666666666666666, 0.5, 0.3333333333333333, 0.16666666666666666, 0.0]), "{r:?}");
         assert_eq!(t, [0.05, 0.2, 0.3, 0.5, 0.7, 0.9]);
-        assert!((try_average_precision_score(&y, &score).unwrap() - 0.5656084656084656).abs() < 1e-15);
+        assert!((try_average_precision_score(&y, &score, "").unwrap() - 0.5656084656084656).abs() < 1e-15);
         let (pt, pp) = try_calibration_curve(&y, &score, 4, "quantile", "").unwrap();
         assert!(close(&pt, &[0.6666666666666666, 0.5, 0.6666666666666666]) && close(&pp, &[0.15, 0.45, 0.8333333333333334]), "{pt:?} {pp:?}");
         let (pt, pp) = try_calibration_curve(&y, &score, 4, "uniform", "").unwrap();

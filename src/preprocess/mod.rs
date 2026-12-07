@@ -2,7 +2,7 @@
 //! them. A transformer learns in `fit` by reading the cached stats, and gives Polars expressions,
 //! so a whole [`ColumnTransformer`] runs as one lazy `select`.
 
-use std::{fmt::Debug, sync::Arc};
+use std::{collections::HashSet, fmt::Debug, sync::Arc};
 
 use indexmap::IndexMap;
 use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, Series};
@@ -45,6 +45,50 @@ pub(crate) fn not_empty(dataset: &Dataset, transformer: &'static str) -> Result<
     }
 }
 
+/// [`not_empty`], and [`PreprocessError::Infinite`] for a float column that holds ±inf, which
+/// would turn what the fit learns into NaN (scikit-learn: "Input X contains infinity"). Polars'
+/// cached min and max skip NaN and keep ±inf.
+pub(crate) fn finite(dataset: &Dataset, transformer: &'static str) -> Result<(), PreprocessError> {
+    not_empty(dataset, transformer)?;
+    for column in dataset.columns() {
+        if dataset.try_column_info(&column)?.dtype.is_float() {
+            let stats = dataset.try_numeric_stats(&column)?;
+            if stats.min.is_infinite() || stats.max.is_infinite() {
+                return Err(PreprocessError::Infinite { transformer, column });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`PreprocessError::Infinite`] for a float column of `dataset` that one of `outputs` reads
+/// and changes, in one pass, without stats (a transform's input often has none yet). A column
+/// that passes through unchanged or that no output reads may hold ±inf, as scikit-learn's
+/// `ColumnTransformer` lets its remainder hold it.
+pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'static str) -> Result<(), PreprocessError> {
+    let read: HashSet<&str> = (outputs.iter())
+        .filter(|(name, expr)| **expr != col(name.as_str()))
+        .flat_map(|(_, expr)| expr.into_iter())
+        .filter_map(|e| match e {
+            Expr::Column(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let floats: Vec<String> = (dataset.dataframe().columns().iter())
+        .filter(|c| c.dtype().is_float() && read.contains(c.name().as_str()))
+        .map(|c| c.name().to_string())
+        .collect();
+    if floats.is_empty() {
+        return Ok(());
+    }
+    let checks: Vec<Expr> = floats.iter().map(|c| col(c).is_infinite().any(true)).collect();
+    let any: DataFrame = dataset.dataframe().clone().lazy().select(checks).collect()?;
+    match floats.into_iter().zip(any.columns()).find(|(_, a)| a.bool().is_ok_and(|b| b.get(0) == Some(true))) {
+        Some((column, _)) => Err(PreprocessError::Infinite { transformer, column }),
+        None => Ok(()),
+    }
+}
+
 /// A step that learns from a dataset and then rewrites it, like a scikit-learn transformer.
 pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// Learns from every column of `dataset`, normally by reading its cached stats.
@@ -66,9 +110,13 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
         Ok(None)
     }
 
-    /// Applies the fitted step to `dataset` in one lazy `select`.
+    /// Applies the fitted step to `dataset` in one lazy `select`. A float column that holds
+    /// ±inf is refused, as scikit-learn's transformers refuse it ("Input X contains infinity").
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
-        apply(dataset, &self.exprs(&identity(dataset))?)
+        let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
+        let outputs: Exprs = self.exprs(&identity(dataset))?;
+        no_infinity(dataset, &outputs, name)?;
+        apply(dataset, &outputs)
     }
 
     /// [`Transform::try_fit`], then [`Transform::try_transform`] on the same data.

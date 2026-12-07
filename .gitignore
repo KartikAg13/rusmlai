@@ -24,12 +24,30 @@ target
 !/tests/fixtures/data/
 /tests/fixtures/data/metadata/
 analysis/
-docs/
+/docs/
 notebooks/
 CLAUDE.md
+AGENTS.md
 
 # Python bytecode
 __pycache__/
 *.pyc
 .venv/
 review_hydrogen.md
+# CatBoost training logs, written when CatBoost runs here without allow_writing_files=False
+catboost_info/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Profiling output (benches/profile.sh, perf, heaptrack)
+perf.data*
+flamegraph*.svg
+heaptrack.*
+
+# Secrets and local settings
+.env
+.claude/settings.local.json

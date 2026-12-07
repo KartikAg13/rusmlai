@@ -1840,6 +1840,18 @@ impl Grower<'_> {
             let mean: f64 = (below + above) / 2.0;
             return if mean.is_finite() { mean } else { below / 2.0 + above / 2.0 };
         }
+        // scikit-learn's tree reads float32 values, so its threshold is the middle of the two
+        // values as float32. Kept when it still parts the two values (they can round to one
+        // float32); else the float64 middle.
+        // ponytail: predict compares float64 values, so a new value within half a float32 step
+        // of the threshold can go the other way than in scikit-learn; cast predict's input to
+        // float32 for these trees if that matters.
+        let (low, high): (f64, f64) = (below as f32 as f64, above as f32 as f64);
+        let middle: f64 = low / 2.0 + high / 2.0;
+        let middle: f64 = if middle == high { low } else { middle };
+        if below <= middle && middle < above {
+            return middle;
+        }
         let middle: f64 = below / 2.0 + above / 2.0;
         if middle == above || middle.is_infinite() {
             below

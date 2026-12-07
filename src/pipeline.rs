@@ -205,6 +205,10 @@ impl<M: Model> Model for Pipeline<M> {
         self.model.set_run(run)
     }
 
+    fn forget(&mut self) {
+        self.model.forget()
+    }
+
     fn name(&self) -> &'static str {
         self.model.name()
     }

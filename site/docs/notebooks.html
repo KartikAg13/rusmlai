@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jupyter notebooks | rusmlai</title>
+  <meta name="description" content="Use rusmlai in Jupyter through the evcxr Rust kernel: HTML tables, interactive hoverable SVG charts, shared settings, and build tips.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c5)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html" aria-current="true">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 02 · Interactive notebooks</p>
+      <h1>Jupyter notebooks</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">The <a href="https://github.com/evcxr/evcxr">evcxr</a> kernel compiles and runs Rust in JupyterLab one cell at a time. rusmlai detects the notebook runtime automatically: tables render as styled HTML and charts appear inline as hoverable SVGs.</p>
+
+      <section class="doc-section" aria-labelledby="install">
+        <h2 id="install">Install the kernel</h2>
+
+        <h3 id="install-jupyter">Installing JupyterLab and evcxr</h3>
+        <p>You need Jupyter (for example <code>pip install jupyterlab</code> or <code>uv tool install jupyterlab</code>), then install the <code>evcxr_jupyter</code> Rust kernel:</p>
+        <pre><code class="sh">cargo install --locked evcxr_jupyter
+evcxr_jupyter --install</code></pre>
+
+        <h3 id="install-launch">Verifying the Rust kernel</h3>
+        <p>Run <code>jupyter kernelspec list</code> to confirm <code>rust</code> appears, then start <code>jupyter lab</code> and create a notebook using the <strong>Rust</strong> kernel. Sample notebooks (<code>notebooks/s6e1.ipynb</code> and <code>s6e2.ipynb</code> in the repository) demonstrate every chart cell-by-cell.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="first-cell">
+        <h2 id="first-cell">The first cell</h2>
+
+        <h3 id="first-directives">Kernel directives and dependencies</h3>
+        <p>Put the evcxr directives and crate dependency in your notebook’s very first cell:</p>
+        <pre><code class="rust">:cache 5000
+:offline 1
+:linker mold
+:dep rusmlai = "0.9"</code></pre>
+        <ul>
+          <li><code>:cache 5000</code> retains up to 5,000 MiB of compiled artifacts across kernel restarts so later notebooks open immediately.</li>
+          <li><code>:offline 1</code> prevents evcxr from re-resolving crates online; evcxr has no <code>Cargo.lock</code>, so a new patch release of Polars would otherwise force a full recompile.</li>
+          <li><code>:linker mold</code> uses the fast <code>mold</code> linker if installed (remove this line on macOS or systems without <code>mold</code>).</li>
+        </ul>
+
+        <h3 id="first-timing">Cold compile vs warm cache</h3>
+        <p>The very first run compiles Polars and rusmlai with optimizations into the evcxr cache, taking roughly six minutes once. Every subsequent cell evaluation or new notebook kernel reuses those compiled libraries and starts in seconds.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="tables">
+        <h2 id="tables">Tables</h2>
+
+        <h3 id="tables-html">Inline HTML <code>TableView</code> output</h3>
+        <p>Whenever <code>EVCXR_IS_RUNTIME</code> is set, rusmlai’s display helpers emit rich HTML tables with inline cell borders and formatting so JupyterLab’s theme CSS never collapses spacing:</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+ds.describe();</code></pre>
+
+        <h3 id="tables-methods">Inspection and OLS summaries</h3>
+        <p><code>ds.head(n)</code>, <code>ds.tail(n)</code>, <code>ds.info()</code>, <code>ds.describe()</code>, <code>ds.metadata(&amp;[])</code>, and <code>OlsSummary</code> (from <code>linear_model.summary(&amp;train, target)</code>) all print plain text in terminals and styled HTML tables in Jupyter with identical Rust code.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="charts">
+        <h2 id="charts">Charts</h2>
+
+        <h3 id="charts-svg">Inline SVG with hover tooltips</h3>
+        <p>Every <code>Figure</code> implements evcxr’s display protocol plus <code>Drop</code>: when a chart expression goes out of scope at the end of a cell—even when terminated by a semicolon—it emits inline SVG HTML so <code>&lt;title&gt;</code> tooltips appear when you hover any bar, violin, heatmap cell, or scatter point.</p>
+        <pre><code class="rust">ds.boxplot("course", "exam_score", "")
+    .title("Scores per course");</code></pre>
+
+        <h3 id="charts-cells">One chart per cell and saving</h3>
+        <p>Put each chart in its own cell so tweaking <code>.title()</code> or <code>.palette()</code> only re-evaluates that single cell. Unlike CLI binaries, notebook charts display inline rather than auto-saving to <code>metadata/plots/</code> unless you explicitly call <code>.save("chart.png")</code> or <code>.save("chart.svg")</code>.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="defaults">
+        <h2 id="defaults">Defaults for the whole notebook</h2>
+
+        <h3 id="defaults-global">Notebook-wide <code>set_theme</code>, <code>set_palette</code>, and <code>set_cache</code></h3>
+        <p>Because evcxr compiles each cell as a separate shared library, process-wide defaults use environment variables inside notebooks (<code>RUSMLAI_THEME</code>, <code>RUSMLAI_PALETTE</code>, <code>RUSMLAI_CACHE</code>). Call these once near the top of your notebook:</p>
+        <pre><code class="rust">set_theme("light");
+set_palette("colorblind");</code></pre>
+
+        <h3 id="defaults-override">Per-chart overrides</h3>
+        <p>Settings chained onto an individual chart—such as <code>.theme("dark")</code> or <code>.palette("viridis")</code>—always override the notebook defaults for that figure alone.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="problems">
+        <h2 id="problems">If a build fails</h2>
+
+        <h3 id="problems-tmpdir">Out-of-space errors in <code>/tmp</code></h3>
+        <p>evcxr builds crates inside a temporary directory. On Linux machines where <code>/tmp</code> is a size-limited RAM disk (tmpfs), compiling Polars can fill <code>/tmp</code> and abort the kernel. Set <code>EVCXR_TMPDIR</code> to a persistent disk folder (such as <code>/var/tmp/evcxr</code>, not inside <code>$HOME</code> if relative dylib paths fail) in the <code>"env"</code> section of your Rust kernel’s <code>kernel.json</code>, then restart the kernel.</p>
+
+        <h3 id="problems-cells">Cross-cell Polars variables</h3>
+        <p>Because each evcxr cell compiles with its own link unit, always inspect and transform tables through <code>Dataset</code> methods (<code>select</code>, <code>drop</code>, <code>assign</code>, <code>query</code>, <code>to_list</code>) rather than calling raw <code>df.column("name")</code> directly on a <code>DataFrame</code> created in an earlier cell.</p>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="index.html"><small>Previous</small><span>Getting started</span></a>
+        <a class="next" href="data.html"><small>Next</small><span>Loading data</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Python names | rusmlai</title>
+  <meta name="description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c8)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="names.html" aria-current="true">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="names.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 07 · Rosetta stone</p>
+      <h1>Python names</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">If you already know the pandas, seaborn, matplotlib, scikit-learn, or XGBoost call, this page maps it directly to Rust. <code>df</code> is a pandas DataFrame and <code>ds</code> is a rusmlai <code>Dataset</code>.</p>
+      <p>Three conventions cover almost every difference: column lists are string slices (<code>&amp;["a", "b"]</code>), an empty string (<code>""</code>) stands in for Python’s <code>None</code> on optional arguments, and options chain after constructors or chart calls instead of using keyword arguments.</p>
+
+      <section class="doc-section" aria-labelledby="tables">
+        <h2 id="tables">Tables (pandas)</h2>
+
+        <h3 id="tables-io">I/O, inspection, and column stats</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">pandas</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>pd.read_csv("train.csv")</code></td><td><code>read_csv("train.csv")</code></td></tr>
+              <tr><td><code>pd.read_parquet("train.parquet")</code></td><td><code>read_parquet("train.parquet")</code></td></tr>
+              <tr><td><code>pd.read_excel("train.xlsx")</code></td><td><code>read_excel("train.xlsx", "")</code></td></tr>
+              <tr><td><code>pd.read_sql(sql, con)</code></td><td><code>read_sql(sql, con)</code></td></tr>
+              <tr><td><code>df.head(5)</code> / <code>df.tail(5)</code></td><td><code>ds.head(5)</code> / <code>ds.tail(5)</code></td></tr>
+              <tr><td><code>df.info()</code> / <code>df.describe()</code></td><td><code>ds.info()</code> / <code>ds.describe()</code></td></tr>
+              <tr><td><code>df.shape</code> / <code>len(df)</code></td><td><code>ds.shape()</code> / <code>ds.height()</code></td></tr>
+              <tr><td><code>df.columns</code> / <code>df.dtypes</code></td><td><code>ds.columns()</code> / <code>ds.dtypes()</code></td></tr>
+              <tr><td><code>df["exam_score"].median()</code></td><td><code>ds.try_numeric_stats("exam_score")?.median</code></td></tr>
+              <tr><td><code>df["course"].value_counts()</code></td><td><code>ds.value_counts("course", false)</code></td></tr>
+              <tr><td><code>df["course"].mode()</code></td><td><code>ds.try_categorical_stats("course")?.mode</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="tables-clean">Selection, cleaning, and reshaping</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">pandas</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>df[["course", "exam_score"]]</code></td><td><code>ds.select(&amp;["course", "exam_score"])</code></td></tr>
+              <tr><td><code>df.drop(columns=["id"])</code></td><td><code>ds.drop(&amp;["id"])</code></td></tr>
+              <tr><td><code>df.select_dtypes("number")</code></td><td><code>ds.select_dtypes("number")</code></td></tr>
+              <tr><td><code>df.dropna()</code></td><td><code>ds.dropna(&amp;[])</code></td></tr>
+              <tr><td><code>df.fillna({"age": 20})</code></td><td><code>ds.fillna(&amp;[("age", Value::from(20))])</code></td></tr>
+              <tr><td><code>df.groupby("course")["score"].mean()</code></td><td><code>ds.groupby(&amp;["course"], &amp;[("score", "mean")])</code></td></tr>
+              <tr><td><code>df.pivot_table(...)</code></td><td><code>ds.pivot_table(vals, idx, cols, "mean")</code></td></tr>
+              <tr><td><code>df.merge(other, on="id", how="left")</code></td><td><code>ds.merge(&amp;other, &amp;["id"], "left")</code></td></tr>
+              <tr><td><code>pd.concat([a, b])</code></td><td><code>Dataset::concat(&amp;[&amp;a, &amp;b])</code></td></tr>
+              <tr><td><code>pd.get_dummies(df, columns=["course"])</code></td><td><code>ds.get_dummies(&amp;["course"])</code></td></tr>
+              <tr><td><code>df.assign(log_x=np.log1p(df["x"]))</code></td><td><code>ds.assign(&amp;[("log_x", col("x").log1p())])</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="charts">
+        <h2 id="charts">Charts (seaborn &amp; evaluation displays)</h2>
+
+        <h3 id="charts-data">Data exploration charts</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">seaborn / matplotlib / statsmodels</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>sns.countplot(df, x="course")</code></td><td><code>ds.countplot("course", "")</code></td></tr>
+              <tr><td><code>sns.barplot(df, x="course", y="exam_score")</code></td><td><code>ds.bar("course", "exam_score", "", "mean")</code></td></tr>
+              <tr><td><code>sns.histplot(df, x="exam_score", bins=30)</code></td><td><code>ds.hist("exam_score", "", 30)</code></td></tr>
+              <tr><td><code>sns.histplot(df, x="exam_score", kde=True)</code></td><td><code>ds.hist("exam_score", "", 30).kde()</code></td></tr>
+              <tr><td><code>sns.kdeplot(df, x="exam_score", hue="gender")</code></td><td><code>ds.kdeplot("exam_score", "gender")</code></td></tr>
+              <tr><td><code>sns.boxplot(df, x="course", y="exam_score")</code></td><td><code>ds.boxplot("course", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.violinplot(df, x="course", y="exam_score")</code></td><td><code>ds.violinplot("course", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.stripplot(df, x="course", y="exam_score")</code></td><td><code>ds.stripplot("course", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.scatterplot(df, x="study_hours", y="exam_score")</code></td><td><code>ds.scatter("study_hours", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.regplot(df, x="study_hours", y="exam_score")</code></td><td><code>ds.regplot("study_hours", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.lineplot(df, x="sleep_hours", y="exam_score")</code></td><td><code>ds.plot("sleep_hours", "exam_score", "")</code></td></tr>
+              <tr><td><code>sns.heatmap(df.pivot_table(...))</code></td><td><code>ds.heatmap("course", "study_method", "exam_score", "mean")</code></td></tr>
+              <tr><td><code>sns.heatmap(df.corr())</code></td><td><code>ds.corrplot()</code></td></tr>
+              <tr><td><code>sns.pairplot(df[cols], hue="gender")</code></td><td><code>ds.pairplot(&amp;cols, "gender")</code></td></tr>
+              <tr><td><code>df["course"].value_counts().plot.pie()</code></td><td><code>ds.pie("course")</code></td></tr>
+              <tr><td><code>sm.qqplot(df["exam_score"], line="s")</code></td><td><code>ds.qqplot("exam_score")</code></td></tr>
+              <tr><td><code>msno.bar(df)</code> / <code>msno.matrix(df)</code></td><td><code>ds.missing()</code> / <code>ds.missing_matrix()</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="charts-displays">Model evaluation displays</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">scikit-learn</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>ConfusionMatrixDisplay.from_estimator(m, X, y)</code></td><td><code>ConfusionMatrixDisplay::from_estimator(&amp;m, &amp;ds, "y", "")</code></td></tr>
+              <tr><td><code>RocCurveDisplay.from_estimator(m, X, y)</code></td><td><code>RocCurveDisplay::from_estimator(&amp;m, &amp;ds, "y", "")</code></td></tr>
+              <tr><td><code>PrecisionRecallDisplay.from_estimator(m, X, y)</code></td><td><code>PrecisionRecallDisplay::from_estimator(&amp;m, &amp;ds, "y", "")</code></td></tr>
+              <tr><td><code>PredictionErrorDisplay.from_estimator(m, X, y)</code></td><td><code>PredictionErrorDisplay::from_estimator(&amp;m, &amp;ds, "y", "residual_vs_predicted")</code></td></tr>
+              <tr><td><code>CalibrationDisplay.from_estimator(m, X, y)</code></td><td><code>CalibrationDisplay::from_estimator(&amp;m, &amp;ds, "y", 5, "uniform", "")</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="options">
+        <h2 id="options">Chart options (matplotlib)</h2>
+
+        <h3 id="options-axes">Titles, limits, and reference lines</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">matplotlib</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>plt.title("Scores")</code></td><td><code>.title("Scores")</code></td></tr>
+              <tr><td><code>plt.xlabel("hours")</code> / <code>plt.ylabel("score")</code></td><td><code>.xlabel("hours")</code> / <code>.ylabel("score")</code></td></tr>
+              <tr><td><code>plt.xlim(0, 10)</code> / <code>plt.ylim(0, 100)</code></td><td><code>.xlim(0.0, 10.0)</code> / <code>.ylim(0.0, 100.0)</code></td></tr>
+              <tr><td><code>plt.axhline(62.5)</code> / <code>plt.axvline(4.0)</code></td><td><code>.hline(62.5, "mean")</code> / <code>.vline(4.0, "4 hours")</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="options-style">Palettes, ordering, and output</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">matplotlib or seaborn</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>palette="colorblind"</code> / <code>color="teal"</code></td><td><code>.palette("colorblind")</code> / <code>.color("teal")</code></td></tr>
+              <tr><td><code>order=["poor", "good"]</code> / <code>hue_order=[...]</code></td><td><code>.order(&amp;["poor", "good"])</code> / <code>.hue_order(&amp;[...])</code></td></tr>
+              <tr><td><code>cmap="viridis"</code></td><td><code>.cmap("viridis")</code></td></tr>
+              <tr><td><code>sns.set_theme(palette="colorblind")</code></td><td><code>set_palette("colorblind")</code></td></tr>
+              <tr><td><code>plt.savefig("chart.png")</code> / <code>plt.show()</code></td><td><code>.save("chart.png")</code> / <code>.show()</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="later">
+        <h2 id="later">Models, preprocessing &amp; evaluation</h2>
+
+        <h3 id="later-linear">Linear models, <code>LinearRegression</code> &amp; <code>OlsSummary</code></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">scikit-learn / statsmodels</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>LinearRegression().fit(X, y)</code></td><td><code>LinearRegression::new().fit(&amp;ds, "y")</code></td></tr>
+              <tr><td><code>LinearRegression(fit_intercept=False, positive=True)</code></td><td><code>LinearRegression::new().fit_intercept(false).positive(true)</code></td></tr>
+              <tr><td><code>sm.OLS(y, sm.add_constant(X)).fit().summary()</code></td><td><code>model.summary(&amp;ds, "y")</code></td></tr>
+              <tr><td><code>Ridge(alpha=1.0)</code> / <code>RidgeCV(alphas=[...])</code></td><td><code>Ridge::new().alpha(1.0)</code> / <code>RidgeCV::new().alphas([...])</code></td></tr>
+              <tr><td><code>Lasso(alpha=0.1)</code> / <code>ElasticNet(l1_ratio=0.5)</code></td><td><code>Lasso::new().alpha(0.1)</code> / <code>ElasticNet::new().l1_ratio(0.5)</code></td></tr>
+              <tr><td><code>LogisticRegression(C=1.0)</code> / <code>RidgeClassifier()</code></td><td><code>LogisticRegression::new().C(1.0)</code> / <code>RidgeClassifier::new()</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="later-xgb"><code>XGBRegressor</code>, boosters, trees &amp; validation</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">xgboost / lightgbm / catboost / sklearn</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>XGBRegressor(n_estimators=300, max_depth=6, learning_rate=0.05)</code></td><td><code>XGBRegressor::new().n_estimators(300).max_depth(6).learning_rate(0.05)</code></td></tr>
+              <tr><td><code>xgb.fit(X, y, eval_set=[(X_val, y_val)])</code></td><td><code>xgb.fit_eval_set(&amp;train, "y", &amp;eval)</code></td></tr>
+              <tr><td><code>xgb.save_model("exam.json")</code></td><td><code>xgb.save_model("exam.json")</code></td></tr>
+              <tr><td><code>LGBMRegressor(num_leaves=31)</code> / <code>CatBoostRegressor(depth=6)</code></td><td><code>LGBMRegressor::new().num_leaves(31)</code> / <code>CatBoostRegressor::new().depth(6)</code></td></tr>
+              <tr><td><code>HistGradientBoostingRegressor(max_leaf_nodes=63)</code></td><td><code>HistGradientBoostingRegressor::new().max_leaf_nodes(63)</code></td></tr>
+              <tr><td><code>RandomForestRegressor(n_estimators=200)</code></td><td><code>RandomForestRegressor::new().n_estimators(200)</code></td></tr>
+              <tr><td><code>train_test_split(df, test_size=0.2, random_state=42)</code></td><td><code>train_test_split(&amp;ds, 0.2, 42, "")</code></td></tr>
+              <tr><td><code>cross_val_score(m, X, y, cv=5, scoring="roc_auc")</code></td><td><code>cross_val_score(&amp;m, &amp;ds, "y", 5, "roc_auc")</code></td></tr>
+              <tr><td><code>GridSearchCV(m, {"max_depth": [4, 8]}, cv=5)</code></td><td><code>GridSearchCV::new(m).param_grid("max_depth", [4, 8]).cv(5)</code></td></tr>
+              <tr><td><code>joblib.dump(model, "m.joblib")</code></td><td><code>model.save("m.model")</code> / <code>Model::load("m.model")</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>For every parameter setter and error type, run <code>cargo doc --open</code> in your project—every public item shows its Rust example right next to its Python twin.</p>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="models.html"><small>Previous</small><span>Models</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

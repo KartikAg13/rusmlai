@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Models | rusmlai</title>
+  <meta name="description" content="Complete guide to rusmlai models: step-by-step LinearRegression and XGBRegressor tutorials, OlsSummary, metrics, model charts, cross-validation, ensembles, model cache, exports, and benchmarks.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c7)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="models.html" aria-current="true">Models</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Models</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 06 · Training, tuning &amp; evaluation</p>
+      <h1>Models</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">Every scikit-learn class and library booster is a rusmlai type with its own settings and defaults. A model fits directly on a <code>Dataset</code> plus the name of its target column—no separate <code>X</code>/<code>y</code> slicing needed.</p>
+
+      <section class="doc-section" aria-labelledby="fit">
+        <h2 id="fit">Fit, predict, and score</h2>
+
+        <h3 id="fit-workflow">The <code>Model</code>, <code>Regressor</code>, and <code>Classifier</code> traits</h3>
+        <p>Every estimator uses builder methods for hyperparameters followed by <code>fit(&amp;train, target)</code>, <code>predict(&amp;test)</code>, and <code>score(&amp;test, target)</code>:</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+let mut model = HistGradientBoostingRegressor::new().max_leaf_nodes(63);
+model.fit(&amp;train, "exam_score");
+let predictions: Series = model.predict(&amp;test);
+let r2: f64 = model.score(&amp;test, "exam_score");</code></pre>
+        <ul>
+          <li><code>score</code> returns <strong>R²</strong> for a <code>Regressor</code> and <strong>accuracy</strong> for a <code>Classifier</code>, and records full metrics (MSE/RMSE/MAE or log loss) in the model cache.</li>
+          <li>Every <code>Classifier</code> also exposes <code>predict_proba(&amp;test)</code> returning a <code>Dataset</code> with one probability column per class in <code>classes_</code> order. Target labels can remain text (<code>"yes"</code> / <code>"no"</code>), integers, or booleans.</li>
+          <li><code>random_state</code> defaults to <code>42</code> on scikit-learn models so experiments repeat out of the box (library boosters keep their own defaults, e.g. <code>0</code> for <code>XGB*</code>).</li>
+        </ul>
+
+        <h3 id="fit-roles">Automatic exclusion of IDs and constants</h3>
+        <p>When <code>fit</code>, <code>GridSearchCV</code>, or <code>cross_val_score</code> runs, rusmlai checks each column’s <code>ColumnRole</code> and leaves out <code>Identifier</code> and <code>Constant</code> columns with a single warning rather than fitting on row IDs. To force training on a column tagged as an identifier, call <code>ds.set_role("id", ColumnRole::Feature)</code> first.</p>
+
+        <h3 id="fit-try">Handling errors with <code>try_*</code></h3>
+        <p>Use <code>try_fit</code>, <code>try_predict</code>, and <code>try_score</code> whenever you want a <code>Result&lt;_, ModelError&gt;</code> instead of panicking at the call site.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="linear-regression">
+        <h2 id="linear-regression">Using <code>LinearRegression</code> &amp; linear models</h2>
+        <div class="badge-row">
+          <span class="badge"><strong>Solver</strong>faer eigendecomposition of XᵀX</span>
+          <span class="badge"><strong>Diagnostics</strong>OlsSummary</span>
+        </div>
+
+        <h3 id="lr-prepare">Step 1: Prepare numeric features (or wrap in a <code>Pipeline</code>)</h3>
+        <p><code>LinearRegression</code> builds the centered Gram matrix <code>X<sup>T</sup>X</code> and <code>X<sup>T</sup>y</code> in one parallel pass via <code>faer</code> and solves the <code>p &times; p</code> system exactly. Unlike gradient boosters, <strong>all feature columns must be finite numbers without nulls</strong>. Passing a text column or nulls fails immediately with a concrete message telling you which encoder or imputer to add.</p>
+        <p>When your dataset has only clean numeric features, pass it directly to <code>LinearRegression::new()</code>. On real tables with missing values or text categories (like <code>course</code> or <code>sleep_quality</code>), wrap a <code>ColumnTransformer</code> and <code>LinearRegression</code> in a <code>Pipeline</code>:</p>
+        <pre><code class="rust">use rusmlai::{prelude::*, steps};
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+// Impute missing numeric values, standardize scales, and one-hot encode categories
+let prep = ColumnTransformer::new()
+    .add(
+        "num",
+        &amp;["age", "study_hours", "class_attendance", "sleep_hours"],
+        steps![SimpleImputer::new().strategy("median"), StandardScaler::new()],
+    )
+    .add(
+        "cat",
+        &amp;["gender", "course", "internet_access", "sleep_quality", "study_method", "facility_rating", "exam_difficulty"],
+        steps![OneHotEncoder::new().handle_unknown("ignore")],
+    );
+
+let mut pipe = Pipeline::new(prep, LinearRegression::new());
+pipe.fit(&amp;train, "exam_score");</code></pre>
+
+        <h3 id="lr-inspect">Step 2: Predict, score, and read learned coefficients</h3>
+        <p>After fitting, read <code>coef_</code>, <code>intercept_</code>, <code>feature_names_in_</code>, <code>rank_</code>, and <code>singular_</code> directly from the struct (or via <code>pipe.model</code> when wrapped in a <code>Pipeline</code>):</p>
+        <pre><code class="rust">let preds: Series = pipe.predict(&amp;test);
+let test_r2: f64 = pipe.score(&amp;test, "exam_score");
+println!("Test R² = {test_r2:.4}, intercept = {:.3}", pipe.model.intercept_);
+
+for (name, weight) in pipe.model.feature_names_in_.iter().zip(&amp;pipe.model.coef_) {
+    println!("{name:&lt;32} {weight:&gt;+.4}");
+}
+println!("Matrix rank: {:?}, singular values: {:?}", pipe.model.rank_, pipe.model.singular_);</code></pre>
+        <p>If your data is already purely numeric (no nulls or text), fitting without a pipeline is four lines:</p>
+        <pre><code class="rust">let clean = ds.select(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"]).dropna(&amp;[]);
+let mut ols = LinearRegression::new();
+ols.fit(&amp;clean, "exam_score");
+println!("coef: {:?}, intercept: {:.4}", ols.coef_, ols.intercept_);</code></pre>
+
+        <h3 id="lr-constraints">Step 3: Controlling the intercept, positivity, and collinearity</h3>
+        <ul>
+          <li><strong>No intercept (<code>.fit_intercept(false)</code>):</strong> forces the regression line through the origin (<code>intercept_ == 0.0</code>).</li>
+          <li><strong>Non-negative coefficients (<code>.positive(true)</code>):</strong> constrains every weight to &ge; 0 via coordinate descent (matching scikit-learn’s NNLS solution and populating <code>n_iter_</code> and <code>dual_gap_</code>).</li>
+          <li><strong>Collinear one-hot columns:</strong> when every category of a feature is one-hot encoded alongside an intercept, <code>X<sup>T</sup>X</code> is singular. rusmlai filters eigenvalues below machine noise and returns the minimum-norm least-squares coefficients, matching scikit-learn’s <code>lstsq</code>.</li>
+        </ul>
+        <pre><code class="rust">let mut non_neg = LinearRegression::new().positive(true);
+non_neg.fit(&amp;clean, "exam_score");
+assert!(non_neg.coef_.iter().all(|&amp;w| w &gt;= 0.0));</code></pre>
+
+        <h3 id="lr-summary">Step 4: Statistical inference with <code>model.summary()</code> (<code>OlsSummary</code>)</h3>
+        <p>Like statsmodels’ <code>OLS(...).fit().summary()</code>, a fitted <code>LinearRegression</code> computes standard errors, <em>t</em>-statistics, two-sided <em>p</em>-values, 95% confidence intervals, adjusted R&sup2;, <em>F</em>-statistic, log-likelihood, AIC, BIC, Durbin-Watson, Jarque-Bera, Omnibus, and condition number:</p>
+        <pre><code class="rust">let summary: OlsSummary = ols.summary(&amp;clean, "exam_score"); // prints 3 formatted tables &amp; returns struct
+println!(
+    "Adj R² = {:.4}, AIC = {:.1}, Cond No = {:.1}",
+    summary.rsquared_adj, summary.aic, summary.condition_number
+);
+for i in 0..summary.names.len() {
+    println!(
+        "{:&lt;18} coef={:&gt;8.4} se={:&gt;7.4} t={:&gt;7.2} p={:.4} CI=[{:.3}, {:.3}]",
+        summary.names[i], summary.params[i], summary.bse[i],
+        summary.tvalues[i], summary.pvalues[i], summary.conf_int[i].0, summary.conf_int[i].1
+    );
+}</code></pre>
+        <p>Use <code>ols.try_summary(&amp;clean, "exam_score")?</code> when you want the numbers without printing the tables.</p>
+
+        <h3 id="lr-variants">Step 5: Regularized models (<code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code>, <code>RidgeCV</code>) &amp; linear classifiers</h3>
+        <p>When features are correlated or noisy, swap <code>LinearRegression</code> for a penalized variant inside the same <code>Pipeline</code>:</p>
+        <ul>
+          <li><code>Ridge::new().alpha(1.0)</code>: L2 penalty (summed scale, matching scikit-learn’s default <code>alpha = 1.0</code>).</li>
+          <li><code>RidgeCV::new().alphas([0.01, 0.1, 1.0, 10.0])</code>: closed-form generalized cross-validation (LOO) across all alphas in one eigendecomposition pass; inspects <code>alpha_</code> and <code>best_score_</code>.</li>
+          <li><code>Lasso::new().alpha(0.05)</code>: L1 penalty via covariance coordinate descent that drives irrelevant coefficients to exact <code>0.0</code>.</li>
+          <li><code>ElasticNet::new().alpha(0.1).l1_ratio(0.5)</code>: combines L1 sparsity and L2 grouping (<code>max_iter</code>, <code>tol</code>, <code>selection("cyclic" | "random")</code>, <code>warm_start</code>).</li>
+          <li>For classification, use <code>LogisticRegression::new().C(1.0)</code> (Newton-Cholesky), <code>LogisticRegressionCV::new().Cs(10).cv(5)</code>, or <code>RidgeClassifier::new().class_weight("balanced")</code> (fast &plusmn;1 Ridge solver exposing <code>.decision_function(&amp;ds)</code>).</li>
+        </ul>
+
+        <details class="ref-panel">
+          <summary>Full LinearRegression, Ridge, Lasso &amp; ElasticNet parameter reference</summary>
+          <div class="ref-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Setter</th><th scope="col">Models</th><th scope="col">Default &amp; behavior</th></tr></thead>
+                <tbody>
+                  <tr><td><code>.fit_intercept(bool)</code></td><td>All linear models</td><td><code>true</code>; learns unpenalized constant term <code>intercept_</code></td></tr>
+                  <tr><td><code>.positive(bool)</code></td><td><code>LinearRegression</code>, <code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code></td><td><code>false</code>; restricts coefficients to &ge; 0 via coordinate descent</td></tr>
+                  <tr><td><code>.alpha(f64)</code></td><td><code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code>, <code>RidgeClassifier</code></td><td><code>1.0</code>; L2 uses summed loss, L1/ElasticNet average by rows</td></tr>
+                  <tr><td><code>.l1_ratio(f64)</code></td><td><code>ElasticNet</code></td><td><code>0.5</code>; share of L1 vs L2 penalty in <code>[0.0, 1.0]</code></td></tr>
+                  <tr><td><code>.alphas(iter)</code></td><td><code>RidgeCV</code></td><td><code>[0.1, 1.0, 10.0]</code>; evaluated in one pass via GCV</td></tr>
+                  <tr><td><code>.max_iter(usize)</code> / <code>.tol(f64)</code></td><td><code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code></td><td><code>1000</code> rounds / <code>1e-4</code> duality-gap tolerance</td></tr>
+                  <tr><td><code>.selection(&amp;str)</code> / <code>.warm_start(bool)</code></td><td><code>Lasso</code>, <code>ElasticNet</code></td><td><code>"cyclic"</code> (or <code>"random"</code>) / <code>false</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="doc-section" aria-labelledby="xgb-regressor">
+        <h2 id="xgb-regressor">Using <code>XGBRegressor</code> &amp; gradient boosting</h2>
+        <div class="badge-row">
+          <span class="badge"><strong>Engine</strong>Quantized histogram trees (depthwise / lossguide)</span>
+          <span class="badge"><strong>Defaults</strong>xgboost 3.4 parity</span>
+          <span class="badge"><strong>Interop</strong>save_model JSON</span>
+        </div>
+
+        <h3 id="xgb-first">Step 1: Fit directly on raw tables (missing values &amp; categories included)</h3>
+        <p><code>XGBRegressor</code> implements XGBoost’s names, defaults, and split rules on top of rusmlai’s quantized histogram tree engine. Unlike <code>LinearRegression</code>, it routes <code>null</code> and <code>NaN</code> values automatically during tree splits (reserving a dedicated missing bucket) and handles text columns directly as categorical features—so no <code>SimpleImputer</code> or <code>OneHotEncoder</code> is required:</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+// Default settings: n_estimators=100, max_depth=6, learning_rate=0.3, reg_lambda=1.0
+let mut xgb = XGBRegressor::new();
+xgb.fit(&amp;train, "exam_score");
+
+let preds: Series = xgb.predict(&amp;test);
+let r2: f64 = xgb.score(&amp;test, "exam_score");
+println!("XGBRegressor R² = {r2:.4} ({} trees)", xgb.n_iter_);</code></pre>
+
+        <h3 id="xgb-tuning">Step 2: Configure depth, learning rate, sampling, and regularization</h3>
+        <p>Chain XGBoost hyperparameters directly on <code>XGBRegressor::new()</code>. Lowering <code>learning_rate</code> with more trees, adding row/column subsampling (<code>subsample</code>, <code>colsample_bytree</code>), and setting <code>min_child_weight</code> / <code>reg_lambda</code> / <code>reg_alpha</code> prevents overfitting on noisy tabular data:</p>
+        <pre><code class="rust">let mut tuned = XGBRegressor::new()
+    .n_estimators(600)
+    .max_depth(5)
+    .learning_rate(0.05)
+    .min_child_weight(10.0)
+    .gamma(0.1)
+    .subsample(0.8)
+    .colsample_bytree(0.8)
+    .colsample_bylevel(0.9)
+    .reg_alpha(0.5)
+    .reg_lambda(2.0)
+    .random_state(42);</code></pre>
+        <p>For LightGBM-style best-first leaf growth, set <code>.grow_policy("lossguide").max_leaves(63).max_depth(0)</code>.</p>
+
+        <h3 id="xgb-objectives">Step 3: Choose a regression objective</h3>
+        <p><code>XGBRegressor</code> defaults to <code>"reg:squarederror"</code> and supports seven objectives matching XGBoost’s names:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Objective</th><th scope="col">Paired parameter</th><th scope="col">When to use</th></tr></thead>
+            <tbody>
+              <tr><td><code>"reg:squarederror"</code></td><td>—</td><td>Standard RMSE / MSE regression (default)</td></tr>
+              <tr><td><code>"reg:absoluteerror"</code></td><td>—</td><td>Robust L1 regression (XGBoost 3's smooth surrogate)</td></tr>
+              <tr><td><code>"reg:quantileerror"</code></td><td><code>.quantile_alpha(0.9)</code></td><td>Predict a target quantile <em>q</em> &isin; (0, 1)</td></tr>
+              <tr><td><code>"reg:pseudohubererror"</code></td><td><code>.huber_slope(1.0)</code></td><td>Smooth transition between L2 near 0 and L1 on outliers</td></tr>
+              <tr><td><code>"count:poisson"</code></td><td><code>.max_delta_step(0.7)</code></td><td>Count targets &ge; 0 (predicts through a log link)</td></tr>
+              <tr><td><code>"reg:gamma"</code></td><td>—</td><td>Strictly positive skewed targets (<em>y</em> &gt; 0, log link)</td></tr>
+              <tr><td><code>"reg:tweedie"</code></td><td><code>.tweedie_variance_power(1.5)</code></td><td>Zero-inflated positive claims/amounts (<em>y</em> &ge; 0, &rho; &isin; [1, 2))</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre><code class="rust">// Predict the 90th percentile of exam scores
+let mut p90 = XGBRegressor::new()
+    .objective("reg:quantileerror")
+    .quantile_alpha(0.9)
+    .n_estimators(200)
+    .learning_rate(0.1);
+p90.fit(&amp;train, "exam_score");</code></pre>
+
+        <h3 id="xgb-early-stopping">Step 4: Early stopping with <code>early_stopping_rounds</code> and <code>fit_eval_set</code></h3>
+        <p>Pass <code>.early_stopping_rounds(k)</code> and train using <code>fit_eval_set(&amp;train, target, &amp;eval)</code>. Training stops when the validation loss on <code>eval</code> does not improve for <code>k</code> consecutive rounds, and <code>estimators_</code> is trimmed back to the single best round:</p>
+        <pre><code class="rust">let (train_rows, rest) = train_test_split(&amp;ds, 0.3, 42, "");
+let (eval_rows, test_rows) = train_test_split(&amp;rest, 0.5, 42, "");
+
+let mut xgb = XGBRegressor::new()
+    .n_estimators(1000)
+    .learning_rate(0.05)
+    .max_depth(6)
+    .early_stopping_rounds(25);
+
+xgb.fit_eval_set(&amp;train_rows, "exam_score", &amp;eval_rows);
+
+println!("Best round: {} of 1000", xgb.n_iter_);
+println!("Last eval score (-loss): {:?}", xgb.validation_score_.last());
+
+// Feature importances sum to 1.0 in feature_names_in_ order
+for (feat, imp) in xgb.feature_names_in_.iter().zip(&amp;xgb.feature_importances_) {
+    println!("{feat:&lt;20} {:.3}", imp);
+}
+println!("Holdout R²: {:.4}", xgb.score(&amp;test_rows, "exam_score"));</code></pre>
+        <div class="note warn">
+          <span class="callout-title">Required pairing</span>
+          <p>Setting <code>.early_stopping_rounds(k)</code> requires calling <code>fit_eval_set(&amp;train, target, &amp;eval)</code>. Calling plain <code>.fit(&amp;train, target)</code> when <code>early_stopping_rounds</code> is active returns a clear <code>MissingSetting</code> error reminding you to supply an eval set (unlike <code>HistGradientBoosting*</code>, which holds out an internal <code>validation_fraction</code> automatically).</p>
+        </div>
+
+        <h3 id="xgb-export">Step 5: Export to Python XGBoost &amp; sibling boosters</h3>
+        <p>Save any fitted <code>XGBRegressor</code> natively with <code>xgb.save("exam.model")</code> (works with categorical features too), or export pure-numeric models directly into XGBoost 3.x JSON for Python inference:</p>
+        <pre><code class="rust">// Binary rusmlai model (works with text categories too)
+xgb.save("exam.model");
+let reloaded = XGBRegressor::load("exam.model");
+
+// XGBoost 3.x JSON (numeric features only; loads in Python with xgboost.XGBRegressor().load_model)
+let numeric_only = train_rows.select_dtypes("number");
+let mut num_xgb = XGBRegressor::new().n_estimators(200);
+num_xgb.fit(&amp;numeric_only, "exam_score");
+num_xgb.save_model("exam.json");</code></pre>
+        <p>Need classification or another booster’s split rules? Swap to <code>XGBClassifier</code> (supports <code>"binary:logistic"</code>, <code>"multi:softprob"</code>, <code>"multi:softmax"</code>, and <code>scale_pos_weight</code>), <code>LGBMRegressor</code> / <code>LGBMClassifier</code>, <code>CatBoostRegressor</code> / <code>CatBoostClassifier</code> (symmetric trees + ordered target statistics), or <code>HistGradientBoostingRegressor</code> / <code>HistGradientBoostingClassifier</code>.</p>
+
+        <details class="ref-panel">
+          <summary>Full XGBRegressor &amp; XGBClassifier parameter reference</summary>
+          <div class="ref-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Setter</th><th scope="col">Default</th><th scope="col">Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>.n_estimators(usize)</code></td><td><code>100</code></td><td>Number of boosting rounds (trees)</td></tr>
+                  <tr><td><code>.max_depth(usize)</code></td><td><code>6</code></td><td>Maximum tree depth (<code>0</code> means unlimited)</td></tr>
+                  <tr><td><code>.max_leaves(usize)</code></td><td><code>0</code></td><td>Leaf limit when > 0 (switches growth to best-first)</td></tr>
+                  <tr><td><code>.grow_policy(&amp;str)</code></td><td><code>"depthwise"</code></td><td><code>"depthwise"</code> or <code>"lossguide"</code></td></tr>
+                  <tr><td><code>.learning_rate(f64)</code></td><td><code>0.3</code></td><td>Shrinkage factor applied to each tree (<code>eta</code>)</td></tr>
+                  <tr><td><code>.min_child_weight(f64)</code></td><td><code>1.0</code></td><td>Minimum sum of instance hessians in a child leaf</td></tr>
+                  <tr><td><code>.gamma(f64)</code></td><td><code>0.0</code></td><td>Minimum loss reduction required to make a split</td></tr>
+                  <tr><td><code>.reg_alpha(f64)</code> / <code>.reg_lambda(f64)</code></td><td><code>0.0</code> / <code>1.0</code></td><td>L1 and L2 regularization weights on leaf values</td></tr>
+                  <tr><td><code>.max_delta_step(f64)</code></td><td><code>None</code></td><td>Leaf step cap (default 0.7 in <code>count:poisson</code>)</td></tr>
+                  <tr><td><code>.subsample(f64)</code></td><td><code>1.0</code></td><td>Row sampling fraction per tree in <code>(0, 1]</code></td></tr>
+                  <tr><td><code>.colsample_bytree(f64)</code> / <code>_bylevel</code> / <code>_bynode</code></td><td><code>1.0</code></td><td>Feature subsampling per tree, level, or node</td></tr>
+                  <tr><td><code>.base_score(f64)</code></td><td><code>None</code></td><td>Global initial prediction (inferred from target if unset)</td></tr>
+                  <tr><td><code>.max_bin(usize)</code></td><td><code>256</code></td><td>Histogram bins (2 to 65,536; reserves 1 bin for missing values)</td></tr>
+                  <tr><td><code>.random_state(u64)</code></td><td><code>0</code></td><td>Seed for row and column subsampling</td></tr>
+                  <tr><td><code>.early_stopping_rounds(usize)</code></td><td><code>None</code></td><td>Stop after N unimproved eval rounds in <code>fit_eval_set</code></td></tr>
+                  <tr><td><code>.scale_pos_weight(f64)</code></td><td><code>1.0</code></td><td><code>XGBClassifier</code> positive-class gradient/hessian weight</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="doc-section" aria-labelledby="families">
+        <h2 id="families">What there is</h2>
+
+        <h3 id="families-all">Every model family</h3>
+        <div class="table-wrap">
+          <table class="types">
+            <thead><tr><th scope="col">Family</th><th scope="col">Types</th></tr></thead>
+            <tbody>
+              <tr><td>Baseline &amp; linear</td><td><code>DummyRegressor</code> <code>LinearRegression</code> <code>Ridge</code> <code>Lasso</code> <code>ElasticNet</code> <code>RidgeCV</code> <code>RidgeClassifier</code> <code>LogisticRegression</code> <code>LogisticRegressionCV</code></td></tr>
+              <tr><td>Trees</td><td><code>DecisionTreeClassifier</code> <code>DecisionTreeRegressor</code> (supports <code>max_features</code>, <code>splitter("best" | "random")</code>, <code>class_weight</code>, <code>max_bins</code>)</td></tr>
+              <tr><td>Forests &amp; bags</td><td><code>RandomForestClassifier</code> <code>RandomForestRegressor</code> <code>ExtraTreesClassifier</code> <code>ExtraTreesRegressor</code> <code>BaggingClassifier</code> <code>BaggingRegressor</code></td></tr>
+              <tr><td>Scikit-learn boosting</td><td><code>HistGradientBoostingClassifier</code> <code>HistGradientBoostingRegressor</code> <code>AdaBoostClassifier</code></td></tr>
+              <tr><td>Library boosters</td><td><code>XGBClassifier</code> <code>XGBRegressor</code> <code>LGBMClassifier</code> <code>LGBMRegressor</code> <code>CatBoostClassifier</code> <code>CatBoostRegressor</code></td></tr>
+              <tr><td>Ensembles</td><td><code>StackingClassifier</code> <code>StackingRegressor</code> <code>HillClimbing</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Library boosters reproduce each library’s split thresholds, tie-breaking, and defaults—matching XGBoost, LightGBM, and CatBoost node-for-node on small tables.</p>
+
+        <h3 id="families-ensembles">Combining models with <code>StackingRegressor</code> and <code>HillClimbing</code></h3>
+        <p><code>StackingRegressor</code> and <code>StackingClassifier</code> fit heterogeneous models out-of-fold and feed their predictions into a meta-learner (<code>RidgeCV</code> or <code>LogisticRegression</code> by default):</p>
+        <pre><code class="rust">let mut stack = StackingRegressor::new()
+    .add("linear", LinearRegression::new())
+    .add("xgb", XGBRegressor::new().n_estimators(150).learning_rate(0.1))
+    .add("rf", RandomForestRegressor::new().n_estimators(100))
+    .cv(KFold::new().n_splits(5).shuffle(true));
+stack.fit(&amp;train, "exam_score");
+println!("Stacked R² = {:.4}", stack.score(&amp;test, "exam_score"));</code></pre>
+        <p>For Kaggle-style greedy out-of-fold blending, pass a table of out-of-fold prediction columns to <code>HillClimbing</code>:</p>
+        <pre><code class="rust">let mut blend = HillClimbing::new()
+    .scoring("neg_root_mean_squared_error")
+    .weights(-0.5, 0.5, 0.01);
+blend.fit(&amp;oof_predictions, "exam_score");
+println!("Weights: {:?}, score: {:.5}", blend.weights_, blend.score_);</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="metrics">
+        <h2 id="metrics">Scoring, metrics, and model charts</h2>
+
+        <h3 id="metrics-fns">Regression and classification metrics</h3>
+        <p>Every metric takes <code>Series</code> inputs (and <code>log_loss</code> takes the probability <code>Dataset</code> from <code>predict_proba</code>) and matches scikit-learn:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Task</th><th scope="col">Functions in <code>rusmlai::prelude</code></th></tr></thead>
+            <tbody>
+              <tr><td>Regression</td><td><code>r2_score</code>, <code>mean_squared_error</code>, <code>root_mean_squared_error</code>, <code>mean_absolute_error</code></td></tr>
+              <tr><td>Classification</td><td><code>accuracy_score</code>, <code>balanced_accuracy_score</code>, <code>precision_score</code>, <code>recall_score</code>, <code>f1_score</code>, <code>classification_report</code>, <code>confusion_matrix</code></td></tr>
+              <tr><td>Probabilities &amp; curves</td><td><code>log_loss</code>, <code>roc_auc_score</code>, <code>roc_curve</code>, <code>precision_recall_curve</code>, <code>average_precision_score</code>, <code>calibration_curve</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="metrics-displays">Model diagnostic displays</h3>
+        <p>Visualize model errors and probability calibration directly from estimators or raw prediction series using the five display structs—each returning a standard chainable <code>Figure</code>:</p>
+        <pre><code class="rust">// Regression errors
+PredictionErrorDisplay::from_estimator(&amp;xgb, &amp;test, "exam_score", "residual_vs_predicted")
+    .title("XGBRegressor residuals");
+
+// Binary or multiclass classification diagnostics
+ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true");
+RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
+PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
+CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 5, "uniform", "");</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="cv">
+        <h2 id="cv">Cross-validation and search</h2>
+
+        <h3 id="cv-folds">Reproducible fold splitters (<code>KFold</code>, <code>StratifiedKFold</code>)</h3>
+        <p><code>KFold</code> and <code>StratifiedKFold</code> implement numpy’s MT19937 shuffler so <code>shuffle(true)</code> with default <code>random_state = 42</code> yields scikit-learn’s exact folds row-for-row.</p>
+
+        <h3 id="cv-score-predict"><code>cross_val_score</code> and <code>cross_val_predict</code></h3>
+        <p>Evaluate every fold in parallel across the Polars thread pool, or generate leak-free out-of-fold columns for stacking and <code>HillClimbing</code>:</p>
+        <pre><code class="rust">let folds = StratifiedKFold::new().n_splits(5).shuffle(true);
+let scores: Vec&lt;f64&gt; = cross_val_score(&amp;LGBMClassifier::new(), &amp;train, "passed", folds, "roc_auc");
+let oof: Dataset = cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict");</code></pre>
+
+        <h3 id="cv-grid">Hyperparameter search with <code>GridSearchCV</code></h3>
+        <pre><code class="rust">let mut search = GridSearchCV::new(RandomForestClassifier::new())
+    .param_grid("max_depth", [8, 12, 16])
+    .param_grid("min_samples_leaf", [1, 20])
+    .cv(5)
+    .scoring("roc_auc");
+search.fit(&amp;train, "passed");
+println!("{} {}", search.best_params_, search.best_score_);</code></pre>
+        <p><code>search.cv_results_</code> is a <code>Dataset</code> with scikit-learn’s columns (<code>mean_test_score</code>, <code>rank_test_score</code>, <code>param_max_depth</code>, …). After scoring every candidate, <code>best_estimator_</code> is refitted on all rows unless <code>.refit(false)</code> is set. For wrapped ensembles like <code>Bagging*</code> or <code>Stacking*</code>, address inner parameters with double underscores (e.g. <code>"estimator__max_depth"</code> or <code>"tree__max_depth"</code>).</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="cache">
+        <h2 id="cache">A second run loads, it does not train</h2>
+
+        <h3 id="cache-weights">Content-addressed model cache</h3>
+        <p>Every <code>fit</code> on a file-backed dataset hashes the rusmlai version, model type, parameters, target column/dtype, feature names, and every cell value, saving JSON metadata and binary tree weights inside <code>metadata/models/</code>. Repeating the exact same run loads the learned model instantly; changing one hyperparameter or data cell retrains automatically.</p>
+
+        <h3 id="cache-journal">Offline training journal and <code>load_run</code></h3>
+        <div class="note">
+          <span class="callout-title">Offline training journal</span>
+          <p>Each fit and score updates <code>metadata/train.journal.html</code>: a standalone offline HTML report with one card per run, training/validation loss curves, hyperparameters, and metrics. Call <code>ds.journal()</code> to open it in your browser, and reload any historical run straight into memory with <code>model.load_run(&amp;train, "r03")</code>.</p>
+        </div>
+      </section>
+
+      <section class="doc-section" aria-labelledby="save">
+        <h2 id="save">Save, load and export</h2>
+
+        <h3 id="save-native">Safe single-file persistence (<code>save</code> / <code>load</code>)</h3>
+        <p><code>save</code> writes a fitted model’s hyperparameters, learned weights, target name, and—for a <code>Pipeline</code>—its complete fitted <code>ColumnTransformer</code> preprocessing into one binary file holding only numbers and strings (never executable code):</p>
+        <pre><code class="rust">pipe.save("exam.model");
+let loaded = Pipeline::&lt;LinearRegression&gt;::load("exam.model");
+
+model.save("hgb.model");
+let hgb = HistGradientBoostingRegressor::load("hgb.model");</code></pre>
+
+        <h3 id="save-library">Exporting to XGBoost, LightGBM, and CatBoost formats</h3>
+        <p><code>XGB*</code>, <code>LGBM*</code>, and <code>CatBoost*</code> also implement <code>save_model</code> to write native XGBoost JSON, LightGBM text, and CatBoost JSON models that Python predicts identically on numeric features (categorical split exports are not yet supported):</p>
+        <pre><code class="rust">let mut booster = XGBRegressor::new().n_estimators(300);
+booster.fit(&amp;numbers_only, "exam_score");
+booster.save_model("exam.json"); // Python: xgboost.Booster(model_file="exam.json")</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="speed">
+        <h2 id="speed">How fast</h2>
+
+        <h3 id="speed-sklearn">Against scikit-learn, XGBoost, LightGBM and CatBoost</h3>
+        <p>New comparisons against Python 3.14 (scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10) are being run. The first is every regressor on Kaggle S6E1, on one core and on all cores. The numbers go here when they are in.</p>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="preprocessing.html"><small>Previous</small><span>Preprocessing</span></a>
+        <a class="next" href="names.html"><small>Next</small><span>Python names</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

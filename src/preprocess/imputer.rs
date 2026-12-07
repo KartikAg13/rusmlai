@@ -11,7 +11,7 @@ use crate::{
     dataset::{Dataset, error::DatasetError},
     error::{OrFatal, warn},
     metadata::dataset::{info::ColumnInfo, stats::ColumnStats},
-    preprocess::{Exprs, PreprocessError, Transform, apply, identity, not_empty, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, apply, finite, identity, one_of},
 };
 
 /// Fills nulls and NaN with a value learned from the column, like scikit-learn's `SimpleImputer`.
@@ -195,7 +195,7 @@ fn is_nan(value: &Expr) -> bool {
 
 impl Transform for SimpleImputer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "SimpleImputer")?;
+        finite(dataset, "SimpleImputer")?;
         // Another missing value leaves NaN in the stats, which would then fill with NaN:
         // refused, as scikit-learn does ("Input X contains NaN"). A NaN makes the mean NaN.
         if self.missing_values.as_ref().is_some_and(|v| !is_nan(v)) {

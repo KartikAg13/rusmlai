@@ -134,3 +134,18 @@ fn a_header_that_looks_like_a_polars_selector_is_a_plain_name() {
     assert_eq!(scaled.columns(), ["*", "^a.*$"]);
     assert_eq!(scaled.try_numeric_stats("*").unwrap().median, 0.0);
 }
+
+#[test]
+fn pandas_missing_values_and_repeated_names_read_as_in_pandas() {
+    // pd.read_csv: "NA", "NULL", "N/A", "None", "nan", "NaN" are missing, so x is float64 with
+    // 6 missing values; a repeated header is "a.1".
+    let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("read_pandas_na");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let csv: PathBuf = dir.join("na.csv");
+    fs::write(&csv, "x,a,a\n1.0,1,2\nNA,1,2\nNULL,1,2\nN/A,1,2\nNone,1,2\nnan,1,2\nNaN,1,2\n2.0,1,2\n").unwrap();
+    let ds: Dataset = read_csv(&csv);
+    assert_eq!(ds.columns(), ["x", "a", "a.1"]);
+    assert_eq!(ds.try_column_info("x").unwrap().null_count, 6);
+    assert_eq!(ds.try_numeric_stats("x").unwrap().mean, 1.5);
+}

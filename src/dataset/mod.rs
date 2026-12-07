@@ -10,7 +10,7 @@ use polars::{
     io::{
         SerReader, SerWriter,
         csv::{
-            read::{CsvParseOptions, CsvReadOptions},
+            read::{CsvParseOptions, CsvReadOptions, NullValues},
             write::CsvWriter,
         },
     },
@@ -809,7 +809,8 @@ impl Dataset {
         self.metadata.try_metadata(skip_columns).show()
     }
 
-    /// Prints each column's position, name, non-null count and dtype. (pandas: `df.info()`)
+    /// Prints each column's position, name, non-null count and dtype. NaN counts as missing,
+    /// as in pandas. (pandas: `df.info()`)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -825,12 +826,20 @@ impl Dataset {
     /// ds = pd.read_csv("tests/fixtures/data/students.csv")
     /// ds.info()
     /// ```
+    #[track_caller]
     pub fn info(&self) {
-        self.metadata.try_info().show()
+        self.try_info().or_fatal().show()
+    }
+
+    /// The table [`Dataset::info`] prints.
+    pub fn try_info(&self) -> Result<TableView, DatasetError> {
+        let clean: Option<Dataset> = self.nan_as_null()?;
+        Ok(clean.as_ref().unwrap_or(self).metadata.try_info())
     }
 
     /// Prints count, mean, std, min, quartiles and max of every number column except the
-    /// identifiers (see [`ColumnRole`]). (pandas: `df.describe()`, which keeps them)
+    /// identifiers (see [`ColumnRole`]), skipping NaN as pandas does. (pandas: `df.describe()`,
+    /// which keeps them)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -852,8 +861,15 @@ impl Dataset {
     /// ```
     #[track_caller]
     pub fn describe(&self) {
-        self.try_fill_stats().or_fatal(); // a transformed column has no stats until asked
-        self.metadata.try_describe().show()
+        self.try_describe().or_fatal().show()
+    }
+
+    /// The table [`Dataset::describe`] prints.
+    pub fn try_describe(&self) -> Result<TableView, DatasetError> {
+        let clean: Option<Dataset> = self.nan_as_null()?;
+        let dataset: &Dataset = clean.as_ref().unwrap_or(self);
+        dataset.try_fill_stats()?; // a transformed column has no stats until asked
+        Ok(dataset.metadata.try_describe())
     }
 
     /// (rows, columns). (pandas: `df.shape`)
@@ -1438,15 +1454,30 @@ pub fn try_read_csv(path: impl AsRef<Path>) -> Result<Dataset, DatasetError> {
         .is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
     // One chunk per column: Polars leaves one per read thread (129 for 630,000 rows), and a
     // model would copy every column into one piece on every fit and predict.
-    let dataframe: DataFrame = CsvReadOptions::default()
+    // pandas' missing values ("NA", "NULL", "None", ...) are null, not text.
+    let na: Vec<polars::prelude::PlSmallStr> = read::NA_VALUES.iter().map(|v| (*v).into()).collect();
+    let mut dataframe: DataFrame = CsvReadOptions::default()
         .with_rechunk(true)
-        .with_parse_options(CsvParseOptions::default().with_separator(if tab {
-            b'\t'
-        } else {
-            b','
-        }))
+        .with_parse_options(
+            CsvParseOptions::default()
+                .with_separator(if tab { b'\t' } else { b',' })
+                .with_null_values(Some(NullValues::AllColumns(na))),
+        )
         .try_into_reader_with_file_path(Some(path.to_path_buf()))?
         .finish()?;
+    // A repeated header is `a.1`, as in pandas and the other readers; Polars names it
+    // `a_duplicated_0`. ponytail: a header really named `a_duplicated_0` next to an `a` is
+    // renamed too; reading the header line ourselves would tell them apart.
+    let names: Vec<String> = dataframe.get_column_names().iter().map(|n| n.to_string()).collect();
+    let bases: Vec<String> = (names.iter())
+        .map(|n| match n.rsplit_once("_duplicated_") {
+            Some((base, k)) if k.parse::<usize>().is_ok() && names.iter().any(|m| m == base) => base.to_string(),
+            _ => n.clone(),
+        })
+        .collect();
+    if bases != names {
+        dataframe.set_column_names(&read::unique_names(bases))?;
+    }
     let metadata: Metadata = Metadata::try_load(&dataframe, path)?;
     Ok(Dataset {
         dataframe,

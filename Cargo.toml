@@ -8,7 +8,13 @@ description = "Tabular machine learning with pandas, scikit-learn and seaborn na
 license = "Apache-2.0"
 repository = "https://github.com/KartikAg13/rusmlai"
 readme = "README.md"
-keywords = ["machine-learning", "dataframe", "polars", "scikit-learn", "plotting"]
+keywords = [
+    "machine-learning",
+    "dataframe",
+    "polars",
+    "scikit-learn",
+    "plotting",
+]
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches and the mold config stay here.
 exclude = ["site/", "bench-python/", "benches/", ".cargo/"]
@@ -50,7 +56,28 @@ features = ['serde']
 [dependencies.polars]
 version = "0.55.2"
 default-features = false
-features = ["abs", "concat_str", "csv", "cum_agg", "cutqcut", "dtype-u16", "dtype-u8", "fmt_no_tty", "is_between", "is_in", "lazy", "log", "parquet", "rank", "regex", "replace", "rolling_window", "round_series", "serde", "strings"]
+features = [
+    "abs",
+    "concat_str",
+    "csv",
+    "cum_agg",
+    "cutqcut",
+    "dtype-u16",
+    "dtype-u8",
+    "fmt_no_tty",
+    "is_between",
+    "is_in",
+    "lazy",
+    "log",
+    "parquet",
+    "rank",
+    "regex",
+    "reFce",
+    "rolling_window",
+    "round_series",
+    "serde",
+    "strings",
+]
 
 # SVG to pixels, for the PNG a chart saves (`display::png`).
 [dependencies.resvg]
@@ -84,7 +111,7 @@ version = "0.2.2"
 # `read_excel`: .xlsx, .xls, .xlsb and .ods, in pure Rust. `dates` reads date cells as dates;
 # its chrono is already built for Polars.
 [dependencies.calamine]
-version = "0.39.0"
+version = "0.40.0"
 features = ["dates"]
 
 # `read_sql` on a SQLite file, with SQLite compiled in: no system library needed.

@@ -24,22 +24,23 @@ use crate::{
     error::{OrFatal, warn},
     metadata::models::CachedRun,
     models::{
-        Classifier, ClassWeight, Model, ModelError, Regressor, bad_learned, check, class_labels,
+        Classifier, ClassWeight, Model, ModelError, Regressor, at_least_zero, bad_learned,
+        class_labels,
         design::{DesignMatrix, col, scores},
-        label_target,
+        label_target, rule,
     },
-    preprocess::one_of,
 };
-use crate::models::{at_least_zero};
 
-/// Eigenvalues of XᵀX + αI below this share of the largest one count as zero. Forming XᵀX
+/// Eigenvalues of XᵀX + αI at most this share of the largest one count as zero. Forming XᵀX
 /// rounds its entries by about the number of rows times f64's epsilon, so smaller eigenvalues
-/// are noise.
+/// are noise. `tol` drops more: a singular value of X at most `tol` times the largest, which
+/// is scikit-learn's `lstsq(X, y, cond=tol)` (an eigenvalue is a singular value squared).
 // ponytail: the solve works on XᵀX, which squares the condition number. Features that are
-// nearly collinear (condition above about 1e5 at 630,000 rows) lose those directions; a QR of
-// X itself (faer) keeps them, add it when a dataset needs it.
-fn cutoff(rows: usize, largest: f64) -> f64 {
-    largest * rows.max(1) as f64 * f64::EPSILON
+// nearly collinear (condition above about 1e5 at 630,000 rows) lose those directions, and a
+// `tol` below about √(rows · ε), 1e-7 at a few rows, can't keep what lstsq keeps; a QR of X
+// itself (faer) keeps them, add it when a dataset needs it.
+fn cutoff(rows: usize, largest: f64, tol: f64) -> f64 {
+    largest * (rows.max(1) as f64 * f64::EPSILON).max(tol * tol)
 }
 
 /// What one solve gives, besides the intercept.
@@ -53,14 +54,16 @@ pub(crate) struct Solved {
     losses: Option<Vec<f64>>,
 }
 
-/// The minimum-norm solution w of (G + l2·I) w = v. With `l2 = 0` it also gives the rank and
-/// the singular values of the centered X, like scikit-learn's `rank_` and `singular_`.
-/// `LogisticRegression` solves its Newton steps with it too.
+/// The minimum-norm solution w of (G + l2·I) w = v, without the directions [`cutoff`] drops.
+/// With `l2 = 0` it also gives the rank and the singular values of the centered X, like
+/// scikit-learn's `rank_` and `singular_`. `LogisticRegression` solves its Newton steps with
+/// it too.
 pub(crate) fn solve(
     mut g: Mat<f64>,
     v: &Mat<f64>,
     l2: f64,
     rows: usize,
+    tol: f64,
 ) -> Result<Solved, ModelError> {
     let p: usize = g.nrows();
     for i in 0..p {
@@ -70,7 +73,7 @@ pub(crate) fn solve(
         .self_adjoint_eigen(Side::Lower)
         .map_err(|_| ModelError::Solve)?;
     let (u, s) = (eigen.U(), eigen.S().column_vector());
-    let small: f64 = cutoff(rows, s[p - 1].abs()); // eigenvalues come in increasing order
+    let small: f64 = cutoff(rows, s[p - 1].abs(), tol); // eigenvalues come in increasing order
     let mut coef: Vec<f64> = vec![0.0; p];
     let kept: Vec<usize> = (0..p).filter(|&k| s[k] > small).collect();
     for &k in &kept {
@@ -240,6 +243,8 @@ struct Engine {
     selection: String,
     random_state: u64,
     warm_start: bool,
+    /// [`cutoff`]'s `tol`: `LinearRegression`'s; 0 elsewhere.
+    rank_tol: f64,
 }
 
 impl Engine {
@@ -259,6 +264,7 @@ impl Engine {
             selection: "cyclic".into(),
             random_state: 42,
             warm_start: false,
+            rank_tol: 0.0,
         }
     }
 
@@ -271,6 +277,11 @@ impl Engine {
 /// The settings of one linear model under scikit-learn's names: what they make of the solve.
 trait Settings: Clone + std::fmt::Debug + PartialEq + Serialize + DeserializeOwned {
     fn engine(&self) -> Engine;
+
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        Ok(())
+    }
 }
 
 /// `LinearRegression`'s settings.
@@ -279,11 +290,25 @@ trait Settings: Clone + std::fmt::Debug + PartialEq + Serialize + DeserializeOwn
 struct OlsParams {
     fit_intercept: bool,
     positive: bool,
+    #[serde(default = "lstsq_tol")]
+    tol: f64,
+}
+
+/// scikit-learn's default `LinearRegression(tol=1e-6)`.
+fn lstsq_tol() -> f64 {
+    1e-6
 }
 
 impl Settings for OlsParams {
+    fn check(&self) -> Result<(), ModelError> {
+        at_least_zero("tol", self.tol)
+    }
+
     fn engine(&self) -> Engine {
-        Engine::exact("LinearRegression", self.fit_intercept, self.positive)
+        Engine {
+            rank_tol: self.tol,
+            ..Engine::exact("LinearRegression", self.fit_intercept, self.positive)
+        }
     }
 }
 
@@ -300,6 +325,13 @@ struct RidgeParams {
 }
 
 impl Settings for RidgeParams {
+    fn check(&self) -> Result<(), ModelError> {
+        at_least_zero("alpha", self.alpha)?;
+        at_least_zero("tol", self.tol)?;
+        let rounds: usize = self.max_iter.unwrap_or(1);
+        rule(rounds > 0, "max_iter", rounds, "1 or more")
+    }
+
     fn engine(&self) -> Engine {
         Engine {
             alpha: self.alpha,
@@ -345,6 +377,16 @@ impl DescentParams {
 }
 
 impl Settings for DescentParams {
+    fn check(&self) -> Result<(), ModelError> {
+        at_least_zero("alpha", self.alpha)?;
+        at_least_zero("tol", self.tol)?;
+        rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        let l1_ratio: f64 = self.l1_ratio.unwrap_or(1.0);
+        rule((0.0..=1.0).contains(&l1_ratio), "l1_ratio", l1_ratio, "a number from 0 to 1")?;
+        let ok: bool = matches!(self.selection.as_str(), "cyclic" | "random");
+        rule(ok, "selection", &self.selection, "\"cyclic\" or \"random\"")
+    }
+
     fn engine(&self) -> Engine {
         Engine {
             model: if self.l1_ratio.is_some() { "ElasticNet" } else { "Lasso" },
@@ -358,6 +400,7 @@ impl Settings for DescentParams {
             selection: self.selection.clone(),
             random_state: self.random_state,
             warm_start: self.warm_start,
+            rank_tol: 0.0,
         }
     }
 }
@@ -416,7 +459,7 @@ fn fit_linear(
             ..Solved::default()
         }
     } else {
-        let mut solved: Solved = solve(g.clone(), &v, penalty.l2, matrix.rows())?;
+        let mut solved: Solved = solve(g.clone(), &v, penalty.l2, matrix.rows(), e.rank_tol)?;
         // One point, the loss of the answer: G·w is p × p work, ‖y − ȳ‖² one column.
         let w: &[f64] = &solved.coef;
         let gw: Vec<f64> = (0..w.len())
@@ -520,8 +563,14 @@ macro_rules! linear_model {
             }
 
             fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-                self.params = serde_json::from_value(params)?;
+                let params: $params = serde_json::from_value(params)?;
+                params.check()?;
+                self.params = params;
                 Ok(())
+            }
+
+            fn forget(&mut self) {
+                *self = Self { params: self.params.clone(), ..Self::default() };
             }
 
             fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
@@ -594,8 +643,8 @@ macro_rules! penalty_settings {
             #[doc = $alpha_doc]
             #[track_caller]
             pub fn alpha(mut self, alpha: f64) -> Self {
-                at_least_zero("alpha", alpha);
                 self.params.alpha = alpha;
+                self.params.check().or_fatal();
                 self
             }
 
@@ -603,8 +652,8 @@ macro_rules! penalty_settings {
             /// Default 1e-4.
             #[track_caller]
             pub fn tol(mut self, tol: f64) -> Self {
-                at_least_zero("tol", tol);
                 self.params.tol = tol;
+                self.params.check().or_fatal();
                 self
             }
         }
@@ -618,8 +667,8 @@ macro_rules! descent_settings {
             /// The most rounds of coordinate descent. Default 1000.
             #[track_caller]
             pub fn max_iter(mut self, max_iter: usize) -> Self {
-                check(max_iter > 0, "max_iter", max_iter, "1 or more");
                 self.params.max_iter = max_iter;
+                self.params.check().or_fatal();
                 self
             }
 
@@ -628,7 +677,8 @@ macro_rules! descent_settings {
             /// when `tol` is above 1e-4.
             #[track_caller]
             pub fn selection(mut self, selection: &str) -> Self {
-                self.params.selection = one_of("selection", selection, &["cyclic", "random"]).or_fatal();
+                self.params.selection = selection.into();
+                self.params.check().or_fatal();
                 self
             }
 
@@ -662,8 +712,7 @@ linear_model! {
     /// A penalty is another model: [`Ridge`] (L2), [`Lasso`] (L1) and [`ElasticNet`] (both).
     ///
     /// scikit-learn settings with no setter: `copy_X` (nothing is copied), `n_jobs` (the
-    /// threads come from the Polars pool, `POLARS_MAX_THREADS`), `tol` (it is used only for
-    /// sparse data, which rusmlai does not take).
+    /// threads come from the Polars pool, `POLARS_MAX_THREADS`).
     ///
     /// ```
     /// use rusmlai::prelude::*;
@@ -710,7 +759,7 @@ linear_model! {
     /// assert positive.coef_[1] == 0.0
     /// assert abs(positive.coef_[0] - 1.94) < 1e-9
     /// ```
-    pub struct LinearRegression(OlsParams = OlsParams { fit_intercept: true, positive: false });
+    pub struct LinearRegression(OlsParams = OlsParams { fit_intercept: true, positive: false, tol: lstsq_tol() });
 }
 
 impl LinearRegression {
@@ -722,6 +771,16 @@ impl LinearRegression {
     /// Least squares with an intercept.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The rank cutoff: a direction of the centered features whose singular value is at most
+    /// `tol` times the largest counts as zero, so its coefficient is 0, as in scikit-learn
+    /// 1.9's `lstsq(X, y, cond=tol)`. 0 or more. Default 1e-6. `positive(true)` ignores it.
+    #[track_caller]
+    pub fn tol(mut self, tol: f64) -> Self {
+        self.params.tol = tol;
+        self.params.check().or_fatal();
+        self
     }
 }
 
@@ -786,8 +845,8 @@ impl Ridge {
     /// converged (at most 1,000).
     #[track_caller]
     pub fn max_iter(mut self, max_iter: usize) -> Self {
-        check(max_iter > 0, "max_iter", max_iter, "1 or more");
         self.params.max_iter = Some(max_iter);
+        self.params.check().or_fatal();
         self
     }
 }
@@ -921,8 +980,8 @@ impl ElasticNet {
     /// The L1 share of the penalty, from 0 (all L2) to 1 (all L1: [`Lasso`]). Default 0.5.
     #[track_caller]
     pub fn l1_ratio(mut self, l1_ratio: f64) -> Self {
-        check((0.0..=1.0).contains(&l1_ratio), "l1_ratio", l1_ratio, "a number from 0 to 1");
         self.params.l1_ratio = Some(l1_ratio);
+        self.params.check().or_fatal();
         self
     }
 }
@@ -986,6 +1045,14 @@ fn gcv_errors(dataset: &Dataset, target: &str, alphas: &[f64], fit_intercept: bo
 struct RidgeCvParams {
     alphas: Vec<f64>,
     fit_intercept: bool,
+}
+
+impl RidgeCvParams {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        let ok: bool = !self.alphas.is_empty() && self.alphas.iter().all(|a| a.is_finite() && *a > 0.0);
+        rule(ok, "alphas", format!("{:?}", self.alphas), "one or more finite numbers above 0")
+    }
 }
 
 /// [`Ridge`] that picks its `alpha` from a list by the leave-one-out error, scikit-learn's
@@ -1065,10 +1132,8 @@ impl RidgeCV {
     /// The alphas to try, each above 0. Default `[0.1, 1.0, 10.0]`.
     #[track_caller]
     pub fn alphas(mut self, alphas: impl IntoIterator<Item = f64>) -> Self {
-        let alphas: Vec<f64> = alphas.into_iter().collect();
-        let ok: bool = !alphas.is_empty() && alphas.iter().all(|a| a.is_finite() && *a > 0.0);
-        check(ok, "alphas", format!("{alphas:?}"), "one or more finite numbers above 0");
-        self.params.alphas = alphas;
+        self.params.alphas = alphas.into_iter().collect();
+        self.params.check().or_fatal();
         self
     }
 
@@ -1131,7 +1196,9 @@ impl Model for RidgeCV {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: RidgeCvParams = serde_json::from_value(params)?;
+        params.check()?;
+        self.params = params;
         Ok(())
     }
 
@@ -1173,6 +1240,14 @@ struct RidgeClassifierParams {
     fit_intercept: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     class_weight: Option<ClassWeight>,
+}
+
+impl RidgeClassifierParams {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        at_least_zero("alpha", self.alpha)?;
+        self.class_weight.as_ref().map_or(Ok(()), |w| w.check(false))
+    }
 }
 
 /// What `RidgeClassifier` learns, as the model cache stores it.
@@ -1221,8 +1296,9 @@ fn fit_ridge_classifier(
             total: 0.0,
             x: vec![0.0; p],
             gram: Mat::zeros(p, p),
-            class_total: vec![0.0; k],
-            class_x: vec![vec![0.0; p]; k],
+            // Two at least: one class is the first of two, all −1, as in scikit-learn.
+            class_total: vec![0.0; k.max(2)],
+            class_x: vec![vec![0.0; p]; k.max(2)],
         };
         (sums, Mat::<f64>::zeros(size, p))
     };
@@ -1271,13 +1347,13 @@ fn fit_ridge_classifier(
             }
         }
     }
-    let outputs: Vec<usize> = if k == 2 { vec![1] } else { (0..k).collect() };
+    let outputs: Vec<usize> = if k <= 2 { vec![1] } else { (0..k).collect() };
     let (mut coef_, mut intercept_): (Vec<Vec<f64>>, Vec<f64>) = (Vec::new(), Vec::new());
     for c in outputs {
         // Σw(x − x̄)(y − ȳ) with y = ±1: 2·Σ_c w·x − (1 + ȳ)·Σw·x, and 1 + ȳ = 2·Σ_c w / Σw.
         let share: f64 = if params.fit_intercept { 2.0 * all.class_total[c] / all.total } else { 1.0 };
         let v: Mat<f64> = Mat::from_fn(p, 1, |j, _| 2.0 * all.class_x[c][j] - share * all.x[j]);
-        let w: Vec<f64> = solve(all.gram.clone(), &v, params.alpha, matrix.rows())?.coef;
+        let w: Vec<f64> = solve(all.gram.clone(), &v, params.alpha, matrix.rows(), 0.0)?.coef;
         intercept_.push(if params.fit_intercept {
             let x_mean = |j: usize| offset[j] + shift[j];
             share - 1.0 - (0..p).map(|j| x_mean(j) * w[j]).sum::<f64>()
@@ -1403,8 +1479,8 @@ impl RidgeClassifier {
     /// Default 1.
     #[track_caller]
     pub fn alpha(mut self, alpha: f64) -> Self {
-        at_least_zero("alpha", alpha);
         self.params.alpha = alpha;
+        self.params.check().or_fatal();
         self
     }
 
@@ -1472,6 +1548,9 @@ impl Model for RidgeClassifier {
     }
 
     fn try_train_weighted(&mut self, dataset: &Dataset, target: &str, weights: &[f32]) -> Option<Result<(), ModelError>> {
+        if let Err(error) = crate::models::check_weights(dataset, weights) {
+            return Some(Err(error));
+        }
         let fitted = fit_ridge_classifier(&self.params, dataset, target, Some(weights));
         Some(fitted.map(|learned| self.set_learned(learned, target)))
     }
@@ -1493,9 +1572,9 @@ impl Model for RidgeClassifier {
 
     fn try_load(&mut self, learned: Value, _: &[u8], target: &str) -> Result<(), ModelError> {
         let l: RidgeClassifierLearned = serde_json::from_value(learned)?;
-        let outputs: usize = if l.classes_.len() == 2 { 1 } else { l.classes_.len() };
+        let outputs: usize = if l.classes_.len() <= 2 { 1 } else { l.classes_.len() };
         let features: usize = l.feature_names_in_.len();
-        if l.classes_.len() < 2
+        if l.classes_.is_empty()
             || l.coef_.len() != outputs
             || l.intercept_.len() != outputs
             || l.coef_.iter().any(|row| row.len() != features)
@@ -1512,7 +1591,9 @@ impl Model for RidgeClassifier {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: RidgeClassifierParams = serde_json::from_value(params)?;
+        params.check()?;
+        self.params = params;
         Ok(())
     }
 
@@ -1610,6 +1691,32 @@ mod tests {
             assert!((got - want).abs() < eps, "coef {coef:?}, want {expected:?}");
         }
         assert!((intercept - expected_intercept).abs() < eps, "intercept {intercept}");
+    }
+
+    #[test]
+    fn the_rank_cutoff_is_scikit_learn_s_tol() {
+        // A tiny z predicts y exactly; its singular value is 5e-7 of x's, below the default
+        // tol of 1e-6, so scikit-learn 1.9 drops it (rank 1, coefficient 0) and keeps it at
+        // tol 1e-12 (rank 2, coefficient 2e6).
+        let rows = |v: [f64; 4]| v.repeat(4);
+        let ds: Dataset = Dataset::new(
+            df!(
+                "x" => rows([1.0, -1.0, 1.0, -1.0]),
+                "z" => rows([5e-7, 5e-7, -5e-7, -5e-7]),
+                "y" => rows([1.0, 1.0, -1.0, -1.0]),
+            )
+            .unwrap(),
+            "",
+        );
+        let mut plain: LinearRegression = LinearRegression::new();
+        plain.fit(&ds, "y");
+        assert_eq!((plain.rank_, plain.coef_[1]), (Some(1), 0.0));
+        let mut fine: LinearRegression = LinearRegression::new().tol(1e-12);
+        fine.fit(&ds, "y");
+        assert_eq!(fine.rank_, Some(2));
+        assert!((fine.coef_[1] / 2e6 - 1.0).abs() < 1e-3, "{}", fine.coef_[1]);
+        let tried = std::panic::catch_unwind(|| LinearRegression::new().tol(-1.0));
+        assert!(tried.is_err());
     }
 
     #[test]
@@ -1756,7 +1863,7 @@ mod tests {
         let mut with_l1 = ridge.params();
         with_l1["l1_ratio"] = serde_json::json!(0.5);
         assert!(ridge.try_set_params(with_l1).is_err());
-        assert_eq!(LinearRegression::new().params(), serde_json::json!({"fit_intercept": true, "positive": false}));
+        assert_eq!(LinearRegression::new().params(), serde_json::json!({"fit_intercept": true, "positive": false, "tol": 1e-6}));
         assert!(Lasso::new().params().get("l1_ratio").is_none());
         assert_eq!(ElasticNet::new().params()["l1_ratio"], 0.5);
         assert_eq!((Lasso::new().name(), ElasticNet::new().name()), ("Lasso", "ElasticNet"));

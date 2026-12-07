@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting started | rusmlai</title>
+  <meta name="description" content="Install rusmlai, read a CSV or build a Dataset, compute cached statistics, draw charts, train your first LinearRegression or XGBRegressor, and handle errors.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c3)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html" aria-current="true">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 01 · Getting started</p>
+      <h1>Getting started</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">This page takes you from an empty folder to cached column statistics, a first chart, and your first trained model. The initial dependency compile takes a few minutes once; subsequent runs finish in seconds.</p>
+
+      <section class="doc-section" aria-labelledby="install">
+        <h2 id="install">Install</h2>
+
+        <h3 id="install-toolchain">Toolchain requirements</h3>
+        <p>rusmlai targets Rust edition 2024 and requires <strong>Rust 1.95 or newer</strong>. Install or update your toolchain with <a href="https://rustup.rs/">rustup</a>:</p>
+        <pre><code class="sh">rustup update stable
+rustc --version</code></pre>
+        <p>On x86_64 Linux, installing the <a href="https://github.com/rui314/mold">mold</a> linker makes incremental rebuilds and notebook cells link much faster.</p>
+
+        <h3 id="install-crate">Create a project and add rusmlai</h3>
+        <p>Create a new binary crate and add <code>rusmlai</code> (you do not need a separate <code>polars</code> dependency—<code>rusmlai::polars</code> re-exports the exact Polars version it uses):</p>
+        <pre><code class="sh">cargo new first-look
+cd first-look
+cargo add rusmlai</code></pre>
+
+        <h3 id="install-profile">Optimize dependencies in debug mode</h3>
+        <p>rusmlai runs on <a href="https://docs.pola.rs/">Polars</a>, <code>faer</code>, and <code>resvg</code>. Unoptimized debug builds draw PNG charts in ~0.5 s instead of ~0.1 s and fit trees much more slowly. Add this to <code>Cargo.toml</code> so all dependencies compile with optimizations while your own code still rebuilds rapidly:</p>
+        <pre><code class="toml">[profile.dev.package."*"]
+opt-level = 3
+debug = false</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="first-program">
+        <h2 id="first-program">A first program</h2>
+
+        <h3 id="first-csv">Reading a CSV or building a table with <code>df!</code></h3>
+        <p>Put a CSV file next to <code>Cargo.toml</code> (this guide uses <code>train.csv</code> from Kaggle Playground S6E1, 630,000 rows), or build a small dataset in memory with Polars’ <code>df!</code> macro re-exported in <code>rusmlai::prelude::*</code>:</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+fn main() {
+    let ds: Dataset = read_csv("train.csv");
+
+    ds.head(5);
+    ds.info();
+    ds.describe();
+
+    ds.countplot("course", "").title("Students per course");
+    ds.hist("exam_score", "", 30).title("Exam scores");
+}</code></pre>
+
+        <h3 id="first-in-memory">Quick test without a CSV file</h3>
+        <p>If you want to run something immediately without downloading data, construct a <code>Dataset</code> inline and fit both a <code>LinearRegression</code> and an <code>XGBRegressor</code>:</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+fn main() {
+    let ds = Dataset::new(
+        df!(
+            "hours" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "score" => [52.0, 58.0, 63.0, 69.0, 74.0, 81.0],
+        ).unwrap(),
+        "",
+    );
+
+    let mut linear = LinearRegression::new();
+    linear.fit(&amp;ds, "score");
+    println!("Linear R²: {:.4}, slope: {:.3}", linear.score(&amp;ds, "score"), linear.coef_[0]);
+
+    let mut xgb = XGBRegressor::new().max_depth(2).n_estimators(50);
+    xgb.fit(&amp;ds, "score");
+    println!("XGBoost R²: {:.4}", xgb.score(&amp;ds, "score"));
+}</code></pre>
+        <p>Run either program with <code>cargo run</code>. See <a href="models.html#linear-regression">LinearRegression</a> and <a href="models.html#xgb-regressor">XGBRegressor</a> for full workflows with train/test splits, categorical columns, summaries, and early stopping.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="what-happens">
+        <h2 id="what-happens">What happens when it runs</h2>
+
+        <h3 id="what-pass">One-pass statistics and cache creation</h3>
+        <ol>
+          <li><code>read_csv</code> parses the file with Polars and computes statistics for every column in a single pass.</li>
+          <li>It writes those stats—plus automatically detected column roles—to <code>metadata/train.json</code> next to the CSV.</li>
+          <li><code>head</code>, <code>info</code>, and <code>describe</code> print formatted tables using those cached stats.</li>
+        </ol>
+
+        <h3 id="what-charts">Terminal vs notebook outputs</h3>
+        <p>When running a binary from the terminal, every undisplayed chart automatically saves itself at 2× resolution to <code>metadata/plots/{title}.png</code> and prints its path, e.g. <code>[rusmlai] saved /home/you/first-look/metadata/plots/Students per course.png</code>. Inside a Jupyter notebook, charts render inline as interactive SVGs instead.</p>
+        <figure class="chart-figure">
+          <img src="../img/students-per-course.png" width="1440" height="938" loading="lazy" alt="Bar chart of students per course: b.tech has the most with 131,236 and diploma the fewest with 49,924. A subtitle lists unique=7, mode b.tech at 21%, entropy 1.90 and no nulls.">
+          <figcaption><code>ds.countplot("course", "").title("Students per course")</code>. The subtitle comes directly from the cached statistics.</figcaption>
+        </figure>
+
+        <h3 id="what-invalidation">Second runs and file fingerprints</h3>
+        <p>Run the program a second time and <code>read_csv</code> loads <code>metadata/train.json</code> in microseconds instead of recomputing column quantiles and category counts. If you edit or replace the CSV, its byte size or nanosecond modification time changes, and rusmlai invalidates and rebuilds the cache automatically.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="errors">
+        <h2 id="errors">When something goes wrong</h2>
+
+        <h3 id="errors-panic">Python-style panics with line numbers and hints</h3>
+        <p>Everyday methods return their value directly rather than wrapping everything in <code>Result</code>. Passing a misspelled column name or invalid parameter panics via <code>#[track_caller]</code> with a readable message pointing directly at your call site—including <em>“did you mean …”</em> suggestions for typos and concrete fixes (such as which encoder to add for text features). In a notebook, the cell fails cleanly while the kernel keeps your variables.</p>
+
+        <h3 id="errors-try">Handling errors explicitly with <code>try_*</code></h3>
+        <p>Every fallible function and method has a <code>try_*</code> twin that returns a typed <code>Result&lt;_, ModuleError&gt;</code> (<code>DatasetError</code>, <code>PlotError</code>, <code>PreprocessError</code>, <code>ModelError</code>, or <code>SplitError</code>):</p>
+        <pre><code class="rust">match ds.try_numeric_stats("exam_score") {
+    Ok(stats) =&gt; println!("median {}, IQR {}", stats.median, stats.quantile_75 - stats.quantile_25),
+    Err(error) =&gt; eprintln!("{error}"),
+}</code></pre>
+        <p>In functions that mix multiple <code>try_*</code> calls, return <code>Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt;</code> and use <code>?</code>.</p>
+
+        <h3 id="errors-warnings">Inspecting and silencing warnings</h3>
+        <p>Non-fatal notices—such as automatically leaving out <code>Identifier</code> or <code>Constant</code> columns during <code>fit</code>—print once per run to stderr. You can suppress or collect them programmatically in tests or CLIs:</p>
+        <pre><code class="rust">set_warnings(false);         // silence stderr warnings
+let seen = take_warnings();  // drain buffered warning messages</code></pre>
+      </section>
+
+      <section class="doc-section" aria-labelledby="next">
+        <h2 id="next">Next</h2>
+
+        <h3 id="next-explore">Explore and prepare data</h3>
+        <ul>
+          <li><a href="notebooks.html">Jupyter notebooks</a>: run the exact same Rust interactively with HTML tables and hoverable SVGs.</li>
+          <li><a href="data.html">Loading data</a>: Parquet, Excel, SQL, 40+ pandas operations, <code>ColumnRole</code>, and cache controls.</li>
+          <li><a href="charts.html">Charts</a>: all 18 data charts, 5 model evaluation displays, and chainable styling options.</li>
+        </ul>
+
+        <h3 id="next-model">Preprocess and train models</h3>
+        <ul>
+          <li><a href="preprocessing.html">Preprocessing</a>: scalers, imputers, encoders, <code>ColumnTransformer</code>, and <code>Pipeline</code>.</li>
+          <li><a href="models.html">Models</a>: complete guides for <a href="models.html#linear-regression"><code>LinearRegression</code></a>, <a href="models.html#xgb-regressor"><code>XGBRegressor</code></a>, metrics, cross-validation, and model exports.</li>
+          <li><a href="names.html">Python names</a>: side-by-side cheat sheet mapping pandas, seaborn, scikit-learn, and XGBoost to rusmlai.</li>
+        </ul>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a class="next" href="notebooks.html"><small>Next</small><span>Jupyter notebooks</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

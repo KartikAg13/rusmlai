@@ -11,6 +11,7 @@ use thiserror::Error;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::OrFatal,
+    models::folds::Mt19937,
     metadata::{
         Metadata,
         dataset::{DatasetCache, info::ColumnInfo},
@@ -84,9 +85,10 @@ pub enum SplitError {
 /// - `test_size` is the share of rows in `test`, between 0 and 1: `test` gets
 ///   `ceil(test_size × rows)` rows, as in scikit-learn. A whole number of 1 or more is a row
 ///   count, like scikit-learn's integer `test_size`.
-/// - `random_state` seeds the shuffle: the same seed gives the same split on every run.
+/// - `random_state` seeds numpy's `RandomState`, which scikit-learn draws from, so a seed gives
+///   the rows scikit-learn gives, and the same rows on every run.
 /// - `stratify` names a column whose classes keep their share in both sides, or is `""` for
-///   none. A null is a class of its own.
+///   none. A null is a class of its own, and NaN is in it.
 ///
 /// Each side gets its own metadata, so a `fit` on `train` reads stats of the train rows only.
 /// The stats are computed the first time something reads them.
@@ -97,6 +99,7 @@ pub enum SplitError {
 /// let (train, test) = train_test_split(&ds, 0.25, 42, "");
 /// assert_eq!(train.height() + test.height(), ds.height());
 /// assert_eq!(test.height(), (ds.height() as f64 * 0.25).ceil() as usize);
+/// assert_eq!(test.to_list("id"), [10.0, 9.0, 0.0]);
 /// ```
 ///
 /// Python:
@@ -106,10 +109,10 @@ pub enum SplitError {
 /// import pandas as pd
 /// from sklearn.model_selection import train_test_split
 /// ds = pd.read_csv("tests/fixtures/data/students.csv")
-/// # The same sizes; the rows differ, because each library has its own random generator.
 /// train, test = train_test_split(ds, test_size=0.25, random_state=42)
 /// assert len(train) + len(test) == len(ds)
 /// assert len(test) == math.ceil(len(ds) * 0.25)
+/// assert test["id"].tolist() == [10, 9, 0]
 /// ```
 #[track_caller]
 pub fn train_test_split(
@@ -155,34 +158,42 @@ pub fn try_train_test_split(
     if train == 0 || test == 0 {
         return Err(SplitError::EmptySplit { rows, train, test });
     }
-    let mut rng: Rng = Rng::new(random_state);
+    // numpy's RandomState, as scikit-learn draws: the same seed gives scikit-learn's rows.
+    let mut rng: Mt19937 = Mt19937::new(random_state);
     let (train_rows, test_rows): (Vec<IdxSize>, Vec<IdxSize>) = if stratify.is_empty() {
         let mut order: Vec<IdxSize> = (0..rows as IdxSize).collect();
         rng.shuffle(&mut order);
-        let test_rows: Vec<IdxSize> = order.split_off(train);
-        (order, test_rows)
+        let train_rows: Vec<IdxSize> = order.split_off(test);
+        (train_rows, order)
     } else {
         stratified(dataset, stratify, test, &mut rng)?
     };
     Ok((take(dataset, train_rows)?, take(dataset, test_rows)?))
 }
 
-/// Train and test rows with each class of `column` split in the same proportion. The test
-/// side gets `test` rows: each class its exact share rounded down, and the rows left over go to
-/// the classes with the biggest remainders (scikit-learn's `_approximate_mode`, without its
-/// random tie-break).
+/// Train and test rows with each class of `column` split in the same proportion, as
+/// scikit-learn's `StratifiedShuffleSplit` draws them: the classes in `np.unique`'s order, each
+/// side's count per class from [`approximate_mode`], then each class's rows shuffled.
 fn stratified(
     dataset: &Dataset,
     column: &str,
     test: usize,
-    rng: &mut Rng,
+    rng: &mut Mt19937,
 ) -> Result<(Vec<IdxSize>, Vec<IdxSize>), SplitError> {
     let rows: usize = dataset.height();
-    let keys = dataset.column(column)?.cast(&DataType::String)?;
+    let keys: DataFrame = class_keys(dataset, column)?;
     let mut classes: IndexMap<Option<&str>, Vec<IdxSize>> = IndexMap::new();
-    for (row, key) in keys.str()?.iter().enumerate() {
+    for (row, key) in keys.columns()[0].str()?.iter().enumerate() {
         classes.entry(key).or_default().push(row as IdxSize);
     }
+    // np.unique's order: numbers by value, text by code point; the missing class last.
+    let numeric: bool = dataset.column(column)?.dtype().is_primitive_numeric();
+    let value = |key: &str| key.parse::<f64>().unwrap_or(f64::NAN);
+    classes.sort_by(|a, _, b, _| match (a, b) {
+        (Some(a), Some(b)) if numeric => value(a).total_cmp(&value(b)),
+        (Some(a), Some(b)) => a.cmp(b),
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    });
     if let Some((class, _)) = classes.iter().find(|(_, members)| members.len() < 2) {
         return Err(SplitError::ClassTooSmall {
             column: column.into(),
@@ -198,28 +209,52 @@ fn stratified(
             test,
         });
     }
-    let exact: Vec<f64> = classes
-        .values()
-        .map(|members| members.len() as f64 * test as f64 / rows as f64)
-        .collect();
-    let mut counts: Vec<usize> = exact.iter().map(|e| e.floor() as usize).collect();
-    let mut by_remainder: Vec<usize> = (0..exact.len()).collect();
-    by_remainder
-        .sort_by(|&a, &b| (exact[b] - exact[b].floor()).total_cmp(&(exact[a] - exact[a].floor())));
-    let missing: usize = test - counts.iter().sum::<usize>();
-    for &class in by_remainder.iter().take(missing) {
-        counts[class] += 1;
-    }
+    let counts: Vec<usize> = classes.values().map(Vec::len).collect();
+    let to_train: Vec<usize> = approximate_mode(&counts, train, rng);
+    let left: Vec<usize> = counts.iter().zip(&to_train).map(|(c, t)| c - t).collect();
+    let to_test: Vec<usize> = approximate_mode(&left, test, rng);
     let (mut train_rows, mut test_rows): (Vec<IdxSize>, Vec<IdxSize>) = (Vec::new(), Vec::new());
-    for (members, count) in classes.into_values().zip(counts) {
+    for ((members, a), b) in classes.into_values().zip(to_train).zip(to_test) {
         let mut members: Vec<IdxSize> = members;
         rng.shuffle(&mut members);
-        test_rows.extend_from_slice(&members[..count]);
-        train_rows.extend_from_slice(&members[count..]);
+        train_rows.extend_from_slice(&members[..a]);
+        test_rows.extend_from_slice(&members[a..a + b]);
     }
     rng.shuffle(&mut train_rows);
     rng.shuffle(&mut test_rows);
     Ok((train_rows, test_rows))
+}
+
+/// scikit-learn's `_approximate_mode`: each class's share of `draws` rounded down, then one
+/// more for the classes with the largest remainders, ties drawn by `rng` as `rng.choice` does.
+fn approximate_mode(counts: &[usize], draws: usize, rng: &mut Mt19937) -> Vec<usize> {
+    let total: f64 = counts.iter().sum::<usize>() as f64;
+    let continuous: Vec<f64> = counts.iter().map(|c| *c as f64 / total * draws as f64).collect();
+    let mut floored: Vec<usize> = continuous.iter().map(|c| c.floor() as usize).collect();
+    let mut need: usize = draws.saturating_sub(floored.iter().sum());
+    let remainder: Vec<f64> = continuous.iter().zip(&floored).map(|(c, f)| c - *f as f64).collect();
+    let mut values: Vec<f64> = remainder.clone();
+    values.sort_by(|a, b| b.total_cmp(a));
+    values.dedup();
+    for value in values {
+        if need == 0 {
+            break;
+        }
+        let tied: Vec<usize> = (0..remainder.len()).filter(|i| remainder[*i] == value).collect();
+        // `rng.choice(tied, add, replace=False)` is `tied[permutation(len)[:add]]`.
+        let mut order: Vec<usize> = (0..tied.len()).collect();
+        rng.shuffle(&mut order);
+        let add: usize = tied.len().min(need);
+        order[..add].iter().for_each(|i| floored[tied[*i]] += 1);
+        need -= add;
+    }
+    floored
+}
+
+/// The classes of `column` as text, for stratifying. NaN is missing, so it joins the class of
+/// the nulls.
+pub(crate) fn class_keys(dataset: &Dataset, column: &str) -> Result<DataFrame, DatasetError> {
+    Ok(dataset.lazy().select([dataset.value(column)?.cast(DataType::String)]).collect()?)
 }
 
 /// The rows of `dataset` at `rows`, in that order, with metadata of their own. The stats start
@@ -283,7 +318,7 @@ impl Rng {
 
 #[cfg(test)]
 mod tests {
-    use polars::df;
+    use polars::{df, prelude::{NamedFrom, Series}};
 
     use super::*;
 
@@ -321,6 +356,32 @@ mod tests {
         assert_eq!(ids(&again), ids(&test));
         let (_, other) = try_train_test_split(&ds, 0.25, 8, "").unwrap();
         assert_ne!(ids(&other), ids(&test));
+    }
+
+    #[test]
+    fn the_rows_are_scikit_learn_s() {
+        // scikit-learn 1.9.1: train_test_split(np.arange(n), stratify=y, test_size, random_state).
+        let split = |y: Option<Vec<i64>>, text: Option<Vec<&str>>, size: f64, seed: u64| {
+            let n: usize = y.as_ref().map_or(text.as_ref().map_or(10, Vec::len), Vec::len);
+            let mut frame: DataFrame = df!("id" => (0..n as i32).collect::<Vec<i32>>()).unwrap();
+            let stratify: &str = match (y, text) {
+                (Some(y), _) => frame.with_column(Series::new("y".into(), y).into()).map(|_| "y").unwrap(),
+                (_, Some(t)) => frame.with_column(Series::new("y".into(), t).into()).map(|_| "y").unwrap(),
+                _ => "",
+            };
+            let (train, test) = try_train_test_split(&Dataset::new(frame, ""), size, seed, stratify).unwrap();
+            let rows = |d: &Dataset| d.dataframe.column("id").unwrap().i32().unwrap().into_no_null_iter().collect::<Vec<i32>>();
+            (rows(&train), rows(&test))
+        };
+        assert_eq!(split(None, None, 0.3, 42), (vec![0, 7, 2, 9, 4, 3, 6], vec![8, 1, 5]));
+        let y: Vec<i64> = vec![0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2];
+        assert_eq!(split(Some(y), None, 0.25, 42), (vec![1, 3, 10, 4, 5, 9, 7, 8, 0], vec![11, 6, 2]));
+        // Classes by value (2, 3, 10), not as text.
+        let y: Vec<i64> = vec![10, 10, 2, 2, 2, 10, 10, 2, 10, 2, 2, 10, 3, 3];
+        assert_eq!(split(Some(y), None, 0.5, 3), (vec![1, 10, 13, 0, 7, 8, 9], vec![12, 6, 5, 2, 4, 3, 11]));
+        // Three tied remainders: the extra rows go where numpy's draw sends them.
+        let y: Vec<&str> = vec!["b", "a", "c", "a", "b", "c", "a", "b", "c"];
+        assert_eq!(split(None, Some(y), 4.0, 0), (vec![0, 6, 7, 8, 2], vec![3, 4, 5, 1]));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 use std::ffi::OsStr;
 
-use polars::prelude::{DataType, Series};
+use polars::prelude::{DataType, IntoSeries, Series};
 
 use crate::{
     dataset::Dataset,
@@ -40,12 +40,19 @@ fn csv(dataset: &Dataset) -> Option<&OsStr> {
 }
 
 /// The score of the positive class from `predict_proba`: the column of `pos_label`, or of
-/// the greater of two classes (the last column) for `""`.
-fn positive_score(model: &impl Classifier, dataset: &Dataset, pos_label: &str) -> Result<Series, PlotError> {
-    let proba: Dataset = model.try_predict_proba(dataset)?;
-    let columns = proba.dataframe().columns();
+/// the greater of two classes (the last column) for `""`. With `rank`, a model with no
+/// probabilities ranks by its decision function, as scikit-learn's ROC and precision-recall
+/// displays do: with two classes it is one column, the greater class's, so the other class
+/// ranks by its negative.
+fn positive_score(model: &impl Classifier, dataset: &Dataset, pos_label: &str, rank: bool) -> Result<Series, PlotError> {
+    let (scores, two): (Dataset, usize) = match model.try_predict_proba(dataset) {
+        Ok(proba) => (proba, 2),
+        Err(ModelError::NoProbabilities { .. }) if rank => (model.try_predict_method(dataset, "decision_function")?, 1),
+        Err(error) => return Err(error.into()),
+    };
+    let columns = scores.dataframe().columns();
     let column = match pos_label {
-        "" if columns.len() == 2 => &columns[1],
+        "" if columns.len() == two => &columns[two - 1],
         "" => {
             return Err(PlotError::from(ModelError::InvalidSetting {
                 setting: "pos_label",
@@ -53,7 +60,11 @@ fn positive_score(model: &impl Classifier, dataset: &Dataset, pos_label: &str) -
                 expected: "a class: the curve is of one class against the rest",
             }));
         }
-        label => proba.column(label)?,
+        label if two == 1 && columns.len() == 1 && columns[0].name().as_str() != label => {
+            let decision: Series = columns[0].as_materialized_series().cast(&DataType::Float64)?;
+            return Ok((decision.f64()? * -1.0).into_series().with_name(label.into()));
+        }
+        label => scores.column(label)?,
     };
     Ok(column.as_materialized_series().clone())
 }
@@ -278,11 +289,12 @@ impl RocCurveDisplay {
     ///
     /// # Errors
     ///
-    /// Those of `model.try_predict_proba` and of [`RocCurveDisplay::try_from_predictions`];
+    /// Those of `model.try_predict_proba` (or its decision function, for a model without
+    /// probabilities) and of [`RocCurveDisplay::try_from_predictions`];
     /// `PlotError::Dataset` when `target` or `pos_label` is not a column.
     pub fn try_from_estimator(model: &impl Classifier, dataset: &Dataset, target: &str, pos_label: &str) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        Self::figure(&y_true, &positive_score(model, dataset, pos_label)?, pos_label, csv(dataset))
+        Self::figure(&y_true, &positive_score(model, dataset, pos_label, true)?, pos_label, csv(dataset))
     }
 
     fn figure(y_true: &Series, y_score: &Series, pos_label: &str, csv: Option<&OsStr>) -> Result<Figure, PlotError> {
@@ -379,7 +391,7 @@ impl PrecisionRecallDisplay {
     /// Those of [`RocCurveDisplay::try_from_estimator`].
     pub fn try_from_estimator(model: &impl Classifier, dataset: &Dataset, target: &str, pos_label: &str) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        Self::figure(&y_true, &positive_score(model, dataset, pos_label)?, pos_label, csv(dataset))
+        Self::figure(&y_true, &positive_score(model, dataset, pos_label, true)?, pos_label, csv(dataset))
     }
 
     fn figure(y_true: &Series, y_score: &Series, pos_label: &str, csv: Option<&OsStr>) -> Result<Figure, PlotError> {
@@ -628,7 +640,7 @@ impl CalibrationDisplay {
         pos_label: &str,
     ) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        let score: Series = positive_score(model, dataset, pos_label)?;
+        let score: Series = positive_score(model, dataset, pos_label, false)?;
         Self::figure(&y_true, &score, n_bins, strategy, pos_label, csv(dataset))
     }
 
@@ -672,6 +684,21 @@ mod tests {
             Body::Xy { points, .. } => points.iter().map(|&(x, y, _)| (x, y)).collect(),
             _ => panic!("not this chart's body"),
         }
+    }
+
+    #[test]
+    fn a_model_without_probabilities_draws_its_curves_from_its_decision_function() {
+        // scikit-learn: RocCurveDisplay.from_estimator(RidgeClassifier().fit(x, y), x, y) has AUC 1.
+        let ds: Dataset = Dataset::new(polars::df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "y" => ["a", "a", "b", "a", "b", "b"]).unwrap(), "");
+        let mut ridge = crate::models::RidgeClassifier::new();
+        crate::models::Model::fit(&mut ridge, &ds, "y");
+        let auc = |pos_label: &str| quiet(RocCurveDisplay::try_from_estimator(&ridge, &ds, "y", pos_label).unwrap()).chart.texts.subtitle.clone();
+        // Rows 3 and 4 swap: 8 of 9 pairs ranked right, for either class.
+        assert_eq!(auc(""), "AUC = 0.89");
+        assert_eq!(auc("a"), auc("b"));
+        PrecisionRecallDisplay::try_from_estimator(&ridge, &ds, "y", "").unwrap().svg();
+        let calibration = CalibrationDisplay::try_from_estimator(&ridge, &ds, "y", 5, "uniform", "");
+        assert!(matches!(calibration, Err(PlotError::Model(ModelError::NoProbabilities { .. }))));
     }
 
     #[test]

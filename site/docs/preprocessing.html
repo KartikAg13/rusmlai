@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preprocessing | rusmlai</title>
+  <meta name="description" content="Scalers, imputers, encoders, discretizers, ColumnTransformer, Pipeline, and cross-fitted TargetEncoder with scikit-learn names and cached stats.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c2)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+      <div class="later">
+        <h2>Coming in 1.2</h2>
+        <ul>
+          <li class="soon">kNN &amp; naive Bayes</li>
+          <li class="soon">KMeans &amp; PCA</li>
+        </ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 05 · Feature pipelines</p>
+      <h1>Preprocessing</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">Scalers, imputers, encoders, and discretizers keep scikit-learn’s names, settings, and defaults. Most read the column statistics that <code>read_csv</code> already cached, fitting in microseconds without scanning the data again.</p>
+
+      <section class="doc-section" aria-labelledby="one">
+        <h2 id="one">One transformer</h2>
+
+        <h3 id="one-fit-transform"><code>fit</code>, <code>transform</code>, and <code>fit_transform</code></h3>
+        <p>Every transformer implements the <code>Transform</code> trait with <code>fit</code>, <code>transform</code>, and <code>fit_transform</code> (plus <code>try_*</code> twins):</p>
+        <pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut scaler = StandardScaler::new();
+let scaled: Dataset = scaler.fit_transform(&amp;ds.select(&amp;["study_hours", "sleep_hours"]));
+println!("{:?} {:?}", scaler.mean_, scaler.scale_);</code></pre>
+
+        <h3 id="one-learned">Learned <code>_</code> fields and immutability</h3>
+        <p>Anything learned during <code>fit</code> ends in an underscore (<code>mean_</code>, <code>scale_</code>, <code>statistics_</code>, <code>categories_</code>, <code>classes_</code>). A transformer never mutates its input <code>Dataset</code>; it returns a new <code>Dataset</code> built as a Polars expression plan while preserving the source CSV path so downstream models still find the cache.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="all">
+        <h2 id="all">Every transformer</h2>
+
+        <h3 id="all-scalers">Feature scalers</h3>
+        <div class="table-wrap">
+          <table class="types">
+            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
+            <tbody>
+              <tr><td><code>StandardScaler</code></td><td>centers to mean 0 and scales to unit std</td><td><code>with_mean</code> <code>with_std</code></td></tr>
+              <tr><td><code>MinMaxScaler</code></td><td>scales each feature into <code>[min, max]</code> (0 to 1)</td><td><code>feature_range</code> <code>clip</code></td></tr>
+              <tr><td><code>MaxAbsScaler</code></td><td>divides by maximum absolute value</td><td>none</td></tr>
+              <tr><td><code>RobustScaler</code></td><td>centers on median and scales by IQR</td><td><code>with_centering</code> <code>with_scaling</code> <code>quantile_range</code> <code>unit_variance</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="all-imputers-encoders">Imputers and categorical encoders</h3>
+        <div class="table-wrap">
+          <table class="types">
+            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
+            <tbody>
+              <tr><td><code>SimpleImputer</code></td><td>fills nulls and NaN (<code>"mean"</code>, <code>"median"</code>, <code>"most_frequent"</code>, <code>"constant"</code>)</td><td><code>strategy</code> <code>fill_value</code> <code>missing_values</code> <code>add_indicator</code> <code>keep_empty_features</code></td></tr>
+              <tr><td><code>OneHotEncoder</code></td><td>binary 0/1 indicator columns per category</td><td><code>categories</code> <code>handle_unknown</code> <code>drop</code> <code>min_frequency</code> <code>max_categories</code></td></tr>
+              <tr><td><code>OrdinalEncoder</code></td><td>integer codes per category</td><td><code>categories</code> <code>handle_unknown</code> <code>unknown_value</code> <code>encoded_missing_value</code> <code>min_frequency</code> <code>max_categories</code></td></tr>
+              <tr><td><code>LabelEncoder</code></td><td>integer codes for target labels (<code>inverse_transform</code> returns labels)</td><td>none</td></tr>
+              <tr><td><code>CountEncoder</code></td><td>replaces each category with its row count or share</td><td><code>normalize</code></td></tr>
+              <tr><td><code>TargetEncoder</code></td><td>cross-fitted target means per category</td><td><code>target_type</code> <code>smooth</code> <code>cv</code> <code>shuffle</code> <code>random_state</code> <code>columns</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="all-binning">Discretizers and quantile transforms</h3>
+        <div class="table-wrap">
+          <table class="types">
+            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
+            <tbody>
+              <tr><td><code>KBinsDiscretizer</code></td><td>bins continuous columns into intervals</td><td><code>n_bins</code> <code>encode</code> <code>strategy</code> <code>quantile_method</code> <code>subsample</code> <code>random_state</code></td></tr>
+              <tr><td><code>QuantileTransformer</code></td><td>maps features to uniform or normal quantiles</td><td><code>n_quantiles</code> <code>output_distribution</code> <code>subsample</code> <code>random_state</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Missing values always stay missing unless an imputer fills them; rusmlai never silently coerces nulls to 0.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="column-transformer">
+        <h2 id="column-transformer">Different steps for different columns</h2>
+
+        <h3 id="ct-steps">Building with <code>ColumnTransformer</code> and <code>steps!</code></h3>
+        <p><code>ColumnTransformer</code> applies different sequences of transformers to subsets of columns. Import <code>steps</code> alongside the prelude:</p>
+        <pre><code class="rust">use rusmlai::{prelude::*, steps};
+
+let mut prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "study_hours", "sleep_hours"],
+         steps![SimpleImputer::new().strategy("median"), StandardScaler::new()])
+    .add("cat", &amp;["course", "sleep_quality", "study_method"],
+         steps![OneHotEncoder::new().handle_unknown("ignore")]);
+
+let features: Dataset = prep.fit_transform(&amp;ds);
+println!("{:?}", prep.get_feature_names_out());</code></pre>
+
+        <h3 id="ct-options">Passthrough, chained blocks, and feature naming</h3>
+        <ul>
+          <li>Output columns default to <code>{name}__{column}</code> (e.g. <code>num__age</code>, <code>cat__course_b.tech</code>). Call <code>.verbose_feature_names_out(false)</code> to keep bare column names.</li>
+          <li>Columns omitted from every <code>.add(...)</code> are dropped by default; call <code>.remainder("passthrough")</code> to keep them untouched.</li>
+          <li>An <code>.add(...)</code> step can read outputs produced by earlier <code>.add(...)</code> steps—pass <code>&amp;[]</code> as the column list to target all features produced so far.</li>
+          <li>Independent blocks run together in a single lazy Polars query.</li>
+        </ul>
+      </section>
+
+      <section class="doc-section" aria-labelledby="pipeline">
+        <h2 id="pipeline">Preprocessing and a model together</h2>
+
+        <h3 id="pipeline-split">Leak-free splitting with <code>train_test_split</code></h3>
+        <p>Split before fitting any scaler, imputer, or encoder. Pass a target column name as the fourth argument to stratify classes proportionally, or <code>""</code> for an unstratified split:</p>
+        <pre><code class="rust">let (train, test) = train_test_split(&amp;ds.drop(&amp;["id"]), 0.2, 42, "");</code></pre>
+
+        <h3 id="pipeline-wrap">Wrapping linear models in <code>Pipeline::new</code></h3>
+        <p><code>Pipeline</code> chains a <code>ColumnTransformer</code> and any model. It fits preprocessing on all non-target columns, fits the model on the transformed output, and stores both in <code>model.save(...)</code> files. Linear models (<code>LinearRegression</code>, <code>Ridge</code>, <code>Lasso</code>, <code>LogisticRegression</code>) require numeric, non-null inputs, so wrap them in a <code>Pipeline</code>:</p>
+        <pre><code class="rust">let mut pipe = Pipeline::new(prep, LinearRegression::new());
+pipe.fit(&amp;train, "exam_score");
+let r2: f64 = pipe.score(&amp;test, "exam_score");</code></pre>
+        <p>A <code>Pipeline</code> implements <code>Regressor</code> or <code>Classifier</code> whenever its inner model does, so it drops directly into <code>GridSearchCV</code> and <code>cross_val_score</code>—fitting preprocessing strictly inside each training fold.</p>
+
+        <h3 id="pipeline-trees">When preprocessing is optional</h3>
+        <p>Tree-based and gradient boosting models (<code>DecisionTree*</code>, <code>RandomForest*</code>, <code>ExtraTrees*</code>, <code>HistGradientBoosting*</code>, <code>XGB*</code>, <code>LGBM*</code>, <code>CatBoost*</code>) handle missing values natively, and the boosting models also split text columns directly as categorical features without requiring <code>OneHotEncoder</code>.</p>
+      </section>
+
+      <section class="doc-section" aria-labelledby="target-encoder">
+        <h2 id="target-encoder">Encoding with the target</h2>
+
+        <h3 id="te-crossfit">Preventing leakage with cross-fitting</h3>
+        <p><code>TargetEncoder</code> replaces each category with a smoothed target average. On training rows, <code>fit_transform</code> computes out-of-fold estimates across <code>cv</code> folds (default 5) so the model cannot memorize a row’s own target:</p>
+        <pre><code class="rust">let mut encoder = TargetEncoder::new().columns(&amp;["course", "study_method"]);
+let encoded: Dataset = encoder.fit_transform(&amp;train, "exam_score");
+let test_encoded: Dataset = encoder.transform(&amp;test);</code></pre>
+
+        <h3 id="te-pipeline">Using <code>TargetEncoder</code> inside a <code>Pipeline</code></h3>
+        <p>When placed inside a <code>ColumnTransformer</code> inside a <code>Pipeline</code>, <code>Pipeline::fit</code> automatically passes the target column into <code>TargetEncoder</code> during training and uses full-data category statistics during <code>predict</code> and <code>score</code>.</p>
+      </section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="charts.html"><small>Previous</small><span>Charts</span></a>
+        <a class="next" href="models.html"><small>Next</small><span>Models</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

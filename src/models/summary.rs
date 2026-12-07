@@ -8,7 +8,7 @@ use crate::{
     dataset::Dataset,
     display::TableView,
     error::OrFatal,
-    models::{LinearRegression, ModelError, Regressor, design::DesignMatrix},
+    models::{LinearRegression, ModelError, design::{DesignMatrix, scores}},
 };
 
 /// ln Γ(x) for x > 0 (Lanczos, g = 7, 9 terms): 15 digits.
@@ -209,12 +209,15 @@ impl fmt::Display for OlsSummary {
 }
 
 impl LinearRegression {
-    /// statsmodels' OLS summary of this fitted model on the rows it was fitted on: R² and
-    /// adjusted R², the F test, the log-likelihood, AIC and BIC; each coefficient's standard
-    /// error, t, p value and 95% interval; and the residuals' omnibus, Durbin-Watson and
-    /// Jarque-Bera tests, skew, kurtosis and condition number. The covariance is the
-    /// pseudo-inverse of XᵀX, as statsmodels' default. Prints the tables and returns the
-    /// numbers. (statsmodels: `sm.OLS(y, sm.add_constant(X)).fit().summary()`)
+    /// statsmodels' OLS summary of the features this model was fitted on and `target`, over
+    /// the rows of `dataset`: R² and adjusted R², the F test, the log-likelihood, AIC and BIC;
+    /// each coefficient's standard error, t, p value and 95% interval; and the residuals'
+    /// omnibus, Durbin-Watson and Jarque-Bera tests, skew, kurtosis and condition number. The
+    /// covariance is the pseudo-inverse of XᵀX, as statsmodels' default. Prints the tables and
+    /// returns the numbers. (statsmodels: `sm.OLS(y, sm.add_constant(X)).fit().summary()`)
+    ///
+    /// The summary fits its own least squares on these rows, as statsmodels does, so its
+    /// coefficients are `coef_` only on the training rows and without `positive(true)`.
     ///
     /// ```
     /// use rusmlai::prelude::*;
@@ -272,10 +275,11 @@ impl LinearRegression {
         let (n, p): (usize, usize) = (matrix.rows(), matrix.names.len());
         let (x_means, y_mean): (Vec<f64>, f64) = matrix.means();
         let centers: Vec<f64> = if constant { x_means.clone() } else { vec![0.0; p] };
-        let (g, _) = matrix.gram(&centers, 0.0);
+        // Columns of Xc sum to 0, so Xcᵀy is Xcᵀ(y − ȳ).
+        let (g, v) = matrix.gram(&centers, 0.0);
         let k: usize = p + usize::from(constant);
         // (XᵀX)⁺ of the centered features, from its eigendecomposition (statsmodels' pinv),
-        // with the cut of the model's own solve, so the directions kept are the ones it fit.
+        // with a cut at the rounding of XᵀX.
         let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
         let (u, s) = (eigen.U(), eigen.S().column_vector());
         let largest: f64 = (0..p).map(|i| s[i].abs()).fold(0.0, f64::max);
@@ -290,15 +294,6 @@ impl LinearRegression {
                 expected: "more rows than coefficients",
             });
         }
-        let predicted: Vec<f64> = crate::models::design::column(&self.try_predict(&data)?).to_vec();
-        let y: &[f64] = matrix.y();
-        let residuals: Vec<f64> = y.iter().zip(&predicted).map(|(y, p)| y - p).collect();
-        let rss: f64 = residuals.iter().map(|e| e * e).sum();
-        let tss: f64 = match constant {
-            true => y.iter().map(|v| (v - y_mean).powi(2)).sum(),
-            false => y.iter().map(|v| v * v).sum(),
-        };
-        let sigma2: f64 = rss / df_resid;
         let mut inverse: Mat<f64> = Mat::zeros(p, p);
         for &m in &kept {
             for i in 0..p {
@@ -307,18 +302,33 @@ impl LinearRegression {
                 }
             }
         }
+        // statsmodels' pinv(X) y: the least squares of these rows, not the model's own fit.
+        let coef: Vec<f64> = (0..p).map(|i| (0..p).map(|j| inverse[(i, j)] * v[(j, 0)]).sum()).collect();
+        let intercept: f64 = match constant {
+            true => y_mean - x_means.iter().zip(&coef).map(|(m, w)| m * w).sum::<f64>(),
+            false => 0.0,
+        };
+        let predicted: Vec<f64> = scores(&data, &matrix.names, &[&coef], &[intercept])?.remove(0);
+        let y: &[f64] = matrix.y();
+        let residuals: Vec<f64> = y.iter().zip(&predicted).map(|(y, p)| y - p).collect();
+        let rss: f64 = residuals.iter().map(|e| e * e).sum();
+        let tss: f64 = match constant {
+            true => y.iter().map(|v| (v - y_mean).powi(2)).sum(),
+            false => y.iter().map(|v| v * v).sum(),
+        };
+        let sigma2: f64 = rss / df_resid;
         let mut names: Vec<String> = Vec::new();
         let (mut params, mut variances): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
         if constant {
             // Var(b) = σ² (1/n + x̄ᵀ (XcᵀXc)⁺ x̄).
             let quad: f64 = (0..p).map(|i| (0..p).map(|j| x_means[i] * inverse[(i, j)] * x_means[j]).sum::<f64>()).sum();
             names.push("const".into());
-            params.push(self.intercept_);
+            params.push(intercept);
             variances.push(sigma2 * (1.0 / n as f64 + quad));
         }
         for (i, name) in matrix.names.iter().enumerate() {
             names.push(name.clone());
-            params.push(self.coef_[i]);
+            params.push(coef[i]);
             variances.push(sigma2 * inverse[(i, i)]);
         }
         let bse: Vec<f64> = variances.iter().map(|v| v.sqrt()).collect();
@@ -395,6 +405,25 @@ mod tests {
 
     /// Against `analysis/2026-11-20/summary/parity.py` (statsmodels' formulas on numpy and
     /// scipy).
+    #[test]
+    fn the_summary_fits_the_rows_it_is_given() {
+        // statsmodels 0.14: OLS on x = [2, 4, 8], y = [-3, 14, -6] has params [7, -8/7] and
+        // R² 0.10478919361440853, whatever the model was fitted on.
+        let ds = |x: [f64; 3], y: [f64; 3]| Dataset::new(polars::df!("x" => x, "y" => y).unwrap(), "");
+        let mut model: LinearRegression = LinearRegression::new();
+        model.fit(&ds([1.0, 2.0, 3.0], [5.0, 1.0, 4.0]), "y");
+        let other: OlsSummary = model.try_summary(&ds([2.0, 4.0, 8.0], [-3.0, 14.0, -6.0]), "y").unwrap();
+        assert!((other.params[0] - 7.0).abs() < 1e-12 && (other.params[1] + 8.0 / 7.0).abs() < 1e-12);
+        assert!((other.rsquared - 0.104_789_193_614_408_53).abs() < 1e-12);
+        // positive(true) holds the slope at 0; the summary is the free fit's.
+        let down = Dataset::new(polars::df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0], "y" => [5.0, 4.0, 3.0, 2.0, 1.0]).unwrap(), "");
+        let mut positive: LinearRegression = LinearRegression::new().positive(true);
+        positive.fit(&down, "y");
+        assert_eq!(positive.coef_[0], 0.0);
+        let free: OlsSummary = positive.try_summary(&down, "y").unwrap();
+        assert!((free.params[1] + 1.0).abs() < 1e-12 && free.pvalues[1] < 1e-40, "{:?}", free.pvalues);
+    }
+
     #[test]
     fn summary_matches_statsmodels() {
         let i: Vec<f64> = (0..50).map(f64::from).collect();

@@ -20,7 +20,7 @@ use crate::{
     error::OrFatal,
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, bad_learned, check, class_labels,
+        Classifier, Model, ModelError, Regressor, bad_learned, class_labels, rule,
         design::{CHUNK, column, prepared},
         hist::{Bins, Growth, Grown, Rules, Target, feature, grow},
         label_target, numeric_target,
@@ -738,16 +738,21 @@ impl From<&str> for MaxFeatures {
 }
 
 impl MaxFeatures {
-    /// Panics at the caller's line unless the value is one that scikit-learn takes.
-    #[track_caller]
-    pub(crate) fn checked(self) -> Self {
-        let (ok, shown): (bool, String) = match &self {
+    /// Refuses a value that scikit-learn does not take.
+    pub(crate) fn check(&self) -> Result<(), ModelError> {
+        let (ok, shown): (bool, String) = match self {
             Self::Count(count) => (*count >= 1, count.to_string()),
             Self::Share(share) => (*share > 0.0 && *share <= 1.0, share.to_string()),
             Self::Name(name) => (name == "sqrt" || name == "log2", name.clone()),
         };
         let expected: &str = "a count of 1 or more, a share above 0.0 up to 1.0, \"sqrt\" or \"log2\"";
-        check(ok, "max_features", shown, expected);
+        rule(ok, "max_features", shown, expected)
+    }
+
+    /// [`Self::check`], panicking at the caller's line.
+    #[track_caller]
+    pub(crate) fn checked(self) -> Self {
+        self.check().or_fatal();
         self
     }
 
@@ -792,9 +797,8 @@ impl<const N: usize> From<[(&str, f64); N]> for ClassWeight {
 impl ClassWeight {
     /// Panics at the caller's line unless the value is one that scikit-learn takes; only a
     /// `forest` draws rows, so only it takes `"balanced_subsample"`.
-    #[track_caller]
-    pub(crate) fn checked(self, forest: bool) -> Self {
-        let (ok, shown): (bool, String) = match &self {
+    pub(crate) fn check(&self, forest: bool) -> Result<(), ModelError> {
+        let (ok, shown): (bool, String) = match self {
             Self::Name(name) => (
                 name == "balanced" || (forest && name == "balanced_subsample"),
                 name.clone(),
@@ -811,7 +815,13 @@ impl ClassWeight {
         } else {
             "\"balanced\", or a weight of 0 or more per class, not all 0"
         };
-        check(ok, "class_weight", shown, expected);
+        rule(ok, "class_weight", shown, expected)
+    }
+
+    /// [`Self::check`], panicking at the caller's line.
+    #[track_caller]
+    pub(crate) fn checked(self, forest: bool) -> Self {
+        self.check(forest).or_fatal();
         self
     }
 
@@ -949,6 +959,35 @@ fn is_best_splitter(splitter: &str) -> bool {
 }
 
 impl Params {
+    /// The rules of every setter, for a search or a loaded file: a classifier's criteria and
+    /// class weights (a forest also takes `"balanced_subsample"`), or a regressor's.
+    pub(crate) fn check(&self, classifier: bool, forest: bool) -> Result<(), ModelError> {
+        self.check_shared()?;
+        let criteria: &[&str] = if classifier { CLASS_CRITERIA } else { NUMBER_CRITERIA };
+        let expected: &str = if classifier { "\"gini\", \"entropy\" or \"log_loss\"" } else { "\"squared_error\"" };
+        rule(criteria.contains(&self.criterion.as_str()), "criterion", &self.criterion, expected)?;
+        match &self.class_weight {
+            Some(weights) if classifier => weights.check(forest),
+            Some(_) => rule(false, "class_weight", "set", "none: a regressor has no classes"),
+            None => Ok(()),
+        }
+    }
+
+    /// The rules of the settings that [`tree_settings`] sets.
+    pub(crate) fn check_shared(&self) -> Result<(), ModelError> {
+        let depth: usize = self.max_depth.unwrap_or(1);
+        rule(depth > 0, "max_depth", depth, "1 or more")?;
+        rule(self.min_samples_split >= 2, "min_samples_split", self.min_samples_split, "2 or more")?;
+        rule(self.min_samples_leaf >= 1, "min_samples_leaf", self.min_samples_leaf, "1 or more")?;
+        self.max_features.check()?;
+        crate::models::at_least_zero("min_impurity_decrease", self.min_impurity_decrease)?;
+        let leaves: usize = self.max_leaf_nodes.unwrap_or(2);
+        rule(leaves >= 2, "max_leaf_nodes", leaves, "2 or more")?;
+        rule((2..=65_535).contains(&self.max_bins), "max_bins", self.max_bins, "2 to 65,535")?;
+        let ok: bool = matches!(self.splitter.as_str(), "best" | "random");
+        rule(ok, "splitter", &self.splitter, "\"best\" or \"random\"")
+    }
+
     pub fn new(criterion: &str, max_features: MaxFeatures) -> Self {
         Self {
             criterion: criterion.into(),
@@ -1046,8 +1085,8 @@ macro_rules! tree_settings {
             /// grows until every leaf is pure or can't be split.
             #[track_caller]
             pub fn max_depth(mut self, max_depth: usize) -> Self {
-                check(max_depth > 0, "max_depth", max_depth, "1 or more");
                 self.$($params).+.max_depth = Some(max_depth);
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
 
@@ -1055,9 +1094,8 @@ macro_rules! tree_settings {
             /// scikit-learn's share of the rows (a float) is not taken.
             #[track_caller]
             pub fn min_samples_split(mut self, min_samples_split: usize) -> Self {
-                let name: &str = "min_samples_split";
-                check(min_samples_split >= 2, name, min_samples_split, "2 or more");
                 self.$($params).+.min_samples_split = min_samples_split;
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
 
@@ -1065,9 +1103,8 @@ macro_rules! tree_settings {
             /// [`Self::min_samples_split`].
             #[track_caller]
             pub fn min_samples_leaf(mut self, min_samples_leaf: usize) -> Self {
-                let name: &str = "min_samples_leaf";
-                check(min_samples_leaf >= 1, name, min_samples_leaf, "1 or more");
                 self.$($params).+.min_samples_leaf = min_samples_leaf;
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
 
@@ -1092,8 +1129,8 @@ macro_rules! tree_settings {
             /// weighted by the node's share of the rows. Default 0.
             #[track_caller]
             pub fn min_impurity_decrease(mut self, min_impurity_decrease: f64) -> Self {
-                crate::models::at_least_zero("min_impurity_decrease", min_impurity_decrease);
                 self.$($params).+.min_impurity_decrease = min_impurity_decrease;
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
 
@@ -1102,8 +1139,8 @@ macro_rules! tree_settings {
             /// Default: no limit.
             #[track_caller]
             pub fn max_leaf_nodes(mut self, max_leaf_nodes: usize) -> Self {
-                check(max_leaf_nodes >= 2, "max_leaf_nodes", max_leaf_nodes, "2 or more");
                 self.$($params).+.max_leaf_nodes = Some(max_leaf_nodes);
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
 
@@ -1115,8 +1152,8 @@ macro_rules! tree_settings {
             /// cost of larger histograms. A text feature has at most 255 categories.
             #[track_caller]
             pub fn max_bins(mut self, max_bins: usize) -> Self {
-                check((2..=65_535).contains(&max_bins), "max_bins", max_bins, "2 to 65,535");
                 self.$($params).+.max_bins = max_bins;
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
         }
@@ -1124,16 +1161,19 @@ macro_rules! tree_settings {
 }
 pub(crate) use tree_settings;
 
+const CLASS_CRITERIA: &[&str] = &["gini", "entropy", "log_loss"];
+const NUMBER_CRITERIA: &[&str] = &["squared_error"];
+
 /// What a classifier's criterion may be, checked at the caller's line.
 #[track_caller]
 pub(crate) fn class_criterion(criterion: &str) -> String {
-    one_of("criterion", criterion, &["gini", "entropy", "log_loss"]).or_fatal()
+    one_of("criterion", criterion, CLASS_CRITERIA).or_fatal()
 }
 
 /// What a regressor's criterion may be, checked at the caller's line.
 #[track_caller]
 pub(crate) fn number_criterion(criterion: &str) -> String {
-    one_of("criterion", criterion, &["squared_error"]).or_fatal()
+    one_of("criterion", criterion, NUMBER_CRITERIA).or_fatal()
 }
 
 /// The classes of a classifier's target and what a tree sums for it.
@@ -1280,7 +1320,8 @@ impl DecisionTreeClassifier {
     /// the node, keeping the best of those (scikit-learn's `ExtraTree`).
     #[track_caller]
     pub fn splitter(mut self, splitter: &str) -> Self {
-        self.params.splitter = crate::preprocess::one_of("splitter", splitter, &["best", "random"]).or_fatal();
+        self.params.splitter = splitter.into();
+        self.params.check_shared().or_fatal();
         self
     }
 
@@ -1370,7 +1411,7 @@ impl Model for DecisionTreeClassifier {
         target: &str,
         weights: &[f32],
     ) -> Option<Result<(), ModelError>> {
-        Some(self.train(dataset, target, Some(weights)))
+        Some(crate::models::check_weights(dataset, weights).and_then(|()| self.train(dataset, target, Some(weights))))
     }
 
     fn params(&self) -> Value {
@@ -1393,7 +1434,9 @@ impl Model for DecisionTreeClassifier {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: Params = serde_json::from_value(params)?;
+        params.check(true, false)?;
+        self.params = params;
         Ok(())
     }
 
@@ -1549,7 +1592,8 @@ impl DecisionTreeRegressor {
     /// the node, keeping the best of those (scikit-learn's `ExtraTree`).
     #[track_caller]
     pub fn splitter(mut self, splitter: &str) -> Self {
-        self.params.splitter = crate::preprocess::one_of("splitter", splitter, &["best", "random"]).or_fatal();
+        self.params.splitter = splitter.into();
+        self.params.check_shared().or_fatal();
         self
     }
 
@@ -1607,7 +1651,7 @@ impl Model for DecisionTreeRegressor {
         target: &str,
         weights: &[f32],
     ) -> Option<Result<(), ModelError>> {
-        Some(self.train(dataset, target, Some(weights)))
+        Some(crate::models::check_weights(dataset, weights).and_then(|()| self.train(dataset, target, Some(weights))))
     }
 
     fn params(&self) -> Value {
@@ -1630,7 +1674,9 @@ impl Model for DecisionTreeRegressor {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: Params = serde_json::from_value(params)?;
+        params.check(false, false)?;
+        self.params = params;
         Ok(())
     }
 
@@ -1944,6 +1990,22 @@ pub(crate) mod tests {
         assert_eq!(model.tree_.feature(), [0, -1, -1]);
         assert_eq!(model.tree_.threshold()[0], 3.5);
         assert_eq!(model.feature_importances_, [1.0]);
+    }
+
+    #[test]
+    fn a_threshold_is_the_middle_of_the_float32_values() {
+        // scikit-learn: DecisionTreeRegressor().fit([[8.7], [8.9]], [0, 1]).tree_.threshold[0]
+        // is 8.799999713897705, and it predicts 1 for 8.8 (float32 8.800000190734863).
+        let ds: Dataset = Dataset::new(df!("x" => [8.7, 8.9], "y" => [0.0, 1.0]).unwrap(), "");
+        let mut model: DecisionTreeRegressor = DecisionTreeRegressor::new();
+        model.fit(&ds, "y");
+        assert_eq!(model.tree_.threshold()[0], 8.799999713897705);
+        let new: Dataset = Dataset::new(df!("x" => [8.8]).unwrap(), "");
+        assert_eq!(model.predict(&new).f64().unwrap().get(0), Some(1.0));
+        // Two values that are one float32 keep the float64 middle, so they stay apart.
+        let close: Dataset = Dataset::new(df!("x" => [1.0, 1.0 + 1e-12], "y" => [0.0, 1.0]).unwrap(), "");
+        model.fit(&close, "y");
+        assert_eq!(model.predict(&close).f64().unwrap().to_vec(), [Some(0.0), Some(1.0)]);
     }
 
     #[test]

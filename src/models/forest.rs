@@ -19,7 +19,7 @@ use crate::{
     error::warn,
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, check,
+        Classifier, Model, ModelError, Regressor, rule,
         design::{CHUNK, column},
         hist::{Bins, Grown, Target, feature, grow},
         tree::{
@@ -44,6 +44,18 @@ struct Params {
 }
 
 impl Params {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self, classifier: bool) -> Result<(), ModelError> {
+        self.check_shared()?;
+        self.tree.check(classifier, true)
+    }
+
+    /// The rules of [`forest_settings`]' own settings.
+    fn check_shared(&self) -> Result<(), ModelError> {
+        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        self.max_samples.map_or(Ok(()), |m| share("max_samples", m))
+    }
+
     fn new(criterion: &str, max_features: MaxFeatures) -> Self {
         Self {
             n_estimators: 100,
@@ -277,8 +289,8 @@ macro_rules! forest_settings {
             /// The number of trees. Default 100.
             #[track_caller]
             pub fn n_estimators(mut self, n_estimators: usize) -> Self {
-                check(n_estimators > 0, "n_estimators", n_estimators, "1 or more");
                 self.params.n_estimators = n_estimators;
+                crate::error::OrFatal::or_fatal(self.params.check_shared());
                 self
             }
 
@@ -302,8 +314,8 @@ macro_rules! forest_settings {
             /// Default: as many as there are rows. A count (scikit-learn's int) is not taken.
             #[track_caller]
             pub fn max_samples(mut self, max_samples: f64) -> Self {
-                share("max_samples", max_samples);
                 self.params.max_samples = Some(max_samples);
+                crate::error::OrFatal::or_fatal(self.params.check_shared());
                 self
             }
         }
@@ -443,7 +455,9 @@ impl Model for $name {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: Params = serde_json::from_value(params)?;
+        params.check(true)?;
+        self.params = params;
         Ok(())
     }
 
@@ -680,7 +694,9 @@ impl Model for $name {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        self.params = serde_json::from_value(params)?;
+        let params: Params = serde_json::from_value(params)?;
+        params.check(false)?;
+        self.params = params;
         Ok(())
     }
 

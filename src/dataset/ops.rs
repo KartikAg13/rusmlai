@@ -15,7 +15,7 @@ use polars::prelude::{
 };
 
 use crate::{
-    dataset::{Dataset, clean::Scalar, error::DatasetError},
+    dataset::{Dataset, clean::Value, error::DatasetError},
     error::OrFatal,
     plot::heat::pearson,
     utils::col,
@@ -750,8 +750,9 @@ impl Dataset {
     }
 
     /// The Pearson correlation of each pair of number and true / false columns, on the rows
-    /// where both have a value: a first column `column` names the rows, then one column per
-    /// column. (pandas: `df.corr(numeric_only=True)`)
+    /// where both have a value: a first column `column` names the rows (`column_` when a
+    /// column is already called `column`, and so on), then one column per column. (pandas:
+    /// `df.corr(numeric_only=True)`)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -778,7 +779,8 @@ impl Dataset {
         self.try_corr().or_fatal()
     }
 
-    fn try_corr(&self) -> Result<Dataset, DatasetError> {
+    /// [`Dataset::corr`] that returns an error instead of panicking.
+    pub fn try_corr(&self) -> Result<Dataset, DatasetError> {
         let names: Vec<String> = self.numeric();
         let n: usize = names.len();
         let pairs: Vec<Expr> = (0..n)
@@ -790,7 +792,11 @@ impl Dataset {
             let name: String = format!("{},{}", i.min(j), i.max(j));
             Ok(rs.column(&name)?.f64()?.get(0).unwrap_or(f64::NAN).clamp(-1.0, 1.0))
         };
-        let mut columns: Vec<Column> = vec![Column::new("column".into(), names.as_slice())];
+        let mut label: String = "column".into();
+        while self.columns().contains(&label) {
+            label.push('_');
+        }
+        let mut columns: Vec<Column> = vec![Column::new(label.into(), names.as_slice())];
         for (j, name) in names.iter().enumerate() {
             let values: Vec<f64> = (0..n).map(|i| r(i, j)).collect::<Result<_, _>>()?;
             columns.push(Column::new(name.into(), values));
@@ -829,8 +835,9 @@ impl Dataset {
         Ok(self.reshaped(frame, |_| false))
     }
 
-    /// The `n` rows with the largest values of `column`, largest first; ties keep their order
-    /// and missing values are left out. (pandas: `df.nlargest(3, "cgpa")`)
+    /// The `n` rows with the largest values of `column`, largest first; ties keep their order.
+    /// When fewer than `n` rows have a value, the rows with none follow, in row order, as in
+    /// pandas. (pandas: `df.nlargest(3, "cgpa")`)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -855,13 +862,19 @@ impl Dataset {
         self.try_top(n, column, false)
     }
 
-    /// The first `n` rows with a value in `column`, sorted by it.
+    /// The first `n` rows with a value in `column`, sorted by it, then the rows without one.
     fn try_top(&self, n: usize, column: &str, ascending: bool) -> Result<Dataset, DatasetError> {
-        Ok(self.try_query(self.present(column)?)?.try_sort_values(&[column], &[ascending])?.iloc(0..n))
+        let present: Expr = self.present(column)?;
+        let top: Dataset = self.try_query(present.clone())?.try_sort_values(&[column], &[ascending])?.iloc(0..n);
+        match top.height() < n {
+            true => Dataset::try_concat(&[&top, &self.try_query(present.not())?.iloc(0..n - top.height())]),
+            false => Ok(top),
+        }
     }
 
     /// The `n` rows with the smallest values of `column`, smallest first; ties keep their
-    /// order and missing values are left out. (pandas: `df.nsmallest(3, "age")`)
+    /// order, and missing values come last as in [`Dataset::nlargest`]. (pandas:
+    /// `df.nsmallest(3, "age")`)
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -1051,12 +1064,12 @@ impl Dataset {
     /// assert ds.replace({"age": {19: 18}})["age"][0] == 18
     /// ```
     #[track_caller]
-    pub fn replace(&self, column: &str, pairs: &[(Scalar, Scalar)]) -> Dataset {
+    pub fn replace(&self, column: &str, pairs: &[(Value, Value)]) -> Dataset {
         self.try_replace(column, pairs).or_fatal()
     }
 
     /// [`Dataset::replace`], or the unknown column, or values Polars can't compare with it.
-    pub fn try_replace(&self, column: &str, pairs: &[(Scalar, Scalar)]) -> Result<Dataset, DatasetError> {
+    pub fn try_replace(&self, column: &str, pairs: &[(Value, Value)]) -> Result<Dataset, DatasetError> {
         self.column(column)?;
         // Built inside out, so the first pair that matches wins and every test reads the old value.
         let mut changed: Expr = col(column);
@@ -1275,6 +1288,25 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn corr_names_its_label_column_apart_from_the_data() {
+        // pandas: pd.DataFrame({"column": [1, 2], "y": [3, 5]}).corr() is a 2 × 2 of ones.
+        let ds: Dataset = Dataset::new(df!("column" => [1.0, 2.0], "y" => [3.0, 5.0]).unwrap(), "");
+        let corr: Dataset = ds.try_corr().unwrap();
+        assert_eq!(corr.columns(), ["column_", "column", "y"]);
+        assert_eq!(corr.to_list("y"), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn top_rows_put_missing_values_last() {
+        // pandas: pd.DataFrame({"x": [2.0, None, 1.0, np.nan]}).nlargest(4, "x").index == [0, 2, 1, 3]
+        let ds: Dataset = Dataset::new(df!("id" => [0, 1, 2, 3], "x" => [Some(2.0), None, Some(1.0), Some(f64::NAN)]).unwrap(), "");
+        assert_eq!(ds.nlargest(4, "x").to_list("id"), [0.0, 2.0, 1.0, 3.0]);
+        assert_eq!(ds.nsmallest(3, "x").to_list("id"), [2.0, 0.0, 1.0]);
+        assert_eq!(ds.nlargest(2, "x").to_list("id"), [0.0, 2.0]);
+        assert_eq!(ds.nlargest(0, "x").height(), 0);
+    }
 
     /// A NaN, a null and a true / false column, which students.csv does not have.
     fn messy() -> Dataset {

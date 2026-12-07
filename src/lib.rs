@@ -69,7 +69,7 @@ pub mod prelude {
     pub use crate::{
         dataset::{
             Dataset,
-            clean::Scalar,
+            clean::Value,
             error::DatasetError,
             read::{
                 read_excel, read_parquet, read_sql, try_read_excel, try_read_parquet, try_read_sql,
@@ -84,11 +84,11 @@ pub mod prelude {
         metrics::{
             accuracy_score, average_precision_score, balanced_accuracy_score, calibration_curve,
             classification_report, confusion_matrix, f1_score, log_loss, precision_score,
-            recall_score, try_classification_report, try_f1_score, try_precision_score,
+            recall_score, try_accuracy_score, try_classification_report, try_f1_score, try_precision_score,
             try_recall_score, mean_absolute_error, mean_squared_error,
             precision_recall_curve, r2_score, roc_auc_score, roc_curve, root_mean_squared_error,
             try_average_precision_score, try_calibration_curve, try_confusion_matrix,
-            try_precision_recall_curve,
+            try_log_loss, try_precision_recall_curve,
         },
         models::{
             AdaBoostClassifier, BaggingClassifier, BaggingRegressor, Classifier, DecisionTreeClassifier,

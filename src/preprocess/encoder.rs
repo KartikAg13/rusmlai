@@ -2,15 +2,15 @@
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    DataFrame, DataType, Expr, IntoLazy, NULL, NamedFrom, Series, SortMultipleOptions, concat_str, len,
-    lit, when,
+    BooleanChunked, ChunkFull, Column, DataFrame, DataType, Expr, Field, IntoColumn, IntoLazy, NULL, NamedFrom, PolarsResult, Series,
+    SortMultipleOptions, concat_str, len, lit, when,
 };
 
 use crate::utils::col;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::OrFatal,
-    preprocess::{Exprs, PreprocessError, Transform, apply, identity, not_empty, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, apply, finite, identity, one_of},
 };
 
 /// The categories of `column` with their row counts, sorted like scikit-learn: text by name,
@@ -31,7 +31,7 @@ fn learn_counts(dataset: &Dataset, column: &str) -> Result<Vec<(String, u64)>, P
                 .dataframe
                 .clone()
                 .lazy()
-                .select([col(column)])
+                .select([nan_as_null(col(column))])
                 .drop_nulls(None)
                 .group_by([col(column)])
                 .agg([len().alias("\0count")])
@@ -178,10 +178,10 @@ fn check_rare(min_frequency: Option<f64>, max_categories: Option<usize>) {
     }
 }
 
-/// `text` mapped from `old[i]` to `new[i]`. A value not in `old` gets `default`, or fails the
-/// query when there is none. A null stays null.
-pub(crate) fn lookup(text: Expr, old: &[String], new: Vec<f64>, default: Option<f64>) -> Expr {
-    let text: Expr = as_learned(text, old);
+/// `value` as text, mapped from `old[i]` to `new[i]`. A value not in `old` gets `default`, or
+/// fails the query when there is none. A null or NaN stays null.
+pub(crate) fn lookup(value: Expr, old: &[String], new: Vec<f64>, default: Option<f64>) -> Expr {
+    let text: Expr = as_learned(nan_as_null(value), old);
     let old: Series = Series::new("".into(), old);
     let new: Series = Series::new("".into(), new);
     let mapped: Expr = text.clone().replace_strict(
@@ -196,22 +196,50 @@ pub(crate) fn lookup(text: Expr, old: &[String], new: Vec<f64>, default: Option<
         .otherwise(mapped)
 }
 
-/// `text` (a column cast to text) written as the `learned` categories are, so that a number
-/// matches its category whatever its type, as scikit-learn compares values: the float 1.0
-/// ("1.0") matches the category "1" learned from integers, and the integer 1 the category "1.0"
-/// learned from floats. Categories that are not all numbers match as they are written, and a
+/// `column` with NaN as null in a float column: NaN counts as missing, as a null does (pandas
+/// and scikit-learn see both as NaN, one missing value).
+pub(crate) fn nan_to_null(column: Column) -> PolarsResult<Column> {
+    if !column.dtype().is_float() {
+        return Ok(column);
+    }
+    let series: &Series = column.as_materialized_series();
+    let nulls: Series = Series::full_null(series.name().clone(), series.len(), series.dtype());
+    Ok(series.zip_with(&series.is_not_nan()?, &nulls)?.into_column())
+}
+
+/// [`nan_to_null`] in a query, where the column's type is known only when it runs.
+pub(crate) fn nan_as_null(value: Expr) -> Expr {
+    value.map(nan_to_null, |_, field| Ok(field.clone()))
+}
+
+/// `value` as text, a number written as the `learned` categories are, so that it matches its
+/// category whatever its type, as scikit-learn compares values: the float 1.0 ("1.0") matches
+/// the category "1" learned from integers, the integer 1 the category "1.0" learned from
+/// floats, and -0.0 the category 0.0. Text matches as it is written ("1.0" is not "1"), and a
 /// float that is not whole never becomes an integer.
-pub(crate) fn as_learned(text: Expr, learned: &[String]) -> Expr {
+pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
+    let text: Expr = value.clone().cast(DataType::String);
     let whole: bool = !learned.is_empty() && learned.iter().all(|c| c.parse::<i64>().is_ok());
     let floats: bool = !whole && !learned.is_empty() && learned.iter().all(|c| c.parse::<f64>().is_ok());
+    if !whole && !floats {
+        return text;
+    }
+    // Whether the column is a number, known only when the query runs.
+    let number: Expr = value.map(
+        |c: Column| Ok(BooleanChunked::full(c.name().clone(), c.dtype().is_primitive_numeric(), c.len()).into_column()),
+        |_, field| Ok(Field::new(field.name().clone(), DataType::Boolean)),
+    );
     if whole {
-        let float: Expr = text.clone().str().ends_with(lit(".0"));
+        let text: Expr = when(number.clone().and(text.clone().eq(lit("-0.0")))).then(lit("0.0")).otherwise(text);
+        let float: Expr = number.and(text.clone().str().ends_with(lit(".0")));
         when(float).then(text.clone().str().strip_suffix(lit(".0"))).otherwise(text)
-    } else if floats {
-        let integer: Expr = text.clone().str().contains(lit(r"^-?[0-9]+$"), true);
-        when(integer).then(concat_str([text.clone(), lit(".0")], "", false)).otherwise(text)
     } else {
-        text
+        // Polars learns -0.0 and 0.0 as one category, named after the first it meets.
+        let learned_zero: &str = if learned.iter().any(|c| c == "-0.0") { "-0.0" } else { "0.0" };
+        let integer: Expr = number.clone().and(text.clone().str().contains(lit(r"^-?[0-9]+$"), true));
+        let text: Expr = when(integer).then(concat_str([text.clone(), lit(".0")], "", false)).otherwise(text);
+        let zero: Expr = text.clone().eq(lit("-0.0")).or(text.clone().eq(lit("0.0")));
+        when(number.and(zero)).then(lit(learned_zero)).otherwise(text)
     }
 }
 
@@ -219,7 +247,7 @@ pub(crate) fn as_learned(text: Expr, learned: &[String]) -> Expr {
 ///
 /// `fit` reads the cached categories and sorts them by name, as scikit-learn does. Numeric codes
 /// have no cached categories, so `fit` reads their distinct values and sorts them as numbers. A
-/// null stays null.
+/// null or NaN stays null.
 ///
 /// - `categories(..)`: your own categories and order, one list per column.
 /// - `handle_unknown`: what `transform` does with a category that `fit` never saw: `"error"`
@@ -354,7 +382,7 @@ fn check_lists(order: &[Vec<String>], columns: usize) -> Result<(), PreprocessEr
 
 impl Transform for OneHotEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "OneHotEncoder")?;
+        finite(dataset, "OneHotEncoder")?;
         let columns: Vec<String> = dataset.columns();
         check_lists(&self.order, columns.len())?;
         let strict: bool = self.handle_unknown == "error";
@@ -412,7 +440,7 @@ impl Transform for OneHotEncoder {
             // Polars computes it once for all the 0/1 columns, which then only compare numbers
             // (one lookup per 0/1 column took 145 ms on 630,000 rows x 7 columns; this takes 68).
             let place: Expr = lookup(
-                expr.clone().cast(DataType::String),
+                expr.clone(),
                 names,
                 places.clone(),
                 unknown,
@@ -442,7 +470,7 @@ impl Transform for OneHotEncoder {
 /// By default the order is sorted, like [`OneHotEncoder`]. `categories` gives your own order,
 /// one list per column, for categories that have a natural order.
 ///
-/// - A null stays null, or gets the code `encoded_missing_value(..)`.
+/// - A null or NaN stays null, or gets the code `encoded_missing_value(..)`.
 /// - A category that `fit` never saw fails `transform`, unless
 ///   `handle_unknown("use_encoded_value")` and `unknown_value(..)` give it a code.
 /// - `min_frequency` and `max_categories` give every rare category one code, the last one.
@@ -530,7 +558,7 @@ impl OrdinalEncoder {
         self
     }
 
-    /// The code of a null. By default a null stays null (scikit-learn's NaN).
+    /// The code of a null or NaN. By default it stays null (scikit-learn's NaN).
     pub fn encoded_missing_value(mut self, code: f64) -> Self {
         self.encoded_missing_value = Some(code);
         self
@@ -556,7 +584,7 @@ impl OrdinalEncoder {
 
 impl Transform for OrdinalEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "OrdinalEncoder")?;
+        finite(dataset, "OrdinalEncoder")?;
         let encoded: bool = self.handle_unknown == "use_encoded_value";
         if encoded != self.unknown_value.is_some() {
             return Err(PreprocessError::InvalidOption {
@@ -597,8 +625,7 @@ impl Transform for OrdinalEncoder {
                             column: name.clone(),
                         })?;
                 let (codes, _) = places(names, &self.infrequent_categories_[name]);
-                let text: Expr = expr.clone().cast(DataType::String);
-                let mut coded: Expr = lookup(text, names, codes, self.unknown_value);
+                let mut coded: Expr = lookup(expr.clone(), names, codes, self.unknown_value);
                 if let Some(code) = self.encoded_missing_value {
                     coded = coded.fill_null(lit(code));
                 }
@@ -730,7 +757,7 @@ impl Transform for LabelEncoder {
         Ok(inputs
             .iter()
             .map(|(name, expr)| {
-                let coded: Expr = as_learned(expr.clone().cast(DataType::String), &self.classes_).replace_strict(
+                let coded: Expr = as_learned(expr.clone(), &self.classes_).replace_strict(
                     lit(classes.clone()),
                     lit(codes.clone()),
                     None::<Expr>,
@@ -750,7 +777,7 @@ impl Transform for LabelEncoder {
 /// `fit` reads the counts from the cached stats, so it makes no pass over the data (a column
 /// with more distinct values than the stats keep is counted in one query). `normalize(true)`
 /// gives the share of the non-null rows instead of the count, like `value_counts(normalize=True)`.
-/// A category `fit` never saw counts 0 (pandas gives NaN); a null stays null.
+/// A category `fit` never saw counts 0 (pandas gives NaN); a null or NaN stays null.
 ///
 /// ```
 /// use rusmlai::prelude::*;
@@ -762,7 +789,9 @@ impl Transform for LabelEncoder {
 /// assert_eq!(column[..3], [3.0, 1.0, 3.0]);
 /// assert!(column[3].is_nan() && column[4] == 3.0);
 /// let new = Dataset::new(df!("city" => ["b", "z"]).unwrap(), "");
-/// assert_eq!(CountEncoder::new().normalize(true).fit(&ds).transform(&new).to_list("city"), [0.25, 0.0]);
+/// let mut shares = CountEncoder::new().normalize(true);
+/// shares.fit(&ds);
+/// assert_eq!(shares.transform(&new).to_list("city"), [0.25, 0.0]);
 /// ```
 ///
 /// Python:
@@ -797,18 +826,11 @@ impl CountEncoder {
         self.normalize = normalize;
         self
     }
-
-    /// [`Transform::fit`] that returns the encoder, for chaining.
-    #[track_caller]
-    pub fn fit(mut self, dataset: &Dataset) -> Self {
-        Transform::fit(&mut self, dataset);
-        self
-    }
 }
 
 impl Transform for CountEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "CountEncoder")?;
+        finite(dataset, "CountEncoder")?;
         self.counts_.clear();
         for name in dataset.columns() {
             let mut counts: Vec<(String, u64)> = learn_counts(dataset, &name)?;
@@ -831,7 +853,7 @@ impl Transform for CountEncoder {
                 })?;
                 let names: Vec<String> = counts.iter().map(|(n, _)| n.clone()).collect();
                 let values: Vec<f64> = counts.iter().map(|(_, c)| *c).collect();
-                Ok((name.clone(), lookup(expr.clone().cast(DataType::String), &names, values, Some(0.0))))
+                Ok((name.clone(), lookup(expr.clone(), &names, values, Some(0.0))))
             })
             .collect()
     }
@@ -1087,5 +1109,32 @@ mod tests {
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
         ordinal.fit(&codes);
         assert_eq!(values(&ordinal.transform(&codes), "c"), [Some(0.0), Some(1.0)]);
+        // Text learned from text: "0.0" is not "0" (scikit-learn: an unknown category).
+        let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
+        ordinal.fit(&Dataset::new(df!("c" => ["0", "1"]).unwrap(), ""));
+        assert!(ordinal.try_transform(&Dataset::new(df!("c" => ["0.0", "1"]).unwrap(), "")).is_err());
+        // -0.0 is 0.0, whichever of the two was learned.
+        let zeros: Dataset = Dataset::new(df!("c" => [-0.0f64, 0.0, 1.0]).unwrap(), "");
+        for fit in [&ints, &floats, &zeros] {
+            let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
+            ordinal.fit(fit);
+            assert_eq!(values(&ordinal.transform(&zeros), "c"), [Some(0.0), Some(0.0), Some(1.0)]);
+        }
+    }
+
+    #[test]
+    fn nan_is_missing_as_a_null_is() {
+        // NaN is no category: it stays null, or gets the missing code, as a null does.
+        let ds: Dataset = Dataset::new(df!("c" => [Some(1.0), Some(f64::NAN), None, Some(1.0), Some(-f64::NAN)]).unwrap(), "");
+        let mut onehot: OneHotEncoder = OneHotEncoder::new();
+        onehot.fit(&ds);
+        assert_eq!(onehot.categories_["c"], ["1.0"]);
+        assert_eq!(values(&onehot.transform(&ds), "c_1.0"), [Some(1.0), None, None, Some(1.0), None]);
+        let mut ordinal: OrdinalEncoder = OrdinalEncoder::new().encoded_missing_value(-1.0);
+        ordinal.fit(&ds);
+        assert_eq!(values(&ordinal.transform(&ds), "c"), [Some(0.0), Some(-1.0), Some(-1.0), Some(0.0), Some(-1.0)]);
+        let mut counts: CountEncoder = CountEncoder::new();
+        counts.fit(&ds);
+        assert_eq!(values(&counts.transform(&ds), "c"), [Some(2.0), None, None, Some(2.0), None]);
     }
 }

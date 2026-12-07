@@ -11,7 +11,7 @@ use polars::prelude::{DataType as Dtype, Expr, IntoColumn, lit, when};
 use crate::{
     dataset::Dataset,
     error::OrFatal,
-    preprocess::{Exprs, PreprocessError, Transform, encoder::lookup},
+    preprocess::{Exprs, PreprocessError, Transform, apply, encoder::{lookup, nan_as_null, nan_to_null}, finite, identity, no_infinity},
     models::{
         ModelError, check,
         folds::{KFold, StratifiedKFold},
@@ -177,7 +177,7 @@ impl TargetEncoder {
     /// Default: scikit-learn's `"auto"`, the empirical Bayes weight.
     #[track_caller]
     pub fn smooth(mut self, smooth: f64) -> Self {
-        at_least_zero("smooth", smooth);
+        at_least_zero("smooth", smooth).or_fatal();
         self.smooth = Some(smooth);
         self
     }
@@ -249,23 +249,11 @@ impl TargetEncoder {
         if self.encodings_.is_empty() {
             return Err(ModelError::NotFitted { model: "TargetEncoder" });
         }
-        let encoded: Vec<Vec<Vec<f64>>> = THREAD_POOL.install(|| {
-            (self.feature_names_in_.par_iter())
-                .map(|name| {
-                    let place: PlHashMap<Option<&str>, usize> = (self.categories_[name].iter().enumerate())
-                        .map(|(i, c)| (c.as_deref(), i))
-                        .collect();
-                    let text = dataset.column(name)?.cast(&DataType::String)?;
-                    let text = text.str()?;
-                    Ok((self.encodings_[name].iter().zip(&self.target_mean_))
-                        .map(|(encoding, m)| {
-                            text.iter().map(|v| place.get(&v).map_or(*m, |i| encoding[*i])).collect()
-                        })
-                        .collect())
-                })
-                .collect::<Result<_, ModelError>>()
-        })?;
-        self.output(dataset, encoded)
+        // The lookup a `ColumnTransformer` runs, so a number matches its category whatever
+        // its type (the integer 1 is the float 1.0). Only the encoded columns must be finite.
+        let outputs: Exprs = self.exprs(&identity(dataset))?;
+        no_infinity(dataset, &outputs, "TargetEncoder")?;
+        Ok(apply(dataset, &outputs)?)
     }
 
     /// Cross-fitted encodings of the training rows: each fold encoded by the other folds,
@@ -332,6 +320,8 @@ impl TargetEncoder {
         if names.is_empty() {
             return Err(ModelError::NoFeatures { target: target.into() });
         }
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        finite(&dataset.try_select(&refs)?, "TargetEncoder")?; // scikit-learn: "Input X contains infinity"
         let y: Target = target_columns(dataset, target, &self.target_type)?;
         let codes: Vec<Codes> = THREAD_POOL.install(|| {
             names.par_iter().map(|name| codes(dataset, name)).collect::<Result<_, ModelError>>()
@@ -413,8 +403,13 @@ impl Transform for TargetEncoder {
     fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
         let mut frame: DataFrame = dataset.dataframe().clone();
         frame.with_column(y.clone().with_name(TARGET.into()).into_column())?;
-        let encoded: Dataset = TargetEncoder::try_fit_transform(self, &Dataset::new(frame, ""), TARGET)
-            .map_err(|e| PreprocessError::Step(e.to_string()))?;
+        // Every column the step is given is encoded, numbers too, as in scikit-learn; the
+        // setting stays as it was.
+        let all: Vec<String> = if self.columns.is_empty() { dataset.columns() } else { self.columns.clone() };
+        let columns: Vec<String> = std::mem::replace(&mut self.columns, all);
+        let encoded = TargetEncoder::try_fit_transform(self, &Dataset::new(frame, ""), TARGET);
+        self.columns = columns;
+        let encoded: Dataset = encoded.map_err(|e| PreprocessError::Step(e.to_string()))?;
         Ok(Some(encoded.try_drop(&[TARGET])?))
     }
 
@@ -437,10 +432,11 @@ impl Transform for TargetEncoder {
             let categories: &[Option<String>] = &self.categories_[name];
             // The categories are sorted with a missing value last.
             let known: Vec<String> = categories.iter().flatten().cloned().collect();
+            let expr: Expr = nan_as_null(expr.clone());
             let text: Expr = expr.clone().cast(Dtype::String);
             for (i, (encoding, mean)) in per_class.iter().zip(&self.target_mean_).enumerate() {
                 let missing: f64 = encoding.get(known.len()).copied().unwrap_or(*mean);
-                let mapped: Expr = lookup(text.clone(), &known, encoding[..known.len()].to_vec(), Some(*mean));
+                let mapped: Expr = lookup(expr.clone(), &known, encoding[..known.len()].to_vec(), Some(*mean));
                 let named: String = match per_class.len() {
                     1 => name.clone(),
                     _ => format!("{name}_{}", self.classes_[i]),
@@ -464,6 +460,7 @@ fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<
         Err(ModelError::ContinuousTarget { column: target.into(), value: f64::NAN })
     } else {
         label_target(dataset, target)
+            .and_then(|l| crate::models::two_classes(&l.0, target).map(|()| l))
     };
     if let Ok((classes, _)) = &labels {
         let two: bool = classes.len() == 2;
@@ -501,9 +498,10 @@ fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<
     }
 }
 
-/// A column's categories, sorted as text with a missing value last, and each row's code.
+/// A column's categories, sorted as text with a missing value (null or NaN) last, and each
+/// row's code.
 fn codes(dataset: &Dataset, name: &str) -> Result<Codes, ModelError> {
-    let text = dataset.column(name)?.cast(&DataType::String)?;
+    let text = nan_to_null(dataset.column(name)?.clone())?.cast(&DataType::String)?;
     let text = text.str()?;
     let mut seen: PlHashMap<Option<&str>, u32> = PlHashMap::default();
     let first: Vec<u32> = text
@@ -654,5 +652,63 @@ mod tests {
         let y: Series = ds.dataframe().column("y").unwrap().as_materialized_series().clone();
         let error: String = before.try_fit_with_target(&ds.drop(&["y"]), &y).unwrap_err().to_string();
         assert!(error.contains("last step of its add"), "{error}");
+    }
+
+    #[test]
+    fn numbers_match_their_category_whatever_their_type() {
+        // TargetEncoder(target_type="continuous", smooth=0.0).fit([[0], [0], [1], [1]], y)
+        // .transform([[0.0], [1.0]]) == [[0.0], [10.0]], and the same for [-0.0, 1.0].
+        let fit: Dataset = Dataset::new(df!("c" => [0i64, 0, 1, 1], "y" => [0.0, 0.0, 10.0, 10.0]).unwrap(), "");
+        let mut te: TargetEncoder = TargetEncoder::new().target_type("continuous").smooth(0.0).columns(&["c"]);
+        te.fit(&fit, "y");
+        for c in [[0.0, 1.0], [-0.0, 1.0]] {
+            assert_eq!(te.transform(&Dataset::new(df!("c" => c).unwrap(), "")).to_list("c"), [0.0, 10.0]);
+        }
+        // In a ColumnTransformer every column given is encoded, numbers too.
+        let x: Dataset = fit.drop(&["y"]);
+        let mut ct = crate::preprocess::ColumnTransformer::new()
+            .add("te", &["c"], crate::steps![TargetEncoder::new().target_type("continuous").smooth(0.0).cv(2)]);
+        let y: Series = fit.dataframe().column("y").unwrap().as_materialized_series().clone();
+        ct.try_fit_with_target(&x, &y).unwrap();
+        let out: Dataset = ct.transform(&x);
+        assert_eq!(out.to_list(&out.columns()[0]), [0.0, 0.0, 10.0, 10.0]);
+        // Infinity is refused, as in scikit-learn ("Input X contains infinity").
+        let inf: Dataset = Dataset::new(df!("c" => [0.0, f64::INFINITY], "y" => [0.0, 1.0]).unwrap(), "");
+        let error = TargetEncoder::new().target_type("continuous").columns(&["c"]).try_fit(&inf, "y").unwrap_err();
+        assert!(error.to_string().contains("infinity"), "{error}");
+        let error = te.try_transform(&inf).unwrap_err();
+        assert!(error.to_string().contains("infinity"), "{error}");
+    }
+
+    #[test]
+    fn nan_is_the_missing_category_as_a_null_is() {
+        // scikit-learn sees NaN and None as one missing category:
+        // TargetEncoder(target_type="continuous", smooth=0.0).fit(c, y).transform(c)
+        // == [0, 15, 15, 0, 15, 15] for c = [1, nan, None, 1, nan, None].
+        let both: Dataset = Dataset::new(
+            df!("c" => [Some(1.0), Some(f64::NAN), None, Some(1.0), Some(-f64::NAN), None], "y" => [0.0, 10.0, 20.0, 0.0, 10.0, 20.0]).unwrap(),
+            "",
+        );
+        let mut te: TargetEncoder = TargetEncoder::new().target_type("continuous").smooth(0.0).columns(&["c"]);
+        te.fit(&both, "y");
+        assert_eq!(te.transform(&both).to_list("c"), [0.0, 15.0, 15.0, 0.0, 15.0, 15.0]);
+        // Fit with nulls, transform NaN: the missing category's 30, not the mean.
+        let fit: Dataset = Dataset::new(
+            df!("c" => [Some(1.0), Some(1.0), None, None, Some(2.0), Some(2.0)], "y" => [0.0, 0.0, 30.0, 30.0, 20.0, 20.0]).unwrap(),
+            "",
+        );
+        te.fit(&fit, "y");
+        assert_eq!(te.transform(&Dataset::new(df!("c" => [f64::NAN, 1.0]).unwrap(), "")).to_list("c"), [30.0, 0.0]);
+        // Cross fitting with NaN: TargetEncoder(.., cv=2, shuffle=False) and
+        // (.., shuffle=True, random_state=42).fit_transform.
+        let nan: Dataset = Dataset::new(
+            df!("c" => [1.0, 1.0, f64::NAN, f64::NAN, 2.0, 2.0], "y" => [0.0, 0.0, 10.0, 10.0, 20.0, 20.0]).unwrap(),
+            "",
+        );
+        for (shuffle, want) in [(false, [50.0 / 3.0, 50.0 / 3.0, 10.0, 10.0, 10.0 / 3.0, 10.0 / 3.0]), (true, [40.0 / 3.0, 40.0 / 3.0, 20.0 / 3.0, 20.0 / 3.0, 20.0, 20.0])] {
+            let mut te: TargetEncoder = TargetEncoder::new().target_type("continuous").smooth(0.0).cv(2).shuffle(shuffle).columns(&["c"]);
+            let got: Vec<f64> = te.fit_transform(&nan, "y").to_list("c");
+            assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-12), "shuffle {shuffle}: {got:?}");
+        }
     }
 }

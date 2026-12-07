@@ -84,8 +84,8 @@ fn file(name: &str) -> PathBuf {
     dir.join(format!("{name}.model"))
 }
 
-/// Whether `load` reads back what `save` wrote. A stack's and a search's `save` write a file
-/// their `load` refuses ("not kept in the model cache"), so their round trip is not tested.
+/// Whether `load` reads back what `save` wrote. A stack's and a search's `save` refuse to
+/// write a file (tested in `stacking.rs`), so they have no round trip here.
 fn loads(name: &str) -> bool {
     !name.starts_with("Stacking") && !name.starts_with("GridSearchCV")
 }

@@ -89,8 +89,7 @@ fn trial<M: Model + Clone>(
     target: &str,
     scoring: &str,
 ) -> Result<Trial, ModelError> {
-    let mut copy: M = model.clone();
-    copy.set_run(None);
+    let mut copy: M = crate::models::fresh(model);
     copy.try_set_params(params.clone())?;
     let start: Instant = Instant::now();
     copy.try_train(train, target)?;
@@ -202,6 +201,20 @@ fn pointer(name: &str) -> String {
     match name.split_once("__") {
         Some((outer, inner)) => format!("/{outer}/params/{inner}"),
         None => format!("/{name}"),
+    }
+}
+
+/// Sets the setting `name` of `params` to `value`, adding it when `params()` left it out;
+/// `false` when its model is not there.
+fn set(params: &mut Value, name: &str, value: Value) -> bool {
+    let path: String = pointer(name);
+    let (parent, key): (&str, &str) = path.rsplit_once('/').unwrap_or_default();
+    match params.pointer_mut(parent).and_then(Value::as_object_mut) {
+        Some(object) => {
+            object.insert(key.into(), value);
+            true
+        }
+        None => false,
     }
 }
 
@@ -353,7 +366,17 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
         let values: Vec<Value> = values.into_iter().map(Into::into).collect();
         check(!values.is_empty(), "param_grid", name, "one value or more for each setting");
         let params: Value = self.estimator.params();
-        if params.pointer(&pointer(name)).is_none() {
+        // A setting at its default can be left out of `params()` (scikit-learn's own default
+        // there), so a name it lacks is one when a copy given one of the values shows it.
+        let known = |params: &Value| params.pointer(&pointer(name)).is_some();
+        let shown = |value: &Value| {
+            let mut copy: M = self.estimator.clone();
+            let mut tried: Value = params.clone();
+            set(&mut tried, name, value.clone()) && copy.try_set_params(tried).is_ok() && known(&copy.params())
+        };
+        // ponytail: a grid of only a left-out setting's default (`splitter: ["best"]`) is
+        // refused; list such settings per model if a search ever needs it.
+        if !known(&params) && !values.iter().any(shown) {
             let valid: String = names(&params).join(", ");
             Err::<(), ModelError>(ModelError::InvalidSetting {
                 setting: "param_grid",
@@ -418,9 +441,7 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
                 .flat_map(|(params, chosen)| {
                     values.iter().map(move |value| {
                         let (mut params, mut chosen) = (params.clone(), chosen.clone());
-                        if let Some(slot) = params.pointer_mut(&pointer(name)) {
-                            *slot = value.clone();
-                        }
+                        set(&mut params, name, value.clone());
                         chosen[name] = value.clone();
                         (params, chosen)
                     })
@@ -543,8 +564,7 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         self.best_params_ = candidates[best].1.clone();
         self.best_estimator_ = None;
         if self.refit {
-            let mut model: M = self.estimator.clone();
-            model.set_run(None);
+            let mut model: M = crate::models::fresh(&self.estimator);
             model.try_set_params(candidates[best].0.clone())?;
             model.try_fit(dataset, target)?;
             self.best_estimator_ = Some(model);
@@ -586,6 +606,11 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         ))
     }
 
+    /// A search is not saved: save its best model, `best_estimator_`.
+    fn try_save(&self, _: impl AsRef<std::path::Path>) -> Result<(), ModelError> {
+        Err(ModelError::CantSave { model: self.name(), hint: "save its best model, best_estimator_" })
+    }
+
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         let grid: IndexMap<String, Vec<Value>> =
             serde_json::from_value(params["param_grid"].clone())?;
@@ -593,6 +618,7 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         let scoring: String = serde_json::from_value(params["scoring"].clone())?;
         let refit: bool = serde_json::from_value(params["refit"].clone())?;
         check_scoring(&scoring)?;
+        cv.check()?;
         self.estimator
             .try_set_params(params["estimator"]["params"].clone())?;
         self.grid = grid.into_iter().collect();
@@ -691,6 +717,59 @@ mod tests {
         assert_eq!(ranks(&[f64::NAN, f64::NAN]), [1, 1]);
     }
 
+
+    #[test]
+    fn a_fitted_warm_model_scores_as_a_fresh_one() {
+        // scikit-learn clones: no fold starts from coefficients learned on its own rows.
+        let ds: Dataset = table();
+        let lasso = || crate::models::Lasso::new().alpha(0.01).max_iter(1).warm_start(true);
+        let cold: Vec<f64> = cross_val_score(&lasso(), &ds, "y", 3, "");
+        let mut fitted = lasso();
+        fitted.fit(&ds, "y");
+        let first: Vec<f64> = fitted.coef_.clone();
+        assert_eq!(cross_val_score(&fitted, &ds, "y", 3, ""), cold);
+        let oof = |m: &crate::models::Lasso| crate::models::cross_val_predict(m, &ds, "y", 3, "predict").to_list("y");
+        assert_eq!(oof(&fitted), oof(&lasso()));
+        let pipe = |m| crate::pipeline::Pipeline::new(crate::preprocess::ColumnTransformer::new().remainder("passthrough"), m);
+        let mut fitted_pipe = pipe(lasso());
+        fitted_pipe.fit(&ds, "y");
+        assert_eq!(cross_val_score(&fitted_pipe, &ds, "y", 3, ""), cold);
+        let mut search = GridSearchCV::new(fitted.clone()).param_grid("alpha", [0.01]).cv(3);
+        search.fit(&ds, "y");
+        assert_eq!(search.cv_results_.to_list("mean_test_score")[0], cold.iter().sum::<f64>() / 3.0);
+        // The user's own second fit still goes on from the first.
+        fitted.fit(&ds, "y");
+        assert_ne!(fitted.coef_, first);
+    }
+
+    #[test]
+    fn a_search_refuses_what_a_setter_refuses() {
+        let ds: Dataset = table();
+        let bad = GridSearchCV::new(crate::models::Ridge::new()).param_grid("alpha", [-1.0]).try_fit(&ds, "y");
+        assert!(matches!(bad, Err(ModelError::InvalidSetting { setting: "alpha", .. })), "{bad:?}");
+        let mut zero = GridSearchCV::new(crate::models::Ridge::new()).param_grid("alpha", [0.0, 1.0]);
+        zero.try_fit(&ds, "y").unwrap();
+        // A loaded file or a search goes through `try_set_params`, which checks too.
+        let mut tree: DecisionTreeClassifier = DecisionTreeClassifier::new();
+        let mut params: Value = tree.params();
+        params["min_samples_leaf"] = json!(0);
+        assert!(tree.try_set_params(params).is_err());
+    }
+
+    #[test]
+    fn a_setting_left_out_at_its_default_is_still_searched() {
+        // `splitter` is not in `params()` while it is "best".
+        let grid = |m: DecisionTreeClassifier| GridSearchCV::new(m).param_grid("splitter", ["best", "random"]);
+        let plain = grid(DecisionTreeClassifier::new());
+        let random = grid(DecisionTreeClassifier::new().splitter("random"));
+        let picked = |s: &GridSearchCV<DecisionTreeClassifier>| -> Vec<Value> {
+            s.candidates().iter().map(|(p, _)| p.get("splitter").cloned().unwrap_or(json!("best"))).collect()
+        };
+        assert_eq!(picked(&plain), [json!("best"), json!("random")]);
+        assert_eq!(picked(&plain), picked(&random));
+        let unknown = std::panic::catch_unwind(|| grid(DecisionTreeClassifier::new()).param_grid("splittr", ["random"]));
+        assert!(unknown.is_err());
+    }
 
     #[test]
     fn the_folds_are_scikit_learn_s() {

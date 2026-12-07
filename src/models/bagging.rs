@@ -18,7 +18,7 @@ use crate::{
     dataset::{Dataset, split::Rng},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, bad_learned, check, label_target,
+        Classifier, Model, ModelError, Regressor, bad_learned, label_target, rule,
         tree::{pick_classes, share_columns},
     },
 };
@@ -32,6 +32,15 @@ struct Params {
     max_features: f64,
     bootstrap: bool,
     random_state: u64,
+}
+
+impl Params {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        share("max_samples", self.max_samples)?;
+        share("max_features", self.max_features)
+    }
 }
 
 impl Default for Params {
@@ -106,8 +115,7 @@ fn train<M: Model + Clone + Send + Sync>(
         (0..p.n_estimators)
             .into_par_iter()
             .map(|t| {
-                let mut copy: M = base.clone();
-                copy.set_run(None);
+                let mut copy: M = crate::models::fresh(base);
                 train_copy(&mut copy, dataset, target, p, t)?;
                 Ok(copy)
             })
@@ -124,6 +132,7 @@ fn params_of<M: Model>(base: &M, p: &Params) -> Value {
 
 fn set_params<M: Model>(base: &mut M, p: &mut Params, params: Value) -> Result<(), ModelError> {
     let own: Params = serde_json::from_value(params.clone())?;
+    own.check()?;
     base.try_set_params(params["estimator"]["params"].clone())?;
     *p = own;
     Ok(())
@@ -173,8 +182,8 @@ macro_rules! bagging_settings {
             /// The number of copies of the base model. Default 10.
             #[track_caller]
             pub fn n_estimators(mut self, n_estimators: usize) -> Self {
-                check(n_estimators > 0, "n_estimators", n_estimators, "1 or more");
                 self.params.n_estimators = n_estimators;
+                crate::error::OrFatal::or_fatal(self.params.check());
                 self
             }
 
@@ -182,8 +191,8 @@ macro_rules! bagging_settings {
             /// Default 1.0. A count (scikit-learn's int) is not taken.
             #[track_caller]
             pub fn max_samples(mut self, max_samples: f64) -> Self {
-                share("max_samples", max_samples);
                 self.params.max_samples = max_samples;
+                crate::error::OrFatal::or_fatal(self.params.check());
                 self
             }
 
@@ -191,8 +200,8 @@ macro_rules! bagging_settings {
             /// most 1, drawn once per copy. Default 1.0. A count is not taken.
             #[track_caller]
             pub fn max_features(mut self, max_features: f64) -> Self {
-                share("max_features", max_features);
                 self.params.max_features = max_features;
+                crate::error::OrFatal::or_fatal(self.params.check());
                 self
             }
 
@@ -388,7 +397,7 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
     fn try_load(&mut self, learned: Value, weights: &[u8], target: &str) -> Result<(), ModelError> {
         let classes: Vec<String> = serde_json::from_value(learned["classes_"].clone())?;
         let dtype: DataType = serde_json::from_value(learned["dtype"].clone())?;
-        if classes.len() < 2 {
+        if classes.is_empty() {
             return Err(bad_learned(format!("a bag of {} classes", classes.len())));
         }
         self.estimators_ = load_all(&self.estimator, &learned, weights, target)?;

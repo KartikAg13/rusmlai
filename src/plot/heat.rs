@@ -255,10 +255,7 @@ impl Dataset {
         let result: PlotResult = self
             .metadata
             .plot(spec, || compute_missing(self, &columns))?;
-        let nulls: Vec<usize> = columns
-            .iter()
-            .map(|c| Ok(self.try_column_info(c)?.null_count))
-            .collect::<Result<_, PlotError>>()?;
+        let nulls: Vec<usize> = self.missing_counts(&columns)?;
         let with_nulls: usize = nulls.iter().filter(|n| **n > 0).count();
         let texts: Texts = Texts {
             title: "Missing values by row".to_string(),
@@ -461,8 +458,8 @@ fn compute_missing(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, 
         .agg(
             columns
                 .iter()
-                .map(|c| col(c.as_str()).null_count().cast(DataType::Float64))
-                .collect::<Vec<Expr>>(),
+                .map(|c| Ok(dataset.present(c)?.not().sum().cast(DataType::Float64).alias(c.as_str())))
+                .collect::<Result<Vec<Expr>, PlotError>>()?,
         )
         .sort([BAND], SortMultipleOptions::default())
         .collect()?;
@@ -809,6 +806,15 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn nan_counts_as_missing_in_both_charts() {
+        // pandas: pd.DataFrame({"x": [1.0, np.nan, 3.0]}).isna().sum() == 1
+        let ds: Dataset = Dataset::new(df!("x" => [1.0, f64::NAN, 3.0], "y" => [Some(1), None, Some(2)]).unwrap(), "");
+        assert!(ds.try_missing().unwrap().svg().contains("2 of 2 columns have nulls"));
+        let matrix: String = ds.try_missing_matrix().unwrap().svg();
+        assert!(matrix.contains("2 nulls in 2 of 2 columns"), "{matrix}");
+    }
 
     #[test]
     fn corr_drops_nulls_per_pair() {

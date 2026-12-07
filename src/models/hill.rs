@@ -198,11 +198,8 @@ impl Truth {
                 match scoring {
                     "neg_mean_absolute_error" => -error(f64::abs),
                     "neg_mean_squared_error" => -error(|d| d * d),
-                    "r2" => {
-                        let mean: f64 = y.iter().sum::<f64>() / n;
-                        let total: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n;
-                        1.0 - error(|d| d * d) / total
-                    }
+                    // The public R²'s: a constant target scores 1 when it is hit, else 0.
+                    "r2" => crate::metrics::r2(y, error(|d| d * d) * n),
                     _ => -error(|d| d * d).sqrt(),
                 }
             }
@@ -244,7 +241,7 @@ impl HillClimbing {
     /// The least gain of a step; below it the climb stops. Default 1e-5.
     #[track_caller]
     pub fn tol(mut self, tol: f64) -> Self {
-        at_least_zero("tol", tol);
+        at_least_zero("tol", tol).or_fatal();
         self.tol = tol;
         self
     }
@@ -395,6 +392,16 @@ mod tests {
     use polars::prelude::{Column, DataFrame};
 
     use super::*;
+
+    #[test]
+    fn a_constant_target_scores_r2_as_the_public_metric() {
+        // scikit-learn: r2_score([2, 2, 2], [2, 2, 2]) == 1, r2_score([2, 2, 2], [1, 2, 3]) == 0.
+        let ds: Dataset = Dataset::new(polars::df!("off" => [1.0, 2.0, 3.0], "hit" => [2.0, 2.0, 2.0], "y" => [2.0, 2.0, 2.0]).unwrap(), "");
+        let mut blend: HillClimbing = HillClimbing::new().scoring("r2");
+        blend.try_fit(&ds, "y").unwrap();
+        assert_eq!(blend.score_, 1.0);
+        assert_eq!(Truth::Number(vec![2.0; 3]).score("r2", &[1.0, 2.0, 3.0]), 0.0);
+    }
 
     /// 300 rows and four "models" of a 0/1 target: the formulas of
     /// `analysis/2026-11-20/hill/parity.py`.

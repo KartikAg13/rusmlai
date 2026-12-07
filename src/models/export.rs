@@ -42,7 +42,9 @@ pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> 
     numbers_only(m.trees, "XGBoost JSON")?;
     let k: usize = m.baseline.len();
     let objective: &str = match (m.objective, k) {
-        ("multi:softmax" | "multi:softprob", _) | (_, 3..) => "multi:softprob",
+        // A softmax model says so, as XGBoost's own file does: its `predict` gives class ids.
+        ("multi:softmax", _) => "multi:softmax",
+        ("multi:softprob", _) | (_, 3..) => "multi:softprob",
         (name, _) => name,
     };
     let output = |margin: f64| -> f64 {
@@ -57,7 +59,7 @@ pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> 
     // The model's own value of a setting, or XGBoost's default when it has none.
     let setting = |name: &str, default: f64| m.settings[name].as_f64().unwrap_or(default).to_string();
     let objective_json: Value = match objective {
-        "multi:softprob" => json!({"name": objective, "softmax_multiclass_param": {"num_class": k.to_string()}}),
+        "multi:softprob" | "multi:softmax" => json!({"name": objective, "softmax_multiclass_param": {"num_class": k.to_string()}}),
         "count:poisson" => json!({"name": objective, "poisson_regression_param": {"max_delta_step": setting("max_delta_step", 0.7)}}),
         "reg:tweedie" => json!({"name": objective, "tweedie_regression_param": {"tweedie_variance_power": setting("tweedie_variance_power", 1.5)}}),
         "reg:pseudohubererror" => json!({"name": objective, "pseudo_huber_param": {"huber_slope": setting("huber_slope", 1.0)}}),
@@ -413,6 +415,15 @@ sys.exit(1 if bad else 0)
             };
             expect(&dir, name, &features, want);
         }
+        // A softmax model's file says multi:softmax, so XGBoost's predict gives class ids.
+        let mut m = XGBClassifier::new().objective("multi:softmax").n_estimators(20);
+        m.try_train(&x("class"), "class").unwrap();
+        m.try_save_model(dir.join("xgb-softmax.json")).unwrap();
+        let labels: Series = m.predict(&features).cast(&DataType::String).unwrap();
+        let ids: Vec<f64> = (labels.str().unwrap().iter())
+            .map(|l| m.classes_.iter().position(|c| Some(c.as_str()) == l).unwrap() as f64)
+            .collect();
+        expect(&dir, "xgb-softmax", &features, vec![ids]);
         for (name, objective, target) in [
             ("lgbm-regression", "regression", "y"),
             ("lgbm-l1", "regression_l1", "y"),

@@ -25,50 +25,50 @@ use crate::{
 
 /// One value to fill with: a number, a whole number, text or true / false.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Scalar {
+pub enum Value {
     Float(f64),
     Int(i64),
     Text(String),
     Bool(bool),
 }
 
-impl From<f64> for Scalar {
+impl From<f64> for Value {
     fn from(v: f64) -> Self {
-        Scalar::Float(v)
+        Value::Float(v)
     }
 }
 
-impl From<i64> for Scalar {
+impl From<i64> for Value {
     fn from(v: i64) -> Self {
-        Scalar::Int(v)
+        Value::Int(v)
     }
 }
 
-impl From<i32> for Scalar {
+impl From<i32> for Value {
     fn from(v: i32) -> Self {
-        Scalar::Int(i64::from(v))
+        Value::Int(i64::from(v))
     }
 }
 
-impl From<&str> for Scalar {
+impl From<&str> for Value {
     fn from(v: &str) -> Self {
-        Scalar::Text(v.into())
+        Value::Text(v.into())
     }
 }
 
-impl From<bool> for Scalar {
+impl From<bool> for Value {
     fn from(v: bool) -> Self {
-        Scalar::Bool(v)
+        Value::Bool(v)
     }
 }
 
-impl Scalar {
+impl Value {
     pub(super) fn lit(&self) -> Expr {
         match self {
-            Scalar::Float(v) => lit(*v),
-            Scalar::Int(v) => lit(*v),
-            Scalar::Text(v) => lit(v.clone()),
-            Scalar::Bool(v) => lit(*v),
+            Value::Float(v) => lit(*v),
+            Value::Int(v) => lit(*v),
+            Value::Text(v) => lit(v.clone()),
+            Value::Bool(v) => lit(*v),
         }
     }
 }
@@ -117,6 +117,36 @@ impl Dataset {
         Dataset::from_parts(frame, metadata)
     }
 
+    /// This dataset with NaN as null in each float column that holds one, for the tables that
+    /// count and summarize as pandas does (it skips NaN); `None` when no column holds NaN. The
+    /// cached stats keep NaN, because a NaN mean is how a model's target check finds one.
+    pub(super) fn nan_as_null(&self) -> Result<Option<Dataset>, DatasetError> {
+        let floats: Vec<String> = (self.dataframe.columns().iter())
+            .filter(|c| c.dtype().is_float())
+            .map(|c| c.name().to_string())
+            .collect();
+        if floats.is_empty() {
+            return Ok(None);
+        }
+        let any: DataFrame = self.lazy().select(floats.iter().map(|c| col(c).is_nan().any(true)).collect::<Vec<Expr>>()).collect()?;
+        let nan: Vec<String> = (floats.into_iter().zip(any.columns()))
+            .filter(|(_, a)| a.bool().is_ok_and(|b| b.get(0) == Some(true)))
+            .map(|(c, _)| c)
+            .collect();
+        if nan.is_empty() {
+            return Ok(None);
+        }
+        let nulled: Vec<Expr> = nan.iter().map(|c| self.value(c)).collect::<Result<_, _>>()?;
+        let copy: Dataset = self.reshaped(self.lazy().with_columns(nulled).collect()?, |c| !nan.iter().any(|n| n == c));
+        for name in &nan {
+            // Each column keeps its role (a role set by hand too).
+            if let Some(role) = self.try_column_info(name)?.role.get() {
+                let _ = copy.try_column_info(name)?.role.set(*role);
+            }
+        }
+        Ok(Some(copy))
+    }
+
     /// Every named column exists; `&[]` is every column.
     pub(super) fn names(&self, columns: &[&str]) -> Result<Vec<String>, DatasetError> {
         match columns.is_empty() {
@@ -131,12 +161,24 @@ impl Dataset {
 
     /// Whether a value of `name` is there: not null, and not NaN in a float column (pandas'
     /// `notna`).
-    pub(super) fn present(&self, name: &str) -> Result<Expr, DatasetError> {
+    pub(crate) fn present(&self, name: &str) -> Result<Expr, DatasetError> {
         let there: Expr = col(name).is_not_null();
         Ok(match self.column(name)?.dtype().is_float() {
             true => there.and(col(name).is_not_nan()),
             false => there,
         })
+    }
+
+    /// How many values of each of `columns` are missing: nulls, and NaN in a float column (pandas'
+    /// `isna().sum()`). The cached stats count nulls only.
+    pub(crate) fn missing_counts(&self, columns: &[String]) -> Result<Vec<usize>, DatasetError> {
+        let counts: Vec<Expr> = (columns.iter().enumerate())
+            .map(|(i, c)| Ok(self.present(c)?.not().sum().cast(DataType::UInt64).alias(format!("{i}"))))
+            .collect::<Result<_, DatasetError>>()?;
+        let row: DataFrame = self.lazy().select(counts).collect()?;
+        (row.columns().iter())
+            .map(|c| Ok(c.u64()?.get(0).unwrap_or(0) as usize))
+            .collect()
     }
 
     /// `name` with NaN as null, so Polars skips it where pandas skips NaN.
@@ -202,12 +244,12 @@ impl Dataset {
     /// assert len(filled["name"].value_counts()) == 12
     /// ```
     #[track_caller]
-    pub fn fillna(&self, values: &[(&str, Scalar)]) -> Dataset {
+    pub fn fillna(&self, values: &[(&str, Value)]) -> Dataset {
         self.try_fillna(values).or_fatal()
     }
 
     /// [`Dataset::fillna`], or the unknown column, or a value of the wrong kind.
-    pub fn try_fillna(&self, values: &[(&str, Scalar)]) -> Result<Dataset, DatasetError> {
+    pub fn try_fillna(&self, values: &[(&str, Value)]) -> Result<Dataset, DatasetError> {
         let mut filled: Vec<Expr> = Vec::new();
         for (name, value) in values {
             // Only the passes with something to fill: Polars keeps the null count, and a NaN
@@ -616,5 +658,25 @@ mod tests {
         assert!(error(ds.try_sample(6, 0).unwrap_err()).contains("at most the number of rows"));
         assert!(error(ds.try_sort_values(&["n", "x"], &[true, true, true]).unwrap_err()).contains("ascending"));
         assert!(ds.try_astype(&[("s", "int64")]).is_err()); // "a" is not a number
+    }
+
+    #[test]
+    fn info_and_describe_skip_nan_as_pandas() {
+        // pd.DataFrame({"one": [5, nan, nan], "all": [nan] * 3, "n": [1, 2, 3]}).describe():
+        // count 1, 0 and 3; "one" has mean, min, quartiles and max 5.
+        let nan: f64 = f64::NAN;
+        let ds: Dataset = Dataset::new(df!("one" => [5.0, nan, nan], "all" => [nan; 3], "n" => [1.0, 2.0, 3.0]).unwrap(), "");
+        let cells = |table: String, column: &str| -> Vec<String> {
+            let line: &str = table.lines().find(|l| l.contains(&format!(" {column} "))).unwrap();
+            line.split(['│', '┆']).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+        };
+        let described: String = ds.try_describe().unwrap().to_string();
+        assert_eq!(cells(described.clone(), "one")[1..], ["1", "5.0000", "NaN", "5.0000", "5.0000", "5.0000", "5.0000", "5.0000"]);
+        assert_eq!(cells(described.clone(), "all")[1], "0");
+        assert_eq!(cells(described, "n")[1..3], ["3", "2.0000"]);
+        let info: String = ds.try_info().unwrap().to_string();
+        assert_eq!([cells(info.clone(), "one")[2].as_str(), cells(info, "all")[2].as_str()], ["1", "0"]);
+        // The cached stats keep NaN, for the target checks.
+        assert!(ds.try_numeric_stats("one").unwrap().mean.is_nan());
     }
 }

@@ -14,7 +14,7 @@ use crate::{
     dataset::Dataset,
     error::{OrFatal, warn},
     models::{check, folds::Mt19937},
-    preprocess::{Exprs, PreprocessError, Transform, not_empty, one_of, scaler::normal_ppf},
+    preprocess::{Exprs, PreprocessError, Transform, finite, one_of, scaler::normal_ppf},
 };
 
 /// numpy's `linspace(start, stop, num)`.
@@ -328,7 +328,7 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
 
 impl Transform for KBinsDiscretizer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "KBinsDiscretizer")?;
+        finite(dataset, "KBinsDiscretizer")?;
         let n: usize = dataset.height();
         // One draw of rows for every column, with replacement, as `resample` makes it.
         let rows: Option<Vec<usize>> = self.subsample.filter(|s| n > *s).map(|s| {
@@ -541,7 +541,7 @@ impl QuantileTransformer {
 
 impl Transform for QuantileTransformer {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        not_empty(dataset, "QuantileTransformer")?;
+        finite(dataset, "QuantileTransformer")?;
         let n: usize = dataset.height();
         if let Some(s) = self.subsample.filter(|s| self.n_quantiles > *s) {
             return Err(PreprocessError::InvalidOption {

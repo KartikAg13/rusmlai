@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::metadata::dataset::{info::ColumnInfo, role::ColumnRole, stats::ColumnStats};
 
 /// The layout of the `{stem}.json` file. A file of another version is stale and computed again:
-/// version 1 (2026-11-18) adds the column roles and the distinct count of integer columns.
-pub const STATS_VERSION: u32 = 1;
+/// version 1 (2026-11-18) adds the column roles and the distinct count of integer columns;
+/// version 2 (2026-12-04) reads pandas' missing values ("NA", "NULL", ...) as null, which
+/// can change a column's type.
+pub const STATS_VERSION: u32 = 2;
 
 /// The `{stem}.json` file.
 #[derive(Serialize, Deserialize)]

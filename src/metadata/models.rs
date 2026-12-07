@@ -17,7 +17,7 @@ use std::{
 };
 
 use indexmap::IndexMap;
-use polars::prelude::{Column, DataType};
+use polars::prelude::{ChunkedArray, Column, DataType, PolarsNumericType, Series};
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -310,11 +310,9 @@ fn mix(hash: u64, word: u64) -> u64 {
 /// FxHash of `values` in 8 lanes (value `i` goes to lane `i % 8`), then of the lanes and the
 /// rest in order. The lanes don't wait for each other's multiply, and the slice is read
 /// without Polars' per-value iterator.
-fn hash_values(hash: u64, values: &[f64]) -> u64 {
-    // +0.0 and -0.0 are the same number for a model.
-    let bits = |v: f64| (v + 0.0).to_bits();
+fn hash_values<T: Copy>(hash: u64, values: &[T], bits: impl Fn(T) -> u64) -> u64 {
     let mut lanes: [u64; 8] = [hash; 8];
-    let (chunks, rest): (&[[f64; 8]], &[f64]) = values.as_chunks::<8>();
+    let (chunks, rest): (&[[T; 8]], &[T]) = values.as_chunks::<8>();
     for chunk in chunks {
         for (lane, value) in lanes.iter_mut().zip(chunk) {
             *lane = mix(*lane, bits(*value));
@@ -324,26 +322,49 @@ fn hash_values(hash: u64, values: &[f64]) -> u64 {
     rest.iter().fold(hash, |h, v| mix(h, bits(*v)))
 }
 
+/// A null hashes apart from every value.
+const NULL: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// [`hash_values`] of a number column: the slice when it has no nulls, else one step per value.
+fn hash_numbers<T: PolarsNumericType>(
+    hash: u64,
+    values: &ChunkedArray<T>,
+    bits: impl Fn(T::Native) -> u64,
+) -> u64 {
+    match values.cont_slice() {
+        Ok(slice) => hash_values(hash, slice, bits),
+        Err(_) => values
+            .iter()
+            .fold(hash, |h, v| mix(h, v.map_or(NULL, &bits))),
+    }
+}
+
+/// An integer that is exactly a float hashes as that float, so an integer and a float column of
+/// the same numbers hash alike; one past 2^53, which no float holds, hashes apart from them all.
+fn integer_bits(value: i128) -> u64 {
+    let float: f64 = value as f64;
+    if float as i128 == value {
+        float.to_bits()
+    } else {
+        mix(NULL, value as u64)
+    }
+}
+
 /// A hash of every value of `column`, in row order. A null hashes apart from every value.
 fn column_hash(column: &Column) -> Result<u64, ModelError> {
-    const NULL: u64 = 0x9e37_79b9_7f4a_7c15;
     let mut hash: u64 = mix(0, column.len() as u64);
     let dtype: &DataType = column.dtype();
-    if dtype.is_primitive_numeric() || dtype.is_bool() {
-        let values = column
-            .as_materialized_series()
-            .cast(&DataType::Float64)?
-            .rechunk();
-        let values = values.f64()?;
-        match values.cont_slice() {
-            Ok(slice) => hash = hash_values(hash, slice),
-            // Nulls: one step per value.
-            Err(_) => {
-                for value in values.iter() {
-                    hash = mix(hash, value.map_or(NULL, |v| (v + 0.0).to_bits()));
-                }
-            }
-        }
+    let series: &Series = column.as_materialized_series();
+    if dtype.is_signed_integer() {
+        let values: Series = series.cast(&DataType::Int64)?.rechunk();
+        hash = hash_numbers(hash, values.i64()?, |v| integer_bits(i128::from(v)));
+    } else if dtype.is_unsigned_integer() {
+        let values: Series = series.cast(&DataType::UInt64)?.rechunk();
+        hash = hash_numbers(hash, values.u64()?, |v| integer_bits(i128::from(v)));
+    } else if dtype.is_primitive_numeric() || dtype.is_bool() {
+        let values: Series = series.cast(&DataType::Float64)?.rechunk();
+        // +0.0 and -0.0 are the same number for a model.
+        hash = hash_numbers(hash, values.f64()?, |v| (v + 0.0).to_bits());
     } else {
         let values = column.cast(&DataType::String)?;
         for value in values.str()?.iter() {
@@ -385,11 +406,15 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
     Ok(format!("{hash:016x}"))
 }
 
-/// The key of a fit: the rusmlai version, the model, its settings, the target and its dtype,
-/// the features, the data, and where a warm start begins. The version is in it so that a
-/// release with a fixed solver never loads an older answer. The data hash reads a bool, an
-/// integer and a float column alike, which is right for features but not for a classifier's
-/// labels, hence the target's dtype.
+/// Bumped when a fit learns something else from the same settings and data (a fixed solver, a
+/// new hash), so that no cached run of the old code loads. 2: integers hashed exactly, the
+/// XGBoost L1 and quantile losses, float32 tree thresholds, `LinearRegression::tol`.
+const RUNS_VERSION: u32 = 2;
+
+/// The key of a fit: the rusmlai version and [`RUNS_VERSION`], the model, its settings, the
+/// target and its dtype, the features, the data, and where a warm start begins. The data hash
+/// reads a bool, an integer and a float column of the same numbers alike, which is right for
+/// features but not for a classifier's labels, hence the target's dtype.
 fn run_id(
     model: &str,
     params: &Value,
@@ -399,7 +424,7 @@ fn run_id(
     start: &str,
 ) -> String {
     let key: String = format!(
-        "{}\0{model}\0{params}\0{}\0{}\0{}\0{data}\0{start}",
+        "{}\0{RUNS_VERSION}\0{model}\0{params}\0{}\0{}\0{}\0{data}\0{start}",
         env!("CARGO_PKG_VERSION"),
         target.0,
         target.1,
@@ -771,6 +796,13 @@ mod tests {
             hash(df!("x" => [Some(0.0)]).unwrap()),
             hash(df!("x" => [None::<f64>]).unwrap())
         );
+        // Past 2^53, 2^53 + 1 has no float of its own: integers still hash apart.
+        let big: i64 = 1 << 53;
+        let labels = |a: i64| hash(df!("y" => [a; 9]).unwrap());
+        assert_ne!(labels(big), labels(big + 1));
+        let unsigned = |a: u64| hash(df!("y" => [a; 3]).unwrap());
+        assert_ne!(unsigned(u64::MAX), unsigned(u64::MAX - 1));
+        assert_eq!(labels(7), hash(df!("y" => [7.0; 9]).unwrap()));
         // Past 8 values the hash runs in lanes: a swap inside a lane and across lanes shows.
         let long: Vec<f64> = (0..20).map(f64::from).collect();
         let swapped = |i: usize, j: usize| {

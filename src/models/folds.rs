@@ -14,7 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    dataset::{Dataset, split::take},
+    dataset::{
+        Dataset,
+        split::{class_keys, take},
+    },
     error::{OrFatal, warn},
     models::{Model, ModelError, check, trainable},
 };
@@ -200,7 +203,8 @@ impl KFold {
 /// Splits the rows into `n_splits` folds that each hold about the same share of each class of
 /// the target, like scikit-learn's `StratifiedKFold`. Without shuffle a class's rows fill the
 /// folds in row order; with `shuffle(true)` they are dealt to the folds by numpy's generator
-/// seeded with `random_state`, so the folds are scikit-learn's.
+/// seeded with `random_state`, so the folds are scikit-learn's. Missing values (null and NaN)
+/// are one class of their own.
 ///
 /// ```
 /// use rusmlai::prelude::*;
@@ -292,9 +296,9 @@ impl StratifiedKFold {
         let (n, k): (usize, usize) = (dataset.height(), self.n_splits);
         too_many_folds(k, n)?;
         // Each class in the order it first appears.
-        let keys = dataset.column(target)?.cast(&DataType::String)?;
+        let keys: DataFrame = class_keys(dataset, target)?;
         let mut classes: IndexMap<Option<String>, usize> = IndexMap::new();
-        let codes: Vec<usize> = (keys.str()?.iter())
+        let codes: Vec<usize> = (keys.columns()[0].str()?.iter())
             .map(|key| {
                 let next: usize = classes.len();
                 *classes.entry(key.map(str::to_string)).or_insert(next)
@@ -564,6 +568,12 @@ pub(crate) fn oof<M: Model + Clone + Send + Sync>(
     method: &str,
 ) -> Result<Dataset, ModelError> {
     let tests: Vec<Vec<IdxSize>> = cv.test_rows(dataset, target, model.is_classifier())?;
+    // The columns of every class in the order of the whole target's classes (2 before 10), as
+    // scikit-learn's: a fold that lacks a class would put it last.
+    let classes: Vec<String> = match model.is_classifier() {
+        true => crate::models::label_target(dataset, target)?.0,
+        false => Vec::new(),
+    };
     let n: usize = dataset.height();
     let folds: Vec<Fold> = train_and_test(tests, n);
     let params: Value = model.params();
@@ -571,8 +581,7 @@ pub(crate) fn oof<M: Model + Clone + Send + Sync>(
         folds
             .into_par_iter()
             .map(|(train, test)| {
-                let mut copy: M = model.clone();
-                copy.set_run(None);
+                let mut copy: M = crate::models::fresh(model);
                 copy.try_set_params(params.clone())?;
                 copy.try_train(&take(dataset, train)?, target)?;
                 let predicted: Dataset = copy.try_predict_method(&take(dataset, test.clone())?, method)?;
@@ -580,12 +589,13 @@ pub(crate) fn oof<M: Model + Clone + Send + Sync>(
             })
             .collect::<Result<_, ModelError>>()
     })?;
-    oof_frame(parts, n)
+    oof_frame(parts, n, &classes)
 }
 
-/// Puts the predictions of each fold back in row order. A class that a fold never saw in
-/// training has no column there: it gets 0, as scikit-learn fills it.
-pub(crate) fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize) -> Result<Dataset, ModelError> {
+/// Puts the predictions of each fold back in row order, a class's column in the order of
+/// `classes`. A class that a fold never saw in training has no column there: it gets 0, as
+/// scikit-learn fills it.
+fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize, classes: &[String]) -> Result<Dataset, ModelError> {
     let mut names: Vec<PlSmallStr> = Vec::new();
     for (_, frame) in &parts {
         for name in frame.get_column_names() {
@@ -594,6 +604,7 @@ pub(crate) fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize) -> Resu
             }
         }
     }
+    names.sort_by_key(|name| classes.iter().position(|class| class == name.as_str()).unwrap_or(usize::MAX));
     let float: bool = parts.iter().all(|(_, frame)| {
         frame.columns().iter().all(|c| c.dtype().is_primitive_numeric() || c.dtype().is_bool())
     }) && names.len() > 1;
@@ -632,6 +643,41 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn oof_columns_follow_the_whole_target_s_classes() {
+        // The first training fold lacks `a` (2): scikit-learn still gives a, b, c (2, 5, 10),
+        // with 0 for the class a fold never saw.
+        let x: Vec<f64> = (0..9).map(f64::from).collect();
+        let want_a: [[f64; 3]; 9] = [[0., 1., 0.], [0., 1., 0.], [0., 1., 0.], [1., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 1., 0.], [0., 1., 0.], [0., 1., 0.]];
+        let want_2: [[f64; 3]; 9] = [[0., 0., 1.], [0., 0., 1.], [0., 0., 1.], [1., 0., 0.], [1., 0., 0.], [0., 0., 1.], [0., 0., 1.], [0., 0., 1.], [0., 0., 1.]];
+        let text: Dataset = Dataset::new(df!("x" => &x, "y" => ["a", "a", "a", "b", "c", "b", "b", "c", "c"]).unwrap(), "");
+        let numbers: Dataset = Dataset::new(df!("x" => &x, "y" => [2, 2, 2, 10, 5, 10, 10, 5, 5]).unwrap(), "");
+        for (ds, names, want) in [(text, ["a", "b", "c"], want_a), (numbers, ["2", "5", "10"], want_2)] {
+            let tree = crate::models::DecisionTreeClassifier::new();
+            let oof: Dataset = cross_val_predict(&tree, &ds, "y", KFold::new().n_splits(3), "predict_proba");
+            assert_eq!(oof.columns(), names);
+            for (c, name) in names.iter().enumerate() {
+                assert_eq!(oof.to_list(name), want.iter().map(|row| row[c]).collect::<Vec<f64>>(), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn nan_is_missing_in_a_class_target() {
+        let y = [Some(0.0), Some(0.0), None, None, Some(f64::NAN), Some(f64::NAN)];
+        let ds: Dataset = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "y" => y).unwrap(), "");
+        // Stratifiers: null and NaN are one class, so 2 classes and no class of 2 rows.
+        let folds: Vec<Fold> = StratifiedKFold::new().n_splits(4).try_split(&ds, "y").unwrap();
+        assert_eq!(folds.len(), 4);
+        // Two classes fit in a test side of 2 rows; three would not.
+        let (_, test) = crate::dataset::split::try_train_test_split(&ds, 2.0, 0, "y").unwrap();
+        assert_eq!(test.to_list("y").iter().filter(|v| **v == 0.0).count(), 1);
+        // A classifier refuses it, as scikit-learn does ("Input y contains NaN").
+        let nan: Dataset = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => [0.0, 1.0, f64::NAN]).unwrap(), "");
+        let error = crate::models::label_target(&nan, "y").unwrap_err();
+        assert!(matches!(error, ModelError::NotFinite { .. }), "{error}");
+    }
 
     #[test]
     fn the_generator_is_numpys() {

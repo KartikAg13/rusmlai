@@ -165,6 +165,61 @@ fn a_classifier_refuses_a_continuous_target() {
     assert!(matches!(error, ModelError::ContinuousTarget { .. }), "{error}");
 }
 
+/// Fits `model` on a target of one class and checks that it predicts that class, and with
+/// `rest` that the class's probability is 1 minus `rest` (the library's second column).
+fn learns_one_class<C: Classifier>(mut model: C, ds: &Dataset, rest: Option<f64>) {
+    model.try_fit(ds, "y").unwrap();
+    assert_eq!(model.try_score(ds, "y").unwrap(), 1.0);
+    let predicted = model.try_predict(ds).unwrap();
+    assert_eq!(predicted.str().unwrap().iter().collect::<Vec<_>>(), [Some("a"); 3]);
+    if let Some(rest) = rest {
+        let shares = model.try_predict_proba(ds).unwrap();
+        let names = shares.dataframe().get_column_names();
+        assert_eq!(names.len(), 1, "{names:?}");
+        for p in shares.to_list(names[0].as_str()) {
+            assert!((1.0 - p - rest).abs() <= 1e-3 * rest + 1e-15, "{p} against 1 - {rest}");
+        }
+    }
+}
+
+#[test]
+fn one_class_fits_where_scikit_learn_fits_it() {
+    // scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0: these learn classes_ = ['a'] and
+    // predict 'a'. The boosters' second column holds the rest, 1 - p[:, 0]: 2.2e-15
+    // (HistGradientBoostingClassifier, 3 rounds), 1.0e-6 (XGBoost), 1.0e-15 (LightGBM).
+    // LogisticRegression raises "needs samples of at least 2 classes", CatBoost "Target
+    // contains only one unique value".
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0], "y" => ["a", "a", "a"]).unwrap());
+    learns_one_class(DecisionTreeClassifier::new(), &ds, Some(0.0));
+    learns_one_class(RandomForestClassifier::new().n_estimators(3), &ds, Some(0.0));
+    learns_one_class(ExtraTreesClassifier::new().n_estimators(3), &ds, Some(0.0));
+    learns_one_class(BaggingClassifier::new(DecisionTreeClassifier::new()).n_estimators(3), &ds, Some(0.0));
+    learns_one_class(AdaBoostClassifier::new().n_estimators(3), &ds, Some(0.0));
+    learns_one_class(HistGradientBoostingClassifier::new().max_iter(3), &ds, Some(2.220446049250313e-15));
+    learns_one_class(XGBClassifier::new().n_estimators(3), &ds, Some(9.999969e-7));
+    learns_one_class(LGBMClassifier::new().n_estimators(3), &ds, Some(1.0000000036274914e-15));
+    learns_one_class(RidgeClassifier::new(), &ds, None);
+    let error = LogisticRegression::new().try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::OneClass { .. }), "{error}");
+    let error = CatBoostClassifier::new().iterations(3).try_fit(&ds, "y").unwrap_err();
+    assert!(matches!(error, ModelError::OneClass { .. }), "{error}");
+}
+
+#[test]
+fn a_float32_target_is_checked_as_a_float64_one() {
+    let target = |y: [f32; 4]| frame(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => y).unwrap());
+    let mut tree = DecisionTreeClassifier::new();
+    tree.try_fit(&target([0.0, 1.0, 0.0, 1.0]), "y").unwrap();
+    assert_eq!(tree.classes_, ["0.0", "1.0"]);
+    for (y, fraction) in [([0.5, 1.0, 0.0, 1.0], true), ([f32::NAN, 1.0, 0.0, 1.0], false), ([f32::INFINITY, 1.0, 0.0, 1.0], false)] {
+        let error = DecisionTreeClassifier::new().try_fit(&target(y), "y").unwrap_err();
+        match fraction {
+            true => assert!(matches!(error, ModelError::ContinuousTarget { .. }), "{error}"),
+            false => assert!(matches!(error, ModelError::NotFinite { .. }), "{error}"),
+        }
+    }
+}
+
 #[test]
 fn a_text_feature_has_at_most_255_categories() {
     // Each name twice: a column of 300 unique names would be an identifier, which fit leaves out.
@@ -291,4 +346,23 @@ fn an_unknown_color_map_is_an_invalid_option() {
 #[should_panic(expected = "does not work on a")]
 fn an_option_a_chart_does_not_take_is_refused() {
     let _ = students().pie("batch").xlim(0.0, 1.0);
+}
+
+#[test]
+fn bad_sample_weights_are_refused_before_training() {
+    let ds = frame(df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0], "y" => [0, 0, 1, 1, 1]).unwrap());
+    for weights in [vec![f32::NAN, 1.0, 1.0, 1.0, 1.0], vec![-1.0, 1.0, 1.0, 1.0, 1.0], vec![0.0; 5], vec![1.0; 4]] {
+        let mut ridge = RidgeClassifier::new();
+        let error = ridge.try_train_weighted(&ds, "y", &weights).unwrap().unwrap_err();
+        assert!(matches!(error, ModelError::InvalidSetting { setting: "sample_weight", .. }), "{error}");
+        assert!(ridge.coef_.is_empty());
+        let error = DecisionTreeClassifier::new().try_train_weighted(&ds, "y", &weights).unwrap().unwrap_err();
+        assert!(matches!(error, ModelError::InvalidSetting { setting: "sample_weight", .. }), "{error}");
+    }
+    // A row of weight 0 counts as a row left out.
+    let mut zero = RidgeClassifier::new();
+    zero.try_train_weighted(&ds, "y", &[0.0, 1.0, 1.0, 1.0, 1.0]).unwrap().unwrap();
+    let mut dropped = RidgeClassifier::new();
+    dropped.try_train(&frame(df!("x" => [2.0, 3.0, 4.0, 5.0], "y" => [0, 1, 1, 1]).unwrap()), "y").unwrap();
+    assert!((zero.coef_[0][0] - dropped.coef_[0][0]).abs() < 1e-12);
 }

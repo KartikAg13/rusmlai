@@ -83,7 +83,7 @@ fn extras(c: &mut Criterion) {
         (design.dataframe().column("exam_score").unwrap().as_materialized_series().clone(), linear.predict(&design));
     g.bench_function("metric/confusion_matrix", |b| b.iter(|| black_box(confusion_matrix(&y, &predicted, ""))));
     g.bench_function("metric/precision_recall_curve", |b| b.iter(|| black_box(precision_recall_curve(&y, &score, ""))));
-    g.bench_function("metric/average_precision_score", |b| b.iter(|| black_box(average_precision_score(&y, &score))));
+    g.bench_function("metric/average_precision_score", |b| b.iter(|| black_box(average_precision_score(&y, &score, ""))));
     g.bench_function("metric/calibration_curve", |b| b.iter(|| black_box(calibration_curve(&y, &score, 10, "uniform", ""))));
     g.bench_function("chart/ConfusionMatrixDisplay", |b| {
         b.iter(|| black_box(ConfusionMatrixDisplay::from_predictions(&y, &predicted, "").svg()))

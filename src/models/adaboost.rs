@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 
 use crate::{
     dataset::{Dataset, split::Rng},
-    error::warn,
+    error::{OrFatal, warn},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, bad_learned, check,
+        Classifier, Model, ModelError, bad_learned, rule,
         design::column,
         hist::{Bins, Grown, Target, feature, grow},
         logistic::softmax,
@@ -30,6 +30,14 @@ struct Params {
     n_estimators: usize,
     learning_rate: f64,
     random_state: u64,
+}
+
+impl Params {
+    /// The rules of every setter, for a search or a loaded file.
+    fn check(&self) -> Result<(), ModelError> {
+        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        above_zero("learning_rate", self.learning_rate)
+    }
 }
 
 /// The learned values that are small, as the model cache stores them in JSON. The trees are
@@ -176,16 +184,16 @@ impl AdaBoostClassifier {
     /// The most rounds. Default 50.
     #[track_caller]
     pub fn n_estimators(mut self, n_estimators: usize) -> Self {
-        check(n_estimators > 0, "n_estimators", n_estimators, "1 or more");
         self.params.n_estimators = n_estimators;
+        self.params.check().or_fatal();
         self
     }
 
     /// What each tree's vote is multiplied by, above 0. Default 1.
     #[track_caller]
     pub fn learning_rate(mut self, learning_rate: f64) -> Self {
-        above_zero("learning_rate", learning_rate);
         self.params.learning_rate = learning_rate;
+        self.params.check().or_fatal();
         self
     }
 
@@ -346,6 +354,7 @@ impl Model for AdaBoostClassifier {
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         let own: Params = serde_json::from_value(params.clone())?;
+        own.check()?;
         self.estimator
             .try_set_params(params["estimator"]["params"].clone())?;
         self.params = own;
@@ -367,7 +376,7 @@ impl Model for AdaBoostClassifier {
     fn try_load(&mut self, learned: Value, weights: &[u8], target: &str) -> Result<(), ModelError> {
         let l: Learned = serde_json::from_value(learned)?;
         let (k, features): (usize, usize) = (l.classes_.len(), l.feature_names_in_.len());
-        if k < 2 || l.feature_importances_.len() != features {
+        if k == 0 || l.feature_importances_.len() != features {
             return Err(bad_learned(format!(
                 "{k} classes and {} importances for {features} features",
                 l.feature_importances_.len()
@@ -416,7 +425,11 @@ impl Classifier for AdaBoostClassifier {
         let k: usize = self.classes_.len();
         let mut votes: Vec<f64> = self.votes(dataset)?;
         let mut shares: Vec<f64> = vec![0.0; k];
-        for row in votes.chunks_mut(k) {
+        if k == 1 {
+            // One class has every row, as in scikit-learn (the softmax would divide by 0).
+            votes.fill(1.0);
+        }
+        for row in votes.chunks_mut(k).filter(|_| k > 1) {
             row.iter_mut().for_each(|vote| *vote /= k as f64 - 1.0);
             softmax(row, &mut shares);
             row.copy_from_slice(&shares);

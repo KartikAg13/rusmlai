@@ -22,7 +22,7 @@ use crate::{
     dataset::{Dataset, split::Rng},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, bad_learned, check,
+        Classifier, Model, ModelError, Regressor, bad_learned, rule,
         design::{column, prepared},
         hist::{Bins, Categories, Growth, Grown, Rules, Step, Target, draw_features, feature, grow, is_text},
         label_target,
@@ -131,12 +131,21 @@ pub(crate) trait Library: Clone + std::fmt::Debug + PartialEq + Serialize + Dese
     fn regression<'a>(&self, y: &'a [f64]) -> Result<Loss<'a>, ModelError>;
     /// A classifier's loss on classes `y`, `classes` of them.
     fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError>;
+    /// The rules of every setter, for a search or a loaded file: a classifier's, or a
+    /// regressor's.
+    fn check(&self, classifier: bool) -> Result<(), ModelError>;
     /// A classifier's class weights.
     fn class_weight(&self) -> Option<&ClassWeight> {
         None
     }
     /// Whether a regressor's prediction is exp of its score (a log link).
     fn log_link(&self) -> bool;
+    /// Whether a classifier learns a target of one class: scikit-learn's, XGBoost's and
+    /// LightGBM's do (with a second probability column, which rusmlai leaves out); CatBoost
+    /// refuses one.
+    fn one_class(&self) -> bool {
+        false
+    }
 }
 
 /// The settings of a boosted model, with the names of scikit-learn's `HistGradientBoosting*`,
@@ -179,6 +188,9 @@ pub(crate) struct Params {
 fn one() -> f64 {
     1.0
 }
+
+/// The losses of `HistGradientBoostingRegressor`.
+const LOSSES: [&str; 5] = ["squared_error", "absolute_error", "quantile", "poisson", "gamma"];
 
 /// The text columns of `dataset` but `target`, or the columns `names`, which must exist.
 pub(crate) fn categorical_columns(
@@ -230,6 +242,39 @@ impl Params {
 }
 
 impl Library for Params {
+    fn check(&self, classifier: bool) -> Result<(), ModelError> {
+        if classifier {
+            rule(self.loss == "log_loss", "loss", &self.loss, "\"log_loss\"")?;
+            if let Some(weights) = &self.class_weight {
+                weights.check(false)?;
+            }
+        } else {
+            let expected: &str = "\"squared_error\", \"absolute_error\", \"quantile\", \"poisson\" or \"gamma\"";
+            rule(LOSSES.contains(&self.loss.as_str()), "loss", &self.loss, expected)?;
+            rule(self.class_weight.is_none(), "class_weight", "set", "none: a regressor has no classes")?;
+        }
+        let quantile: f64 = self.quantile.unwrap_or(0.5);
+        rule((0.0..=1.0).contains(&quantile), "quantile", quantile, "a number from 0 to 1")?;
+        above_zero("learning_rate", self.learning_rate)?;
+        rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        let leaves: usize = self.max_leaf_nodes.unwrap_or(2);
+        rule(leaves >= 2, "max_leaf_nodes", leaves, "2 or more, or 0 for no limit")?;
+        let depth: usize = self.max_depth.unwrap_or(1);
+        rule(depth > 0, "max_depth", depth, "1 or more")?;
+        rule(self.min_samples_leaf >= 1, "min_samples_leaf", self.min_samples_leaf, "1 or more")?;
+        at_least_zero("l2_regularization", self.l2_regularization)?;
+        at_least_zero("l1_regularization", self.l1_regularization)?;
+        at_least_zero("min_split_gain", self.min_split_gain)?;
+        share("max_features", self.max_features)?;
+        share("subsample", self.subsample)?;
+        rule((2..=255).contains(&self.max_bins), "max_bins", self.max_bins, "2 to 255")?;
+        let fraction: f64 = self.validation_fraction;
+        let ok: bool = fraction > 0.0 && fraction < 1.0;
+        rule(ok, "validation_fraction", fraction, "a share above 0 and below 1")?;
+        rule(self.n_iter_no_change >= 1, "n_iter_no_change", self.n_iter_no_change, "1 or more")?;
+        at_least_zero("tol", self.tol)
+    }
+
     fn plan(&self, rows: usize) -> Plan {
         Plan {
             rounds: self.max_iter,
@@ -292,7 +337,8 @@ impl Library for Params {
 
     fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
         Ok(match classes {
-            2 => Loss::Binary(y, [1.0, 1.0]),
+            // One class boosts as two, like scikit-learn's.
+            1 | 2 => Loss::Binary(y, [1.0, 1.0]),
             k => Loss::Classes(y, k, 1.0),
         })
     }
@@ -304,6 +350,10 @@ impl Library for Params {
     fn log_link(&self) -> bool {
         matches!(self.loss.as_str(), "poisson" | "gamma")
     }
+
+    fn one_class(&self) -> bool {
+        true
+    }
 }
 
 /// The loss a model boosts, with the target it measures against.
@@ -314,6 +364,13 @@ pub(crate) enum Loss<'a> {
     Absolute(&'a [f64]),
     /// The pinball loss of quantile `q`; each leaf then takes that quantile of its residuals.
     Quantile(&'a [f64], f64),
+    /// XGBoost 3's absolute error: gradient r δ / √(δ² + r²) and hessian δ / √(δ² + r²) of
+    /// the residual r, where δ is the round's [`xgb_scale`]; the leaves stay Newton steps.
+    XgbAbsolute(&'a [f64]),
+    /// XGBoost 3's quantile loss of `q`: gradient S/2 (tanh x + 1 − 2q) and hessian
+    /// max(tanh x / x, 3e-4) / 0.08, with x = r / (0.04 S) and S the round's [`xgb_scale`];
+    /// the leaves stay Newton steps.
+    XgbQuantile(&'a [f64], f64),
     /// Half the Poisson deviance with a log link: the score is the log of the prediction. The
     /// hessian is exp(score + the second number): XGBoost and LightGBM add 0.7
     /// (`max_delta_step`, `poisson_max_delta_step`) so that a leaf moves less.
@@ -365,6 +422,8 @@ impl Loss<'_> {
             Loss::Squared(y)
             | Loss::Absolute(y)
             | Loss::Quantile(y, _)
+            | Loss::XgbAbsolute(y)
+            | Loss::XgbQuantile(y, _)
             | Loss::Poisson(y, _)
             | Loss::Gamma(y)
             | Loss::Tweedie(y, _)
@@ -434,7 +493,7 @@ impl Loss<'_> {
                         let label: f64 = labels[y[*row as usize] as usize];
                         (0.0, label * (0.5 - f64::from(y[*row as usize])), label * 0.25)
                     }
-                    _ => self.point(self.regression_target().expect("regression")[*row as usize], 0.0, rules),
+                    _ => self.point(self.regression_target().expect("regression")[*row as usize], 0.0, rules, 0.0),
                 };
                 (g, h) = (g + w * gradient, h + w * hessian);
             }
@@ -443,11 +502,29 @@ impl Loss<'_> {
         match self {
             Loss::Squared(y) | Loss::Huber(y, _) | Loss::PseudoHuber(y, _) | Loss::Fair(y, _) => vec![mean(y)],
             Loss::Absolute(y) | Loss::Mape(y) => vec![quantile_of(y, 0.5)],
-            Loss::Quantile(y, q) => vec![quantile_of(y, *q)],
+            Loss::Quantile(y, q) | Loss::XgbQuantile(y, q) => vec![quantile_of(y, *q)],
+            // XGBoost's `InitEstimation`: the mean, then one Newton step (`FitStump`) from it.
+            Loss::XgbAbsolute(y) => {
+                let start: f64 = f64::from(mean(y) as f32);
+                let scale: f64 = xgb_scale(rows.iter().map(|r| (y[*r as usize], start, weight(*r))));
+                let (mut g, mut h): (f64, f64) = (0.0, 0.0);
+                for row in rows {
+                    let (_, gradient, hessian): (f64, f64, f64) = self.point(y[*row as usize], start, rules, scale);
+                    (g, h) = (g + weight(*row) * gradient, h + weight(*row) * hessian);
+                }
+                vec![start - g / h.max(1e-6)]
+            }
             // scikit-learn keeps the mean at least 10 ε before the log.
             Loss::Poisson(y, _) | Loss::Gamma(y) | Loss::Tweedie(y, _) => vec![mean(y).max(10.0 * f64::EPSILON).ln()],
             Loss::Binary(y, _) => {
-                let p: f64 = share(y, 1);
+                // Each library keeps the share off 0 and 1 by its own margin (one class, or a
+                // very rare one): scikit-learn 10 ε, XGBoost 1e-6 (`kRtEps`), LightGBM 1e-15.
+                let edge: f64 = match rules {
+                    Rules::Sklearn => 10.0 * f64::EPSILON,
+                    Rules::Xgboost => 1e-6,
+                    Rules::Lightgbm => 1e-15,
+                };
+                let p: f64 = share(y, 1).clamp(edge, 1.0 - edge);
                 vec![(p / (1.0 - p)).ln()]
             }
             Loss::Classes(y, classes, _) => {
@@ -460,8 +537,9 @@ impl Loss<'_> {
 
     /// One regression row: (loss, gradient, hessian) at score `s` for target `y`, as
     /// scikit-learn's `_loss`, XGBoost's and LightGBM's objectives compute them. The sign of
-    /// a residual of 0 is −1 in scikit-learn and 0 in the other two.
-    fn point(&self, y: f64, s: f64, rules: Rules) -> (f64, f64, f64) {
+    /// a residual of 0 is −1 in scikit-learn and 0 in the other two. `scale` is the round's
+    /// [`xgb_scale`] for XGBoost's absolute and quantile losses (computed in f32, as there).
+    fn point(&self, y: f64, s: f64, rules: Rules, scale: f64) -> (f64, f64, f64) {
         let sign = |r: f64| match rules {
             Rules::Sklearn => if r > 0.0 { 1.0 } else { -1.0 },
             _ => f64::from(i8::from(r > 0.0) - i8::from(r < 0.0)),
@@ -475,6 +553,23 @@ impl Loss<'_> {
                 true => (q * (y - s), -q, 1.0),
                 false => ((1.0 - q) * (s - y), 1.0 - q, 1.0),
             },
+            Loss::XgbAbsolute(_) => {
+                let (r, delta): (f32, f32) = (s as f32 - y as f32, scale as f32);
+                let norm: f32 = delta.hypot(r);
+                let curvature: f32 = if norm > 0.0 { delta / norm } else { 1.0 };
+                ((s - y).abs(), f64::from(r * curvature), f64::from(curvature))
+            }
+            Loss::XgbQuantile(_, q) => {
+                let loss: f64 = if y > s { q * (y - s) } else { (1.0 - q) * (s - y) };
+                if scale <= 0.0 {
+                    return (loss, 0.0, 0.0);
+                }
+                let (r, scale): (f32, f32) = (s as f32 - y as f32, scale as f32);
+                let x: f32 = r / (0.04 * scale);
+                let t: f32 = x.tanh();
+                let ratio: f32 = if x == 0.0 { 1.0 } else { t / x };
+                (loss, f64::from(0.5 * scale * (t + 1.0 - 2.0 * *q as f32)), f64::from(0.5 / 0.04 * ratio.max(3.0e-4)))
+            }
             Loss::Poisson(_, extra) => {
                 let e: f64 = s.exp();
                 (e - y * s, e - y, (s + extra).exp())
@@ -576,11 +671,17 @@ impl Loss<'_> {
             }
             _ => {
                 let y: &[f64] = self.regression_target().expect("a regression loss");
+                let scale: f64 = match self {
+                    Loss::XgbAbsolute(_) | Loss::XgbQuantile(..) => {
+                        xgb_scale((0..y.len()).filter(|r| !held[*r]).map(|r| (y[r], scores[r], weight(r))))
+                    }
+                    _ => 0.0,
+                };
                 let block = |b: usize, g: &mut [f32], mut h: Option<&mut [f32]>| {
                     let mut sums: (f64, f64) = (0.0, 0.0);
                     for (i, g) in g.iter_mut().enumerate() {
                         let row: usize = b * BLOCK + i;
-                        let (loss, gradient, hessian): (f64, f64, f64) = self.point(y[row], scores[row], rules);
+                        let (loss, gradient, hessian): (f64, f64, f64) = self.point(y[row], scores[row], rules, scale);
                         let w: f64 = weight(row);
                         *g = (w * gradient) as f32;
                         if let Some(h) = h.as_deref_mut() {
@@ -618,6 +719,22 @@ impl Loss<'_> {
             .into_iter()
             .fold((0.0, 0.0), |sum, block| (sum.0 + block.0, sum.1 + block.1))
     }
+}
+
+/// XGBoost 3's scale of its absolute and quantile losses for a round: the square of the
+/// weighted mean √|score − y| over the `(y, score, weight)` rows, in f32 as XGBoost has it; 0
+/// without weight.
+fn xgb_scale(rows: impl Iterator<Item = (f64, f64, f64)>) -> f64 {
+    let (mut sum, mut total): (f64, f64) = (0.0, 0.0);
+    for (y, s, w) in rows {
+        sum += w * f64::from((s as f32 - y as f32).abs().sqrt());
+        total += w;
+    }
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let root: f64 = sum / total;
+    f64::from((root * root) as f32)
 }
 
 /// A class hessian, at least 1e-16 in XGBoost (`fmaxf(h, eps)`).
@@ -1186,6 +1303,9 @@ pub(crate) fn fit_classifier<L: Library>(
     let (joined, eval_rows): (Option<Dataset>, usize) = with_eval(dataset, eval)?;
     let all: &Dataset = joined.as_ref().unwrap_or(dataset);
     let (classes, codes): (Vec<String>, Series) = label_target(all, target)?;
+    if !p.one_class() {
+        crate::models::two_classes(&classes, target)?;
+    }
     // The classes are the training rows' own, as in XGBoost and LightGBM, which refuse an
     // eval label that training never saw.
     if eval.is_some() {
@@ -1217,6 +1337,8 @@ pub(crate) fn fit_classifier<L: Library>(
 /// one per class), row after row.
 pub(crate) fn class_shares(scores: &[f64], k: usize, outputs: usize) -> Vec<f64> {
     match outputs {
+        // One class: the share of the first class, where scikit-learn gives two columns.
+        1 if k == 1 => scores.iter().map(|score| 1.0 - logistic(*score).0).collect(),
         // One score per row: the log-odds of the second class.
         1 => (scores.iter())
             .flat_map(|score| {
@@ -1370,7 +1492,7 @@ macro_rules! boosted_model {
             target: &str,
             weights: &[f32],
         ) -> Option<Result<(), ModelError>> {
-            Some(self.train(dataset, target, Some(weights), None))
+            Some(crate::models::check_weights(dataset, weights).and_then(|()| self.train(dataset, target, Some(weights), None)))
         }
 
         fn params(&self) -> Value {
@@ -1398,7 +1520,9 @@ macro_rules! boosted_model {
         }
 
         fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-            self.params = serde_json::from_value(params)?;
+            let params = serde_json::from_value(params)?;
+            crate::models::boosting::Library::check(&params, $classifier)?;
+            self.params = params;
             Ok(())
         }
 
@@ -1446,6 +1570,16 @@ macro_rules! boosted_model {
         }
 
         boosted_model!(@common $name);
+
+        impl $name {
+            /// The settings after a setter, panicking at the caller's line on a value that
+            /// breaks a rule of [`Library::check`].
+            #[track_caller]
+            fn checked(self) -> Self {
+                crate::error::OrFatal::or_fatal(crate::models::boosting::Library::check(&self.params, false));
+                self
+            }
+        }
 
         impl $name {
             fn train(
@@ -1534,6 +1668,16 @@ macro_rules! boosted_model {
         boosted_model!(@common $name);
 
         impl $name {
+            /// The settings after a setter, panicking at the caller's line on a value that
+            /// breaks a rule of [`Library::check`].
+            #[track_caller]
+            fn checked(self) -> Self {
+                crate::error::OrFatal::or_fatal(crate::models::boosting::Library::check(&self.params, true));
+                self
+            }
+        }
+
+        impl $name {
             fn train(
                 &mut self,
                 dataset: &Dataset,
@@ -1575,7 +1719,7 @@ macro_rules! boosted_model {
 
             fn try_load(&mut self, learned: Value, weights: &[u8], target: &str) -> Result<(), ModelError> {
                 let (l, trees): (Learned, Vec<Tree>) = Learned::checked(learned, weights)?;
-                if l.classes_.len() < 2 {
+                if l.classes_.is_empty() {
                     return Err(bad_learned("a classifier with no classes".into()));
                 }
                 (self.classes_, self.dtype) = (l.classes_.clone(), Some(l.dtype.clone()));
@@ -1611,54 +1755,46 @@ macro_rules! boosting_settings {
             /// needs more rounds and often scores better.
             #[track_caller]
             pub fn learning_rate(mut self, learning_rate: f64) -> Self {
-                above_zero("learning_rate", learning_rate);
                 self.params.learning_rate = learning_rate;
-                self
+                self.checked()
             }
 
             /// The most rounds. Default 100. With early stopping the model may take fewer
             /// (`n_iter_`).
             #[track_caller]
             pub fn max_iter(mut self, max_iter: usize) -> Self {
-                check(max_iter > 0, "max_iter", max_iter, "1 or more");
                 self.params.max_iter = max_iter;
-                self
+                self.checked()
             }
 
             /// The most leaves of each tree. Default 31. 0 is no limit, scikit-learn's
             /// `None`.
             #[track_caller]
             pub fn max_leaf_nodes(mut self, max_leaf_nodes: usize) -> Self {
-                let ok: bool = max_leaf_nodes != 1;
-                check(ok, "max_leaf_nodes", max_leaf_nodes, "2 or more, or 0 for no limit");
                 self.params.max_leaf_nodes = (max_leaf_nodes > 0).then_some(max_leaf_nodes);
-                self
+                self.checked()
             }
 
             /// The most splits between the root and a leaf of each tree. Default: no limit.
             #[track_caller]
             pub fn max_depth(mut self, max_depth: usize) -> Self {
-                check(max_depth > 0, "max_depth", max_depth, "1 or more");
                 self.params.max_depth = Some(max_depth);
-                self
+                self.checked()
             }
 
             /// The fewest rows in a leaf. Default 20. On fewer than a few hundred rows, a
             /// smaller number lets the trees split at all.
             #[track_caller]
             pub fn min_samples_leaf(mut self, min_samples_leaf: usize) -> Self {
-                let name: &str = "min_samples_leaf";
-                check(min_samples_leaf >= 1, name, min_samples_leaf, "1 or more");
                 self.params.min_samples_leaf = min_samples_leaf;
-                self
+                self.checked()
             }
 
             /// The L2 penalty on the values of the leaves, 0 or more. Default 0.
             #[track_caller]
             pub fn l2_regularization(mut self, l2_regularization: f64) -> Self {
-                at_least_zero("l2_regularization", l2_regularization);
                 self.params.l2_regularization = l2_regularization;
-                self
+                self.checked()
             }
 
             /// The L1 penalty on the values of the leaves, 0 or more. Default 0: a leaf's Σg
@@ -1666,9 +1802,8 @@ macro_rules! boosting_settings {
             /// XGBoost's `reg_alpha`; scikit-learn has none.
             #[track_caller]
             pub fn l1_regularization(mut self, l1_regularization: f64) -> Self {
-                at_least_zero("l1_regularization", l1_regularization);
                 self.params.l1_regularization = l1_regularization;
-                self
+                self.checked()
             }
 
             /// The least a split must take off the loss to be made, 0 or more. Default 0.
@@ -1676,9 +1811,8 @@ macro_rules! boosting_settings {
             /// gain). scikit-learn has none.
             #[track_caller]
             pub fn min_split_gain(mut self, min_split_gain: f64) -> Self {
-                at_least_zero("min_split_gain", min_split_gain);
                 self.params.min_split_gain = min_split_gain;
-                self
+                self.checked()
             }
 
             /// The share of the features each node finds its split among, drawn anew for
@@ -1686,9 +1820,8 @@ macro_rules! boosting_settings {
             /// `max_features`, LightGBM's and XGBoost's `colsample_bynode`.
             #[track_caller]
             pub fn max_features(mut self, max_features: f64) -> Self {
-                share("max_features", max_features);
                 self.params.max_features = max_features;
-                self
+                self.checked()
             }
 
             /// The share of the training rows each round's trees grow on, drawn anew each
@@ -1697,9 +1830,8 @@ macro_rules! boosting_settings {
             /// histogram boosting has none.
             #[track_caller]
             pub fn subsample(mut self, subsample: f64) -> Self {
-                share("subsample", subsample);
                 self.params.subsample = subsample;
-                self
+                self.checked()
             }
 
             /// The features to split as categories: a split then sends a set of categories
@@ -1714,9 +1846,8 @@ macro_rules! boosting_settings {
             /// The most buckets per feature, 2 to 255. Default 255, like scikit-learn.
             #[track_caller]
             pub fn max_bins(mut self, max_bins: usize) -> Self {
-                check((2..=255).contains(&max_bins), "max_bins", max_bins, "2 to 255");
                 self.params.max_bins = max_bins;
-                self
+                self.checked()
             }
 
             /// `true` holds `validation_fraction` of the rows out of training and stops
@@ -1732,28 +1863,22 @@ macro_rules! boosting_settings {
             /// Default 0.1. A count (scikit-learn's int) is not taken.
             #[track_caller]
             pub fn validation_fraction(mut self, validation_fraction: f64) -> Self {
-                let ok: bool = validation_fraction > 0.0 && validation_fraction < 1.0;
-                let name: &str = "validation_fraction";
-                check(ok, name, validation_fraction, "a share above 0 and below 1");
                 self.params.validation_fraction = validation_fraction;
-                self
+                self.checked()
             }
 
             /// Early stopping waits this many rounds for a better loss. Default 10.
             #[track_caller]
             pub fn n_iter_no_change(mut self, n_iter_no_change: usize) -> Self {
-                let name: &str = "n_iter_no_change";
-                check(n_iter_no_change >= 1, name, n_iter_no_change, "1 or more");
                 self.params.n_iter_no_change = n_iter_no_change;
-                self
+                self.checked()
             }
 
             /// A loss counts as better when it is lower by more than this. Default 1e-7.
             #[track_caller]
             pub fn tol(mut self, tol: f64) -> Self {
-                at_least_zero("tol", tol);
                 self.params.tol = tol;
-                self
+                self.checked()
             }
 
             /// The seed of the rows held out for early stopping, of the rows each round draws
@@ -1869,8 +1994,8 @@ impl HistGradientBoostingClassifier {
     /// counts once.
     #[track_caller]
     pub fn class_weight(mut self, class_weight: impl Into<ClassWeight>) -> Self {
-        self.params.class_weight = Some(class_weight.into().checked(false));
-        self
+        self.params.class_weight = Some(class_weight.into());
+        self.checked()
     }
 }
 
@@ -1966,20 +2091,16 @@ impl HistGradientBoostingRegressor {
     /// two predict through a log link, so a prediction is never below 0.
     #[track_caller]
     pub fn loss(mut self, loss: &str) -> Self {
-        const LOSSES: [&str; 5] = ["squared_error", "absolute_error", "quantile", "poisson", "gamma"];
-        let expected: &str = "\"squared_error\", \"absolute_error\", \"quantile\", \"poisson\" or \"gamma\"";
-        check(LOSSES.contains(&loss), "loss", loss, expected);
         self.params.loss = loss.into();
-        self
+        self.checked()
     }
 
     /// The quantile the `"quantile"` loss predicts, 0 to 1: 0.5 is the median, 0.9 a value
     /// that 90% of the targets are below.
     #[track_caller]
     pub fn quantile(mut self, quantile: f64) -> Self {
-        check((0.0..=1.0).contains(&quantile), "quantile", quantile, "a number from 0 to 1");
         self.params.quantile = Some(quantile);
-        self
+        self.checked()
     }
 }
 

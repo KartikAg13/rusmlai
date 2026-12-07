@@ -87,8 +87,15 @@ fn typed(name: &str, cells: &[Cell]) -> Column {
     series.into()
 }
 
-/// The table of `rows`. A repeated name gets `.1`, `.2`, ... like pandas.
-fn frame((names, rows): Rows) -> Result<DataFrame, DatasetError> {
+/// The text pandas reads as a missing value by default (`read_csv` and `read_excel`'s
+/// `na_values`): `pandas._libs.parsers.STR_NA_VALUES`.
+pub(crate) const NA_VALUES: [&str; 19] = [
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA",
+    "NULL", "NaN", "None", "n/a", "nan", "null",
+];
+
+/// `names` with a repeated name as `.1`, `.2`, ... like pandas.
+pub(crate) fn unique_names(names: Vec<String>) -> Vec<String> {
     let mut unique: Vec<String> = Vec::with_capacity(names.len());
     for name in names {
         let mut candidate: String = name.clone();
@@ -99,6 +106,12 @@ fn frame((names, rows): Rows) -> Result<DataFrame, DatasetError> {
         }
         unique.push(candidate);
     }
+    unique
+}
+
+/// The table of `rows`. A repeated name gets `.1`, `.2`, ... like pandas.
+fn frame((names, rows): Rows) -> Result<DataFrame, DatasetError> {
+    let unique: Vec<String> = unique_names(names);
     let columns: Vec<Column> = unique
         .iter()
         .enumerate()
@@ -201,6 +214,7 @@ fn excel(cell: &Data) -> Cell {
         Data::Int(v) => Cell::Int(*v),
         Data::Float(v) => Cell::Float(*v),
         Data::Bool(v) => Cell::Bool(*v),
+        Data::String(v) if NA_VALUES.contains(&v.as_str()) => Cell::Null, // as pandas' read_excel
         Data::String(v) | Data::DateTimeIso(v) | Data::DurationIso(v) => Cell::Text(v.clone()),
         Data::DateTime(v) if v.is_datetime() => v.as_datetime().map_or(Cell::Null, |t| {
             let text: String = t.to_string();

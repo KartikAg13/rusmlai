@@ -32,7 +32,7 @@ use crate::{
             Boosted, Fitted, Learned, Library, Loss, Plan, boosted_model, categorical_columns, class_shares,
             fit_classifier, fit_regressor, mixed, scores_of,
         },
-        check,
+        rule,
         hist::{Bins, Categories, Code, Codes, Rules, Step},
         tree::{CATEGORICAL, ClassWeight, LEAF, Left, Node, Tree, pick_classes, share_columns},
     },
@@ -898,6 +898,37 @@ impl CatBoostParams {
 }
 
 impl Library for CatBoostParams {
+    fn check(&self, classifier: bool) -> Result<(), ModelError> {
+        let loss: Option<&str> = self.loss_function.as_deref();
+        let given: &str = loss.unwrap_or_default();
+        match classifier {
+            true => {
+                rule(matches!(loss, None | Some("Logloss" | "MultiClass")), "loss_function", given, CLASSIFICATION)?;
+                self.class_weights.as_ref().map_or(Ok(()), |w| w.check(false))?;
+            }
+            false => {
+                rule(matches!(loss, None | Some("RMSE")), "loss_function", given, REGRESSION)?;
+                rule(self.class_weights.is_none(), "class_weights", "set", "none: a regressor has no classes")?;
+            }
+        }
+        rule(self.iterations > 0, "iterations", self.iterations, "1 or more")?;
+        self.learning_rate.map_or(Ok(()), |rate| above_zero("learning_rate", rate))?;
+        rule((1..=16).contains(&self.depth), "depth", self.depth, "1 to 16")?;
+        at_least_zero("l2_leaf_reg", self.l2_leaf_reg)?;
+        rule((1..=65_534).contains(&self.border_count), "border_count", self.border_count, "1 to 65,534")?;
+        at_least_zero("random_strength", self.random_strength)?;
+        let kind: Option<&str> = self.bootstrap_type.as_deref();
+        let ok: bool = matches!(kind, None | Some("MVS" | "Bayesian" | "Bernoulli" | "No"));
+        rule(ok, "bootstrap_type", kind.unwrap_or_default(), "\"MVS\", \"Bayesian\", \"Bernoulli\" or \"No\"")?;
+        at_least_zero("bagging_temperature", self.bagging_temperature)?;
+        share("subsample", self.subsample)?;
+        share("rsm", self.rsm)?;
+        rule(matches!(self.nan_mode.as_str(), "Min" | "Max"), "nan_mode", &self.nan_mode, "\"Min\" or \"Max\"")?;
+        let ok: bool = matches!(self.score_function.as_str(), "Cosine" | "L2");
+        rule(ok, "score_function", &self.score_function, "\"Cosine\" or \"L2\"")?;
+        above_zero("scale_pos_weight", self.scale_pos_weight)
+    }
+
     fn plan(&self, rows: usize) -> Plan {
         self.plan_for(rows, 0)
     }
@@ -945,9 +976,8 @@ macro_rules! catboost_settings {
             /// The rounds of trees. Default 1000. `n_estimators` is the same.
             #[track_caller]
             pub fn iterations(mut self, iterations: usize) -> Self {
-                check(iterations > 0, "iterations", iterations, "1 or more");
                 self.params.iterations = iterations;
-                self
+                self.checked()
             }
 
             /// [`Self::iterations`], by scikit-learn's name.
@@ -960,17 +990,15 @@ macro_rules! catboost_settings {
             /// from the rows and the rounds (`learning_rate_` after `fit`).
             #[track_caller]
             pub fn learning_rate(mut self, learning_rate: f64) -> Self {
-                above_zero("learning_rate", learning_rate);
                 self.params.learning_rate = Some(learning_rate);
-                self
+                self.checked()
             }
 
             /// The splits of every tree, 1 to 16: a tree has 2^depth leaves. Default 6.
             #[track_caller]
             pub fn depth(mut self, depth: usize) -> Self {
-                check((1..=16).contains(&depth), "depth", depth, "1 to 16");
                 self.params.depth = depth;
-                self
+                self.checked()
             }
 
             /// [`Self::depth`], by scikit-learn's name.
@@ -982,9 +1010,8 @@ macro_rules! catboost_settings {
             /// The L2 penalty on the leaf values, added to each leaf's hessian. Default 3.
             #[track_caller]
             pub fn l2_leaf_reg(mut self, l2_leaf_reg: f64) -> Self {
-                at_least_zero("l2_leaf_reg", l2_leaf_reg);
                 self.params.l2_leaf_reg = l2_leaf_reg;
-                self
+                self.checked()
             }
 
             /// [`Self::l2_leaf_reg`], by XGBoost's name.
@@ -997,18 +1024,16 @@ macro_rules! catboost_settings {
             /// distinct values gets quantile buckets (CatBoost's are `GreedyLogSum`).
             #[track_caller]
             pub fn border_count(mut self, border_count: usize) -> Self {
-                check((1..=65_534).contains(&border_count), "border_count", border_count, "1 to 65,534");
                 self.params.border_count = border_count;
-                self
+                self.checked()
             }
 
             /// How much random noise is added to the split scores, 0 for none. Default 1.
             /// The noise follows the gradients' size and fades as the model grows.
             #[track_caller]
             pub fn random_strength(mut self, random_strength: f64) -> Self {
-                at_least_zero("random_strength", random_strength);
                 self.params.random_strength = random_strength;
-                self
+                self.checked()
             }
 
             /// How each tree weighs the rows: `"MVS"` (the default for a regressor and two
@@ -1017,26 +1042,22 @@ macro_rules! catboost_settings {
             /// `"Bernoulli"` (each row kept with chance `subsample`) or `"No"`.
             #[track_caller]
             pub fn bootstrap_type(mut self, bootstrap_type: &str) -> Self {
-                let ok: bool = matches!(bootstrap_type, "MVS" | "Bayesian" | "Bernoulli" | "No");
-                check(ok, "bootstrap_type", bootstrap_type, "\"MVS\", \"Bayesian\", \"Bernoulli\" or \"No\"");
                 self.params.bootstrap_type = Some(bootstrap_type.into());
-                self
+                self.checked()
             }
 
             /// The power of `"Bayesian"`'s weights: 0 weighs every row once. Default 1.
             #[track_caller]
             pub fn bagging_temperature(mut self, bagging_temperature: f64) -> Self {
-                at_least_zero("bagging_temperature", bagging_temperature);
                 self.params.bagging_temperature = bagging_temperature;
-                self
+                self.checked()
             }
 
             /// The share of the rows `"MVS"` and `"Bernoulli"` keep. Default 0.8.
             #[track_caller]
             pub fn subsample(mut self, subsample: f64) -> Self {
-                share("subsample", subsample);
                 self.params.subsample = subsample;
-                self
+                self.checked()
             }
 
             /// The seed of the bootstrap, the noise and the order of the target statistics.
@@ -1074,9 +1095,8 @@ macro_rules! catboost_settings {
             /// The share of the features each level of a tree draws. Default 1.
             #[track_caller]
             pub fn rsm(mut self, rsm: f64) -> Self {
-                share("rsm", rsm);
                 self.params.rsm = rsm;
-                self
+                self.checked()
             }
 
             /// [`Self::rsm`], by XGBoost's and LightGBM's name.
@@ -1089,18 +1109,15 @@ macro_rules! catboost_settings {
             /// `"Max"` (above every value).
             #[track_caller]
             pub fn nan_mode(mut self, nan_mode: &str) -> Self {
-                check(matches!(nan_mode, "Min" | "Max"), "nan_mode", nan_mode, "\"Min\" or \"Max\"");
                 self.params.nan_mode = nan_mode.into();
-                self
+                self.checked()
             }
 
             /// How a split is scored: `"Cosine"` (the default) or `"L2"`.
             #[track_caller]
             pub fn score_function(mut self, score_function: &str) -> Self {
-                let ok: bool = matches!(score_function, "Cosine" | "L2");
-                check(ok, "score_function", score_function, "\"Cosine\" or \"L2\"");
                 self.params.score_function = score_function.into();
-                self
+                self.checked()
             }
 
             /// The learning rate of the fit: the one set, or CatBoost's choice for the rows
@@ -1124,15 +1141,19 @@ boosted_model! {
     /// 1000 symmetric trees of depth 6 on the squared error (`"RMSE"`), from the mean, with
     /// CatBoost's automatic learning rate. Each tree weighs the rows by minimal variance
     /// sampling (`"MVS"`, 0.8 of them) and adds noise to the split scores
-    /// (`random_strength`). With `random_strength(0.0)` and `bootstrap_type("No")`, and at
-    /// most 254 distinct values per feature, the trees are CatBoost's, split for split, and
-    /// the predictions agree to 1e-6. The bootstrap and the noise draw from rusmlai's own
-    /// generator, so with them the trees differ from CatBoost's as two seeds of CatBoost do.
+    /// (`random_strength`). With `random_strength(0.0)` and `bootstrap_type("No")`, at most
+    /// 254 distinct values per feature and no text column of more than `one_hot_max_size`
+    /// categories, the trees are CatBoost's, split for split, and the predictions agree to
+    /// 1e-6. The bootstrap and the noise draw from rusmlai's own generator, so with them the
+    /// trees differ from CatBoost's as two seeds of CatBoost do.
     ///
     /// Text columns (or `cat_features`) become CatBoost's ordered target statistics
     /// (`Borders` with priors 0, 0.5 and 1 on the target above its median, and `Counter`),
-    /// on one seeded order of the rows, or one-hot splits up to `one_hot_max_size`
-    /// categories. A split on a statistic is stored as a split on a set of categories, so a
+    /// or one-hot splits up to `one_hot_max_size` categories. The statistics follow one
+    /// order of the rows drawn by rusmlai's generator, not CatBoost's, so they and the trees
+    /// that split on them differ from CatBoost's as two seeds of CatBoost do. An unseen
+    /// category is valued as one with no rows (the prior, a count of 0), as in CatBoost; so is
+    /// a missing value, which CatBoost refuses. A split on a statistic is stored as a split on a set of categories, so a
     /// column holds at most 255 categories.
     ///
     /// CatBoost settings with no setter: `thread_count`, `verbose`, `logging_level`,
@@ -1208,9 +1229,8 @@ impl CatBoostRegressor {
     /// What the trees lower: `"RMSE"`, the only loss so far.
     #[track_caller]
     pub fn loss_function(mut self, loss_function: &str) -> Self {
-        check(loss_function == "RMSE", "loss_function", loss_function, REGRESSION);
         self.params.loss_function = Some(loss_function.into());
-        self
+        self.checked()
     }
 }
 
@@ -1281,33 +1301,30 @@ impl CatBoostClassifier {
     /// `"Logloss"` (two classes) or `"MultiClass"`. Default: by the classes.
     #[track_caller]
     pub fn loss_function(mut self, loss_function: &str) -> Self {
-        let ok: bool = matches!(loss_function, "Logloss" | "MultiClass");
-        check(ok, "loss_function", loss_function, CLASSIFICATION);
         self.params.loss_function = Some(loss_function.into());
-        self
+        self.checked()
     }
 
     /// How much each class counts: your own weights, `[("yes", 5.0), ("no", 1.0)]`.
     #[track_caller]
     pub fn class_weights(mut self, class_weights: impl Into<ClassWeight>) -> Self {
-        self.params.class_weights = Some(class_weights.into().checked(false));
-        self
+        self.params.class_weights = Some(class_weights.into());
+        self.checked()
     }
 
     /// `"Balanced"`: every class counts as much in total (scikit-learn's `"balanced"`).
     #[track_caller]
     pub fn auto_class_weights(mut self, auto_class_weights: &str) -> Self {
-        check(auto_class_weights == "Balanced", "auto_class_weights", auto_class_weights, "\"Balanced\"");
-        self.params.class_weights = Some(ClassWeight::from("balanced").checked(false));
+        crate::models::check(auto_class_weights == "Balanced", "auto_class_weights", auto_class_weights, "\"Balanced\"");
+        self.params.class_weights = Some(ClassWeight::from("balanced"));
         self
     }
 
     /// How much more a row of the second of two classes counts, above 0. Default 1.
     #[track_caller]
     pub fn scale_pos_weight(mut self, scale_pos_weight: f64) -> Self {
-        above_zero("scale_pos_weight", scale_pos_weight);
         self.params.scale_pos_weight = scale_pos_weight;
-        self
+        self.checked()
     }
 }
 
