@@ -6,34 +6,31 @@ use rusmlai::prelude::*;
 
 const DATA: &str = "tests/fixtures/data";
 
-/// The numbers of `column` as text, so NaN (a null) compares equal to NaN.
-fn values(ds: &Dataset, column: &str) -> Vec<String> {
-    ds.to_list(column).iter().map(|v| format!("{v}")).collect()
-}
-
-fn same_as_the_csv(ds: &Dataset, source: &str) {
+/// Every cell of `ds` is the CSV's, column by column in the CSV's type, and so is every
+/// column's type except those in `other_types` (a backend that stores them another way).
+fn same_as_the_csv(ds: &Dataset, source: &str, other_types: &[&str]) {
     let csv: Dataset = read_csv(format!("{DATA}/students.csv"));
-    assert_eq!(ds.shape(), csv.shape(), "{source}");
     assert_eq!(ds.columns(), csv.columns(), "{source}");
-    for column in ["id", "age", "cgpa", "passed"] {
-        assert_eq!(
-            values(ds, column),
-            values(&csv, column),
-            "{source}: {column}"
-        );
+    for column in csv.columns() {
+        let theirs = csv.dataframe().column(&column).unwrap().as_materialized_series();
+        let ours = ds.dataframe().column(&column).unwrap().as_materialized_series();
+        if !other_types.contains(&column.as_str()) {
+            assert_eq!(ours.dtype(), theirs.dtype(), "{source}: the type of {column}");
+        }
+        let ours = ours.cast(theirs.dtype()).unwrap();
+        assert!(ours.equals_missing(theirs), "{source}: {column}\n{ours}\n{theirs}");
     }
-    let names = |d: &Dataset| d.try_categorical_stats("name").unwrap().categories.clone();
-    assert_eq!(names(ds), names(&csv), "{source}");
 }
 
 #[test]
 fn every_file_format_reads_the_same_table() {
-    same_as_the_csv(&read_csv(format!("{DATA}/students.tsv")), "tsv");
-    same_as_the_csv(&read_parquet(format!("{DATA}/students.parquet")), "parquet");
-    same_as_the_csv(&read_excel(format!("{DATA}/students.xlsx"), ""), "xlsx");
-    same_as_the_csv(&read_excel(format!("{DATA}/students.xls"), ""), "xls");
+    same_as_the_csv(&read_csv(format!("{DATA}/students.tsv")), "tsv", &[]);
+    same_as_the_csv(&read_parquet(format!("{DATA}/students.parquet")), "parquet", &[]);
+    same_as_the_csv(&read_excel(format!("{DATA}/students.xlsx"), ""), "xlsx", &[]);
+    same_as_the_csv(&read_excel(format!("{DATA}/students.xls"), ""), "xls", &[]);
     let db: String = format!("{DATA}/students.db");
-    same_as_the_csv(&read_sql("SELECT * FROM students", &db), "sqlite");
+    // SQLite and MySQL have no boolean type: `passed` comes back as 0 / 1, as in pandas.
+    same_as_the_csv(&read_sql("SELECT * FROM students", &db), "sqlite", &["passed"]);
 }
 
 #[test]
@@ -67,7 +64,7 @@ fn postgres_reads_the_same_table() {
     let Some(url) = server("RUSMLAI_TEST_POSTGRES") else {
         return;
     };
-    same_as_the_csv(&read_sql(COLUMNS, &url), "postgres");
+    same_as_the_csv(&read_sql(COLUMNS, &url), "postgres", &[]);
     // `numeric` has no f64 reading of its own: the message says how to cast it.
     let err: String = try_read_sql("SELECT fee FROM students", &url)
         .unwrap_err()
@@ -81,5 +78,5 @@ fn mysql_reads_the_same_table() {
     let Some(url) = server("RUSMLAI_TEST_MYSQL") else {
         return;
     };
-    same_as_the_csv(&read_sql(COLUMNS, &url), "mysql");
+    same_as_the_csv(&read_sql(COLUMNS, &url), "mysql", &["passed"]);
 }

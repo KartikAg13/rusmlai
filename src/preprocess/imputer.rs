@@ -11,7 +11,7 @@ use crate::{
     dataset::{Dataset, error::DatasetError},
     error::{OrFatal, warn},
     metadata::dataset::{info::ColumnInfo, stats::ColumnStats},
-    preprocess::{Exprs, PreprocessError, Transform, apply, finite, identity, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, all_fitted, apply, finite, identity, no_infinity, one_of},
 };
 
 /// Fills nulls and NaN with a value learned from the column, like scikit-learn's `SimpleImputer`.
@@ -33,9 +33,9 @@ use crate::{
 ///   hold the value, `fit` makes one pass for the stats.
 /// - `add_indicator(true)`: adds a 0/1 column `missingindicator_{column}` for each column that
 ///   had missing values in `fit`, after the filled columns.
-/// - A column with no value at all in `fit` is dropped with a warning, as in scikit-learn,
-///   unless `keep_empty_features(true)`, which fills it with 0 (or `fill_value` for
-///   `"constant"`, which never drops).
+/// - A column with no value at all in `fit` is dropped with a warning, as in scikit-learn
+///   (`"constant"` too, as in scikit-learn 1.9), unless `keep_empty_features(true)`, which
+///   fills it with 0 (with `"constant"`, its fill).
 ///
 /// ```
 /// use rusmlai::prelude::*;
@@ -139,7 +139,8 @@ impl SimpleImputer {
         self
     }
 
-    /// `true` keeps a column with no value in `fit` and fills it with 0. Default `false`.
+    /// `true` keeps a column with no value in `fit` and fills it with 0 (with `"constant"`,
+    /// its fill). Default `false`.
     pub fn keep_empty_features(mut self, keep: bool) -> Self {
         self.keep_empty_features = keep;
         self
@@ -252,12 +253,17 @@ impl Transform for SimpleImputer {
             if self.add_indicator && nulls > 0 {
                 self.indicator_features_.push(column.clone());
             }
-            let empty: bool = nulls == dataset.height() && self.strategy != "constant";
+            let empty: bool = nulls == dataset.height();
             if empty && !self.keep_empty_features {
                 self.dropped.push(column);
                 continue;
             }
             let fill: Expr = match self.strategy.as_str() {
+                "constant" => match &self.fill_value {
+                    Some(value) => value.clone(),
+                    None if dtype.is_primitive_numeric() => lit(0),
+                    None => lit("missing_value"),
+                },
                 // scikit-learn: 0 for an all-missing number column; a text column stays missing.
                 _ if empty && dtype.is_string() => lit(polars::prelude::NULL).cast(DataType::String),
                 _ if empty => lit(0),
@@ -273,11 +279,6 @@ impl Transform for SimpleImputer {
                         mode(dataset, &column)?
                     }
                     Err(error) => return Err(error.into()),
-                },
-                "constant" => match &self.fill_value {
-                    Some(value) => value.clone(),
-                    None if dtype.is_primitive_numeric() => lit(0),
-                    None => lit("missing_value"),
                 },
                 other => unreachable!("strategy() only takes known values, got {other}"),
             };
@@ -312,19 +313,35 @@ impl Transform for SimpleImputer {
         }
         for name in &self.indicator_features_ {
             if let Some(expr) = inputs.get(name) {
+                // A column of that name would be overwritten, or overwrite the indicator.
+                let indicator: String = format!("missingindicator_{name}");
+                if inputs.contains_key(&indicator) || out.contains_key(&indicator) {
+                    return Err(PreprocessError::InvalidOption {
+                        option: "add_indicator",
+                        value: "true".into(),
+                        expected: format!("a dataset with no column named '{indicator}', the indicator of '{name}'"),
+                    });
+                }
                 let missing: Expr = self
                     .marked(name, expr.clone())
                     .is_null()
                     .cast(DataType::Float64);
-                out.insert(format!("missingindicator_{name}"), missing);
+                out.insert(indicator, missing);
             }
         }
         Ok(out)
     }
 
+    fn fitted_columns(&self) -> Vec<String> {
+        self.statistics_.keys().chain(&self.dropped).cloned().collect()
+    }
+
     /// A column with no nulls in `dataset` is left as it is, so it keeps its cached stats.
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
+        all_fitted(dataset, &self.fitted_columns())?;
         let mut outputs: Exprs = self.exprs(&identity(dataset))?;
+        // Infinity is refused as in `fit` (scikit-learn: "Input X contains infinity").
+        no_infinity(dataset, &outputs, "SimpleImputer")?;
         for (name, expr) in &mut outputs {
             if self.statistics_.contains_key(name) {
                 let info = dataset.try_column_info(name)?;
@@ -347,9 +364,9 @@ fn mode(dataset: &Dataset, column: &str) -> Result<Expr, PreprocessError> {
         .lazy()
         .select([col(column).drop_nulls()])
         .group_by([col(column)])
-        .agg([len().alias("count")])
+        .agg([len().alias("\0count")])
         .sort_by_exprs(
-            [col("count"), col(column)],
+            [col("\0count"), col(column)],
             SortMultipleOptions::default().with_order_descending_multi([true, false]),
         )
         .limit(1)
@@ -556,6 +573,56 @@ mod tests {
     }
 
     #[test]
+    fn an_indicator_name_already_in_use_is_refused() {
+        // scikit-learn's array is [[2, 90, 0], [2, 91, 1]], two columns named
+        // missingindicator_x; a table can't hold both, so rusmlai refuses.
+        let ds: Dataset = Dataset::new(df!("x" => [Some(2.0), None], "missingindicator_x" => [90.0, 91.0]).unwrap(), "");
+        let error = SimpleImputer::new().add_indicator(true).try_fit_transform(&ds).unwrap_err();
+        assert!(error.to_string().contains("no column named 'missingindicator_x'"), "{error}");
+        let ds: Dataset = Dataset::new(df!("x" => [Some(2.0), None], "z" => [90.0, 91.0]).unwrap(), "");
+        let out: Dataset = SimpleImputer::new().add_indicator(true).fit_transform(&ds);
+        assert_eq!(out.columns(), ["x", "z", "missingindicator_x"]);
+        assert_eq!(floats(&out, "missingindicator_x"), [Some(0.0), Some(1.0)]);
+    }
+
+    #[test]
+    fn an_empty_column_is_dropped_for_every_strategy_unless_kept() {
+        // scikit-learn 1.9.1 on a = [nan, nan], b = [1, 2], fill_value = -2: a is dropped by
+        // "constant" and "mean"; keep_empty_features fills it with -2 and 0.
+        let ds: Dataset = Dataset::new(df!("a" => [f64::NAN, f64::NAN], "b" => [1.0, 2.0]).unwrap(), "");
+        for strategy in ["constant", "mean"] {
+            for keep in [false, true] {
+                let mut imputer: SimpleImputer = SimpleImputer::new().strategy(strategy).fill_value(-2.0).keep_empty_features(keep);
+                let out: Dataset = imputer.fit_transform(&ds);
+                let fill: f64 = if strategy == "constant" { -2.0 } else { 0.0 };
+                match keep {
+                    false => assert_eq!(out.columns(), ["b"], "{strategy}"),
+                    true => assert_eq!((out.columns(), out.to_list("a")), (vec!["a".to_string(), "b".into()], vec![fill, fill])),
+                }
+                assert_eq!(out.to_list("b"), [1.0, 2.0]);
+            }
+        }
+        // A text column kept by "constant": "missing_value", as in scikit-learn.
+        let text: Dataset = Dataset::new(df!("c" => [None::<&str>, None], "b" => ["x", "y"]).unwrap(), "");
+        let out: Dataset = SimpleImputer::new().strategy("constant").keep_empty_features(true).fit_transform(&text);
+        assert_eq!(out.dataframe.column("c").unwrap().str().unwrap().get(0), Some("missing_value"));
+    }
+
+    #[test]
+    fn transform_refuses_infinity_and_a_missing_column() {
+        // scikit-learn: "Input X contains infinity", for +inf and -inf; NaN is filled with 2.
+        let mut imputer: SimpleImputer = SimpleImputer::new();
+        imputer.fit(&Dataset::new(df!("x" => [1.0, 3.0]).unwrap(), ""));
+        for v in [f64::INFINITY, f64::NEG_INFINITY] {
+            let error = imputer.try_transform(&Dataset::new(df!("x" => [v]).unwrap(), "")).unwrap_err();
+            assert!(error.to_string().contains("infinity"), "{error}");
+        }
+        assert_eq!(imputer.transform(&Dataset::new(df!("x" => [f64::NAN]).unwrap(), "")).to_list("x"), [2.0]);
+        let error = imputer.try_transform(&Dataset::new(df!("y" => [1.0]).unwrap(), "")).unwrap_err();
+        assert!(matches!(error, PreprocessError::MissingColumn { .. }), "{error}");
+    }
+
+    #[test]
     fn errors_name_the_problem() {
         let ds: Dataset = Dataset::new(df!("s" => [Some("a"), None]).unwrap(), "");
         let err: String = SimpleImputer::new().try_fit(&ds).unwrap_err().to_string();
@@ -582,5 +649,12 @@ mod tests {
         }
         let fitted = SimpleImputer::new().missing_values(0.0).fit_transform(&ds.select(&["y"]));
         assert_eq!(fitted.to_list("y"), [2.0, 1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_column_named_count_gets_its_mode() {
+        let ds: Dataset = Dataset::new(df!("count" => [Some(2.0), Some(2.0), Some(1.0), None]).unwrap(), "");
+        let out: Dataset = SimpleImputer::new().strategy("most_frequent").fit_transform(&ds);
+        assert_eq!(floats(&out, "count"), [Some(2.0), Some(2.0), Some(1.0), Some(2.0)]);
     }
 }

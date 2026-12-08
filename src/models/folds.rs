@@ -22,6 +22,16 @@ use crate::{
     models::{Model, ModelError, check, trainable},
 };
 
+/// What a seed of numpy's generator may be: numpy's legacy seeding takes 0 to 2^32 − 1, and
+/// scikit-learn refuses a larger `random_state`, so rusmlai does too instead of dropping the
+/// top bits (42 and 2^32 + 42 would give one split).
+pub(crate) const SEEDS: &str = "0 to 4294967295 (2^32 − 1), the seeds numpy's generator takes, as in scikit-learn";
+
+/// [`SEEDS`] as a rule.
+pub(crate) fn seed_rule(random_state: u64) -> Result<(), ModelError> {
+    crate::models::rule(random_state <= u64::from(u32::MAX), "random_state", random_state, SEEDS)
+}
+
 /// numpy's `RandomState`: MT19937 with its legacy integer seeding, and its `shuffle`.
 pub(crate) struct Mt19937 {
     state: [u32; 624],
@@ -29,7 +39,8 @@ pub(crate) struct Mt19937 {
 }
 
 impl Mt19937 {
-    /// `np.random.RandomState(seed)`: the low 32 bits of the seed, as numpy takes them.
+    /// `np.random.RandomState(seed)` for a seed up to 2^32 − 1 (callers refuse a larger one,
+    /// [`seed_rule`]); only the low 32 bits are read.
     pub(crate) fn new(seed: u64) -> Self {
         let mut state: [u32; 624] = [0; 624];
         state[0] = seed as u32;
@@ -158,8 +169,10 @@ impl KFold {
         self
     }
 
-    /// The seed of the shuffle. Default 42.
+    /// The seed of the shuffle, 0 to 2^32 − 1 as in numpy. Default 42.
+    #[track_caller]
     pub fn random_state(mut self, random_state: u64) -> Self {
+        seed_rule(random_state).or_fatal();
         self.random_state = random_state;
         self
     }
@@ -181,6 +194,7 @@ impl KFold {
     }
 
     pub(crate) fn test_rows(&self, n: usize) -> Result<Vec<Vec<IdxSize>>, ModelError> {
+        seed_rule(self.random_state)?; // again: a splitter read from a file ran no setter
         let k: usize = self.n_splits;
         too_many_folds(k, n)?;
         let mut order: Vec<IdxSize> = (0..n as IdxSize).collect();
@@ -268,8 +282,10 @@ impl StratifiedKFold {
         self
     }
 
-    /// The seed of the shuffle. Default 42.
+    /// The seed of the shuffle, 0 to 2^32 − 1 as in numpy. Default 42.
+    #[track_caller]
     pub fn random_state(mut self, random_state: u64) -> Self {
+        seed_rule(random_state).or_fatal();
         self.random_state = random_state;
         self
     }
@@ -293,8 +309,11 @@ impl StratifiedKFold {
 
     /// scikit-learn's `_make_test_folds`.
     fn test_rows(&self, dataset: &Dataset, target: &str) -> Result<Vec<Vec<IdxSize>>, ModelError> {
+        seed_rule(self.random_state)?;
         let (n, k): (usize, usize) = (dataset.height(), self.n_splits);
         too_many_folds(k, n)?;
+        // A float with a fraction is a regression target, which scikit-learn refuses here.
+        crate::metrics::labels_only(dataset.column(target)?.as_materialized_series())?;
         // Each class in the order it first appears.
         let keys: DataFrame = class_keys(dataset, target)?;
         let mut classes: IndexMap<Option<String>, usize> = IndexMap::new();
@@ -438,6 +457,11 @@ impl Cv {
     }
 
     pub(crate) fn check(&self) -> Result<(), ModelError> {
+        match self {
+            Cv::Splitter(Splitter::KFold(s)) => seed_rule(s.random_state)?,
+            Cv::Splitter(Splitter::StratifiedKFold(s)) => seed_rule(s.random_state)?,
+            Cv::Folds(_) => {}
+        }
         if self.n_splits() < 2 {
             return Err(ModelError::InvalidSetting {
                 setting: "cv",
@@ -569,14 +593,40 @@ pub(crate) fn oof<M: Model + Clone + Send + Sync>(
 ) -> Result<Dataset, ModelError> {
     let tests: Vec<Vec<IdxSize>> = cv.test_rows(dataset, target, model.is_classifier())?;
     // The columns of every class in the order of the whole target's classes (2 before 10), as
-    // scikit-learn's: a fold that lacks a class would put it last.
-    let classes: Vec<String> = match model.is_classifier() {
-        true => crate::models::label_target(dataset, target)?.0,
-        false => Vec::new(),
+    // scikit-learn's: a fold that lacks a class would put it last. `codes`: each row's class.
+    let (classes, codes): (Vec<String>, Vec<usize>) = match model.is_classifier() {
+        true => {
+            let (classes, codes) = crate::models::label_target(dataset, target)?;
+            let codes: Vec<usize> = codes.f64()?.into_no_null_iter().map(|c| c as usize).collect();
+            (classes, codes)
+        }
+        false => (Vec::new(), Vec::new()),
     };
     let n: usize = dataset.height();
     let folds: Vec<Fold> = train_and_test(tests, n);
     let params: Value = model.params();
+    // How many classes each training fold holds (none for a regressor).
+    let seen: Vec<usize> = (folds.iter())
+        .filter(|_| !classes.is_empty())
+        .map(|(train, _)| {
+            let mut hit: Vec<bool> = vec![false; classes.len()];
+            train.iter().for_each(|r| hit[codes[*r as usize]] = true);
+            hit.iter().filter(|h| **h).count()
+        })
+        .collect();
+    let decision: bool = method == "decision_function";
+    if (decision || method == "predict_proba") && seen.iter().any(|k| *k < classes.len()) {
+        // scikit-learn's `_enforce_prediction_order`: one or two classes give one margin,
+        // whose classes change from fold to fold.
+        if let Some(k) = seen.iter().find(|k| decision && **k < classes.len() && **k <= 2) {
+            return Err(ModelError::InvalidSetting {
+                setting: "cv",
+                value: format!("a training fold with {k} of the {} classes", classes.len()),
+                expected: "folds whose training rows hold every class (StratifiedKFold) for decision_function",
+            });
+        }
+        warn(format_args!("a training fold lacks a class of the {}: its column is filled in", classes.len()));
+    }
     let parts: Vec<(Vec<IdxSize>, DataFrame)> = THREAD_POOL.install(|| {
         folds
             .into_par_iter()
@@ -589,13 +639,15 @@ pub(crate) fn oof<M: Model + Clone + Send + Sync>(
             })
             .collect::<Result<_, ModelError>>()
     })?;
-    oof_frame(parts, n, &classes)
+    oof_frame(parts, n, &classes, method)
 }
 
 /// Puts the predictions of each fold back in row order, a class's column in the order of
-/// `classes`. A class that a fold never saw in training has no column there: it gets 0, as
-/// scikit-learn fills it.
-fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize, classes: &[String]) -> Result<Dataset, ModelError> {
+/// `classes`. A class that a fold never saw in training has no column there: it gets 0, or the
+/// lowest float in a decision function, as scikit-learn fills it (`_enforce_prediction_order`;
+/// `oof` warns, and refuses the folds it can't fill).
+fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize, classes: &[String], method: &str) -> Result<Dataset, ModelError> {
+    let fill: f64 = if method == "decision_function" { f64::MIN } else { 0.0 };
     let mut names: Vec<PlSmallStr> = Vec::new();
     for (_, frame) in &parts {
         for name in frame.get_column_names() {
@@ -617,8 +669,7 @@ fn oof_frame(parts: Vec<(Vec<IdxSize>, DataFrame)>, n: usize, classes: &[String]
             .map(|name| match frame.column(name) {
                 Ok(column) if float => column.cast(&DataType::Float64),
                 Ok(column) => Ok(column.clone()),
-                Err(_) => Ok(Column::full_null(name.clone(), height, &DataType::Float64)
-                    .fill_null(polars::prelude::FillNullStrategy::Zero)?),
+                Err(_) => Ok(Column::new(name.clone(), vec![fill; height])),
             })
             .collect::<Result<_, _>>()?;
         stacked.push(DataFrame::new(height, columns)?);
@@ -643,6 +694,46 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn a_decision_function_of_two_classes_in_a_three_class_target_is_refused() {
+        // scikit-learn: "Only 2 class/es in training fold, but 3 in overall dataset. This is
+        // not supported for decision_function with imbalanced folds."; StratifiedKFold works.
+        let x: Vec<f64> = (0..9).map(f64::from).collect();
+        let ds: Dataset = Dataset::new(df!("x" => &x, "y" => ["a", "a", "a", "b", "b", "b", "c", "c", "c"]).unwrap(), "");
+        let ridge = crate::models::RidgeClassifier::new();
+        let error = try_cross_val_predict(&ridge, &ds, "y", KFold::new().n_splits(3), "decision_function").unwrap_err();
+        assert!(matches!(error, ModelError::InvalidSetting { setting: "cv", .. }), "{error}");
+        // Two classes, a training fold of one: "Only 1 class/es in training fold, but 2".
+        let x: Vec<f64> = (0..6).map(f64::from).collect();
+        let pair: Dataset = Dataset::new(df!("x" => &x, "y" => ["a", "a", "a", "b", "b", "b"]).unwrap(), "");
+        let result = try_cross_val_predict(&ridge, &pair, "y", KFold::new().n_splits(2), "decision_function");
+        assert!(matches!(result, Err(ModelError::InvalidSetting { setting: "cv", .. })), "{result:?}");
+        let oof: Dataset = try_cross_val_predict(&ridge, &ds, "y", StratifiedKFold::new().n_splits(3), "decision_function").unwrap();
+        assert_eq!((oof.columns(), oof.height()), (vec!["a".to_string(), "b".into(), "c".into()], 9));
+        // cross_val_predict(RidgeClassifier(), x, y, cv=StratifiedKFold(3), method="decision_function")[0]
+        let first: Vec<f64> = oof.columns().iter().map(|c| oof.to_list(c)[0]).collect();
+        assert!(first.iter().zip([1.0693, -0.3333, -1.7359]).all(|(g, w)| (g - w).abs() < 1e-4), "{first:?}");
+    }
+
+    #[test]
+    fn stratified_folds_refuse_a_continuous_target() {
+        // scikit-learn: "Supported target types are: ('binary', 'multiclass'). Got 'continuous'".
+        let x: Vec<f64> = vec![0.0, 1.0, 2.0, 3.0];
+        let ds: Dataset = Dataset::new(df!("x" => &x, "y" => [0.1, 0.1, 0.2, 0.2]).unwrap(), "");
+        let error = StratifiedKFold::new().n_splits(2).try_split(&ds, "y").unwrap_err();
+        assert!(matches!(error, ModelError::ContinuousTarget { .. }), "{error}");
+        let ds: Dataset = Dataset::new(df!("x" => &x, "y" => [0.0, 0.0, 1.0, 1.0]).unwrap(), "");
+        let tests: Vec<Vec<IdxSize>> = StratifiedKFold::new().n_splits(2).try_split(&ds, "y").unwrap().into_iter().map(|(_, test)| test).collect();
+        assert_eq!(tests, [vec![0, 2], vec![1, 3]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "4294967295")]
+    fn a_seed_numpy_refuses_is_refused() {
+        // scikit-learn: random_state must be in [0, 4294967295].
+        let _ = KFold::new().shuffle(true).random_state(1 << 32);
+    }
 
     #[test]
     fn oof_columns_follow_the_whole_target_s_classes() {

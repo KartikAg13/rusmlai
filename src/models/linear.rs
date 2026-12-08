@@ -1167,7 +1167,8 @@ impl Model for RidgeCV {
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let errors: Vec<f64> = gcv_errors(dataset, target, &self.params.alphas, self.params.fit_intercept)?;
         // The first of the lowest, as scikit-learn keeps a score only when it is higher.
-        let best: usize = (1..errors.len()).fold(0, |best, i| if errors[i] < errors[best] { i } else { best });
+        let scores: Vec<f64> = errors.iter().map(|e| -e).collect();
+        let best: usize = crate::models::first_best(&scores);
         (self.alpha_, self.best_score_) = (self.params.alphas[best], -errors[best]);
         self.ridge = Ridge::new().alpha(self.alpha_).fit_intercept(self.params.fit_intercept);
         self.ridge.try_train(dataset, target)

@@ -202,7 +202,15 @@ proptest! {
         let flipped: Vec<f64> = scores.iter().map(|s| -s).collect();
         let labels: Series = Series::new("y".into(), &y);
         let auc: f64 = roc_auc_score(&labels, &numbers(&scores));
-        prop_assert!((0.0..=1.0).contains(&auc));
+        // The AUC is the share of (positive, negative) pairs in the right order, a tie as half.
+        let (mut right, mut pairs): (f64, f64) = (0.0, 0.0);
+        for (s1, _) in scores.iter().zip(&y).filter(|(_, y)| **y == 1) {
+            for (s0, _) in scores.iter().zip(&y).filter(|(_, y)| **y == 0) {
+                right += if s1 > s0 { 1.0 } else if s1 == s0 { 0.5 } else { 0.0 };
+                pairs += 1.0;
+            }
+        }
+        prop_assert!((auc - right / pairs).abs() < 1e-12, "{} against {} of {} pairs", auc, right, pairs);
         prop_assert!((auc + roc_auc_score(&labels, &numbers(&flipped)) - 1.0).abs() < 1e-12);
         // Only the order counts: a strictly increasing transform changes nothing.
         let stretched: Vec<f64> = scores.iter().map(|s| s * s * s + s).collect();
@@ -216,7 +224,10 @@ proptest! {
     ) {
         let off: Vec<f64> = y.iter().zip(shift.iter().cycle()).map(|(a, b)| a + b).collect();
         prop_assert_eq!(mean_squared_error(&numbers(&y), &numbers(&y)), 0.0);
-        prop_assert!(mean_squared_error(&numbers(&y), &numbers(&off)) >= 0.0);
+        // The mean of the squared residuals, summed directly.
+        let direct: f64 = y.iter().zip(&off).map(|(a, b)| (a - b) * (a - b)).sum::<f64>() / y.len() as f64;
+        let mse: f64 = mean_squared_error(&numbers(&y), &numbers(&off));
+        prop_assert!((mse - direct).abs() <= 1e-12 * direct.max(1.0), "{} against {}", mse, direct);
         if y.iter().any(|v| *v != y[0]) {
             prop_assert_eq!(r2_score(&numbers(&y), &numbers(&y)), 1.0);
         }

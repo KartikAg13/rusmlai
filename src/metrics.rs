@@ -6,7 +6,7 @@
 
 use polars::prelude::{
     ChunkCompareEq, DataFrame, DataType, IntoColumn, IntoLazy, IntoSeries, NamedFrom, PlHashMap,
-    Series,
+    RankMethod, RankOptions, Series,
 };
 use polars_core::runtime::THREAD_POOL;
 use rayon::slice::ParallelSliceMut;
@@ -51,10 +51,21 @@ fn check(
 /// is already that is its own memory, not a copy.
 fn values(y_true: &Series, y_pred: &Series) -> Result<(Series, Series), ModelError> {
     check(y_pred.len(), y_true, &[("y_pred", y_pred)])?;
-    Ok((
-        y_true.cast(&DataType::Float64)?.rechunk(),
-        y_pred.cast(&DataType::Float64)?.rechunk(),
-    ))
+    Ok((floats(y_true, "y_true")?, floats(y_pred, "y_pred")?))
+}
+
+/// `series` as `Float64` in one chunk. Text is read as numbers (a word fails), and checked
+/// again after the cast, because "NaN" and "inf" read as such (scikit-learn: "Input contains
+/// NaN").
+fn floats(series: &Series, input: &'static str) -> Result<Series, ModelError> {
+    if !series.dtype().is_string() {
+        return Ok(series.cast(&DataType::Float64)?.rechunk());
+    }
+    let read: Series = series.strict_cast(&DataType::Float64)?.rechunk();
+    if !read.f64()?.into_no_null_iter().all(f64::is_finite) {
+        return Err(ModelError::NotFinite { column: input.into() });
+    }
+    Ok(read)
 }
 
 /// The values of a series that [`values`] made.
@@ -90,7 +101,9 @@ pub(crate) fn r2(y_true: &[f64], residual: f64) -> f64 {
     }
     let mean: f64 = sum_by(y_true, y_true, |t, _| t) / y_true.len() as f64;
     let total: f64 = sum_by(y_true, y_true, |t, _| (t - mean) * (t - mean));
-    if total == 0.0 {
+    // A constant target, tested as such: its mean can round one ulp away and leave a total of
+    // rounding noise (scikit-learn then gives about -5e33 for three copies of 0.1).
+    if total == 0.0 || y_true.iter().all(|t| *t == y_true[0]) {
         if residual == 0.0 { 1.0 } else { 0.0 }
     } else {
         1.0 - residual / total
@@ -311,11 +324,25 @@ pub fn try_log_loss(y_true: &Series, y_proba: &Dataset) -> Result<f64, ModelErro
         true => f64::from(f32::EPSILON),
         false => f64::EPSILON,
     };
+    // A number label finds its column by value when no name is spelled the same: 0.0 finds
+    // "0", as scikit-learn compares numbers. Text labels match by name only ("0" is not "0.0").
+    let mut by_value: PlHashMap<u64, usize> = PlHashMap::default();
+    for (i, class) in classes.iter().enumerate() {
+        if let Ok(v) = class.parse::<f64>() {
+            by_value.entry(if v == 0.0 { 0f64.to_bits() } else { v.to_bits() }).or_insert(i);
+        }
+    }
+    let numbers: Option<Series> = match y_true.dtype().is_primitive_numeric() {
+        true => Some(y_true.cast(&DataType::Float64)?),
+        false => None,
+    };
+    let numbers: Option<Vec<f64>> = numbers.map(|s| Ok::<_, ModelError>(s.f64()?.into_no_null_iter().collect())).transpose()?;
     let labels: Series = y_true.cast(&DataType::String)?;
     let mut total: f64 = 0.0;
     for (row, label) in labels.str()?.iter().enumerate() {
         let label: &str = label.unwrap_or_default();
-        let k: usize = *place.get(label).ok_or_else(|| ModelError::UnknownClass {
+        let value = || numbers.as_ref().map(|n| if n[row] == 0.0 { 0f64.to_bits() } else { n[row].to_bits() });
+        let k: usize = *place.get(label).or_else(|| value().and_then(|v| by_value.get(&v))).ok_or_else(|| ModelError::UnknownClass {
             class: label.into(),
             classes: classes.clone(),
         })?;
@@ -328,6 +355,7 @@ pub fn try_log_loss(y_true: &Series, y_proba: &Dataset) -> Result<f64, ModelErro
 /// two labels (numbers as numbers, text by name, `true` over `false`), as scikit-learn's
 /// `roc_auc_score` picks it. Returns the mask of positive rows.
 pub(crate) fn positive(y_true: &Series, pos_label: &str) -> Result<Vec<bool>, ModelError> {
+    labels_only(y_true)?;
     let labels: Series = y_true.unique()?.sort(Default::default())?;
     let label: Series = if pos_label.is_empty() {
         match labels.len() {
@@ -347,8 +375,14 @@ pub(crate) fn positive(y_true: &Series, pos_label: &str) -> Result<Vec<bool>, Mo
             }
         }
     } else if y_true.dtype() == &DataType::Boolean {
-        // Polars casts no text to a boolean; scikit-learn's True == 1.
-        Series::new("".into(), [matches!(pos_label, "true" | "True" | "1")])
+        // Polars casts no text to a boolean; scikit-learn's True == 1. Another label is no
+        // row's (scikit-learn: no positive rows), never `false`.
+        let label: Option<bool> = match pos_label {
+            "true" | "True" | "1" => Some(true),
+            "false" | "False" | "0" => Some(false),
+            _ => None,
+        };
+        Series::new("".into(), [label])
     } else {
         Series::new("".into(), [pos_label]).cast(y_true.dtype())?
     };
@@ -356,13 +390,24 @@ pub(crate) fn positive(y_true: &Series, pos_label: &str) -> Result<Vec<bool>, Mo
     Ok(mask.iter().map(|hit| hit.unwrap_or(false)).collect())
 }
 
-/// `(score, is positive)` per row, highest score first.
-fn ranked(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Vec<(f64, bool)>, ModelError> {
+/// `(order key, is positive, score)` per row, highest first. The key is the score, or for an
+/// integer score its dense rank: as floats, 2^53 and 2^53 + 1 are one score, which would turn
+/// a perfect ranking into a tie.
+fn ranked(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Vec<(f64, bool, f64)>, ModelError> {
     check(y_score.len(), y_true, &[("y_score", y_score)])?;
     let mask: Vec<bool> = positive(y_true, pos_label)?;
-    let scores: Series = y_score.cast(&DataType::Float64)?.rechunk();
+    let scores: Series = floats(y_score, "y_score")?;
     let scores: &[f64] = slice(&scores)?;
-    let mut pairs: Vec<(f64, bool)> = scores.iter().copied().zip(mask).collect();
+    let keys: Vec<f64> = match y_score.dtype().is_integer() {
+        true => {
+            let dense = RankOptions { method: RankMethod::Dense, descending: false };
+            let frame: DataFrame = DataFrame::new(y_score.len(), vec![y_score.clone().with_name("\0s".into()).into_column()])?;
+            let ranks: DataFrame = frame.lazy().select([col("\0s").rank(dense, None).cast(DataType::Float64)]).collect()?;
+            ranks.columns()[0].f64()?.into_no_null_iter().collect()
+        }
+        false => scores.to_vec(),
+    };
+    let mut pairs: Vec<(f64, bool, f64)> = keys.into_iter().zip(mask).zip(scores).map(|((k, hit), s)| (k, hit, *s)).collect();
     // The order of rows that tie on the score does not change the curve.
     THREAD_POOL.install(|| pairs.par_sort_unstable_by(|a, b| b.0.total_cmp(&a.0)));
     Ok(pairs)
@@ -370,13 +415,13 @@ fn ranked(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Vec<(f64
 
 /// The points of a ROC curve as counts: false and true positives at each distinct score, and
 /// that score, highest first. scikit-learn's `_binary_clf_curve`.
-fn counts(pairs: &[(f64, bool)]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+fn counts(pairs: &[(f64, bool, f64)]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let (mut fps, mut tps, mut thresholds): (Vec<f64>, Vec<f64>, Vec<f64>) =
         (Vec::new(), Vec::new(), Vec::new());
     let mut tp: f64 = 0.0;
-    for (i, (score, hit)) in pairs.iter().enumerate() {
+    for (i, (key, hit, score)) in pairs.iter().enumerate() {
         tp += f64::from(u8::from(*hit));
-        if pairs.get(i + 1).is_none_or(|next| next.0 != *score) {
+        if pairs.get(i + 1).is_none_or(|next| next.0 != *key) {
             tps.push(tp);
             fps.push((i + 1) as f64 - tp);
             thresholds.push(*score);
@@ -431,13 +476,14 @@ pub fn roc_curve(y_true: &Series, y_score: &Series, pos_label: &str) -> RocCurve
 ///
 /// The same as [`try_r2_score`]; [`ModelError::NotFinite`] for a NaN score;
 /// [`ModelError::OneClass`] or [`ModelError::InvalidSetting`] when `y_true` does not have two
-/// classes and `pos_label` is `""`.
+/// classes and `pos_label` is `""`; [`ModelError::ContinuousTarget`] when `y_true` holds a
+/// fraction.
 pub fn try_roc_curve(
     y_true: &Series,
     y_score: &Series,
     pos_label: &str,
 ) -> Result<RocCurve, ModelError> {
-    let pairs: Vec<(f64, bool)> = ranked(y_true, y_score, pos_label)?;
+    let pairs: Vec<(f64, bool, f64)> = ranked(y_true, y_score, pos_label)?;
     let (mut fps, mut tps, mut thresholds) = counts(&pairs);
     if fps.len() > 2 {
         // Keep the ends and every point where the second difference of either count is not 0.
@@ -495,9 +541,16 @@ pub fn roc_auc_score(y_true: &Series, y_score: &Series) -> f64 {
 ///
 /// # Errors
 ///
-/// The same as [`try_roc_curve`]; [`ModelError::OneClass`] when `y_true` has one class.
+/// The same as [`try_roc_curve`]. A `y_true` of one class has no area: NaN with a warning, as
+/// in scikit-learn 1.9, so a fold of one class keeps a missing score.
 pub fn try_roc_auc_score(y_true: &Series, y_score: &Series) -> Result<f64, ModelError> {
-    let pairs: Vec<(f64, bool)> = ranked(y_true, y_score, "")?;
+    check(y_score.len(), y_true, &[("y_score", y_score)])?;
+    labels_only(y_true)?;
+    if y_true.n_unique()? == 1 {
+        warn(format_args!("only one class in y_true: ROC AUC is not defined (NaN)"));
+        return Ok(f64::NAN);
+    }
+    let pairs: Vec<(f64, bool, f64)> = ranked(y_true, y_score, "")?;
     let (fps, tps, _) = counts(&pairs);
     let (negatives, positives): (f64, f64) = (fps[fps.len() - 1], tps[tps.len() - 1]);
     // The trapezoids between the points, on the counts, then scaled once.
@@ -557,13 +610,25 @@ pub fn try_balanced_accuracy_score(y_true: &Series, y_pred: &Series) -> Result<f
     Ok(recall.column("\0hit")?.f64()?.get(0).unwrap_or(f64::NAN))
 }
 
-/// Two label inputs in one type: as they are when they share one, numbers and booleans as
-/// `Float64` (0 finds 0.0, as in scikit-learn), anything else as text.
+/// Two label inputs in one type: as they are when they share one, integers and booleans of
+/// two types as `Int64` or `UInt64` (as floats, 2^53 and 2^53 + 1 are one label), other
+/// numbers as `Float64` (0 finds 0.0, as in scikit-learn), anything else as text.
 fn same_type(y_true: &Series, y_pred: &Series) -> Result<(Series, Series), ModelError> {
     labels_only(y_true)?;
     labels_only(y_pred)?;
     if y_true.dtype() == y_pred.dtype() {
         return Ok((y_true.clone(), y_pred.clone()));
+    }
+    let whole = |s: &Series| s.dtype().is_integer() || s.dtype().is_bool();
+    if whole(y_true) && whole(y_pred) {
+        for to in [DataType::Int64, DataType::UInt64] {
+            if let (Ok(t), Ok(p)) = (y_true.strict_cast(&to), y_pred.strict_cast(&to)) {
+                return Ok((t, p));
+            }
+        }
+        // ponytail: labels below 0 with labels above i64::MAX compare as text (exactly), and
+        // `unique_labels` sorts them as text; Int128 if such labels show up.
+        return Ok((y_true.cast(&DataType::String)?, y_pred.cast(&DataType::String)?));
     }
     let number = |s: &Series| s.dtype().is_primitive_numeric() || s.dtype().is_bool();
     let to: DataType = if number(y_true) && number(y_pred) { DataType::Float64 } else { DataType::String };
@@ -572,7 +637,7 @@ fn same_type(y_true: &Series, y_pred: &Series) -> Result<(Series, Series), Model
 
 /// Refuses a float input that holds a fraction: scikit-learn's "continuous" target, which no
 /// classification metric takes. Whole numbers like 1.0 are labels.
-fn labels_only(labels: &Series) -> Result<(), ModelError> {
+pub(crate) fn labels_only(labels: &Series) -> Result<(), ModelError> {
     if !labels.dtype().is_float() {
         return Ok(());
     }
@@ -736,16 +801,17 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
                     expected: "\"micro\", \"macro\" or \"weighted\" for more than two labels",
                 });
             }
-            // One label, 0 or false: scikit-learn's default positive class 1 (true) has no
-            // rows, so every score is 0 (it warns too).
+            // scikit-learn's default positive label is 1 (true). One other label alone: that
+            // class has no rows, so every score is 0 (it warns too). Two labels without 1:
+            // scikit-learn refuses, rusmlai takes the greater (sorted, so the last).
             let number: bool = y_true.dtype().is_primitive_numeric() || y_true.dtype().is_bool();
-            if pos_label.is_empty() && labels.len() == 1 && number && (labels[0] == "false" || labels[0].parse::<f64>() == Ok(0.0)) {
-                warn(format_args!("{average} scores are 0: y_true and y_pred hold only the negative label {}", labels[0]));
+            let one: Option<usize> = labels.iter().position(|l| l == "true" || l.parse::<f64>() == Ok(1.0)).filter(|_| number);
+            if pos_label.is_empty() && labels.len() == 1 && one.is_none() {
+                warn(format_args!("{average} scores are 0: y_true and y_pred hold only the label {}, not the positive label 1", labels[0]));
                 return Ok(0.0);
             }
-            // The labels are sorted, so the greater one is last.
             let i: usize = if pos_label.is_empty() {
-                labels.len() - 1
+                one.unwrap_or(labels.len() - 1)
             } else {
                 // Read in y_true's type, as `positive` does, so "1" finds the float label 1.0,
                 // then in the labels' type.
@@ -766,8 +832,9 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
 }
 
 /// The share of the rows predicted as a label that have it: scikit-learn's `precision_score`.
-/// `average` is `"binary"` (the default, also `""`: the score of `pos_label` alone; `""` takes the greater of the two
-/// labels, as [`roc_curve`] does), `"micro"` (every row counts once), `"macro"` (the mean over
+/// `average` is `"binary"` (the default, also `""`: the score of `pos_label` alone; `""` takes
+/// 1 (or `true`) as scikit-learn does, and for two labels without 1, which scikit-learn
+/// refuses, the greater of the two), `"micro"` (every row counts once), `"macro"` (the mean over
 /// the labels of both inputs) or `"weighted"` (that mean weighted by each label's rows in
 /// `y_true`). A label that is never predicted scores 0, with a warning. Labels compare as in
 /// [`accuracy_score`].
@@ -779,6 +846,10 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
 /// let y_pred = Series::new("p".into(), [0, 1, 0, 0, 1]);
 /// assert_eq!(precision_score(&y_true, &y_pred, "", "binary"), 1.0);
 /// assert_eq!(precision_score(&y_true, &y_pred, "0", "binary"), 2.0 / 3.0);
+/// // 1 is the positive label even when 2 is greater; without 1, the greater label.
+/// let one_two = |v: [i32; 3]| Series::new("y".into(), v);
+/// assert_eq!(precision_score(&one_two([1, 2, 2]), &one_two([1, 1, 2]), "", "binary"), 0.5);
+/// assert_eq!(precision_score(&one_two([2, 3, 3]), &one_two([2, 2, 3]), "", "binary"), 1.0);
 ///
 /// let y_true = Series::new("y".into(), ["cat", "dog", "dog", "cat", "bird", "dog"]);
 /// let y_pred = Series::new("p".into(), ["cat", "dog", "cat", "cat", "dog", "dog"]);
@@ -792,6 +863,8 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
 /// from sklearn.metrics import precision_score
 /// assert precision_score([0, 1, 1, 0, 1], [0, 1, 0, 0, 1]) == 1.0
 /// assert precision_score([0, 1, 1, 0, 1], [0, 1, 0, 0, 1], pos_label=0) == 2 / 3
+/// assert precision_score([1, 2, 2], [1, 1, 2]) == 0.5
+/// assert precision_score([2, 3, 3], [2, 2, 3], pos_label=3) == 1.0  # no 1: give pos_label
 /// y_true = ["cat", "dog", "dog", "cat", "bird", "dog"]
 /// y_pred = ["cat", "dog", "cat", "cat", "dog", "dog"]
 /// assert precision_score(y_true, y_pred, average="macro") == 4 / 9
@@ -898,8 +971,8 @@ pub fn try_f1_score(y_true: &Series, y_pred: &Series, pos_label: &str, average: 
 /// A precision, recall or F1 metric with the `average` it takes.
 pub(crate) type ScoreFn = fn(&Series, &Series, &str, &str) -> Result<f64, ModelError>;
 
-/// scikit-learn's scorers `"precision"`, `"recall"` and `"f1"` (binary, the greater label
-/// positive) and their `_micro`, `_macro` and `_weighted` forms, as a metric and its average.
+/// scikit-learn's scorers `"precision"`, `"recall"` and `"f1"` (binary, 1 positive, else the
+/// greater label) and their `_micro`, `_macro` and `_weighted` forms, as a metric and its average.
 pub(crate) fn score_scorer(scoring: &str) -> Option<(ScoreFn, &'static str)> {
     let (name, average): (&str, &'static str) = match scoring.split_once('_') {
         None => (scoring, "binary"),
@@ -1045,8 +1118,9 @@ pub fn try_precision_recall_curve(
 /// The average precision of a binary target: Σ (Rₙ − Rₙ₋₁) Pₙ over the points of
 /// [`precision_recall_curve`], the area under it without interpolation (scikit-learn's
 /// `average_precision_score`). `y_score` is the positive class's score; `pos_label` is that of
-/// [`precision_recall_curve`]: `""` takes the greater of the two labels, or 1 when `y_true` has
-/// one class, so a target of 0s scores 0 and one of 1s scores 1, as in scikit-learn.
+/// [`precision_recall_curve`], except that `""` takes 1 (or `true`) whenever `y_true` holds it,
+/// scikit-learn's default here, else the greater of the two labels. So a target of 0s scores
+/// 0 and one of 1s scores 1, as in scikit-learn.
 ///
 /// ```
 /// use rusmlai::polars::prelude::*;
@@ -1056,6 +1130,9 @@ pub fn try_precision_recall_curve(
 /// assert!((average_precision_score(&y, &score, "") - 5.0 / 6.0).abs() < 1e-15);
 /// // 0 as the positive label: scikit-learn's pos_label=0.
 /// assert_eq!(average_precision_score(&y, &score, "0"), 0.5);
+/// // 1 is positive even when 2 is greater.
+/// let one_two = Series::new("y".into(), [1, 2, 2, 1]);
+/// assert_eq!(average_precision_score(&one_two, &score, ""), 0.75);
 /// ```
 ///
 /// Python:
@@ -1064,6 +1141,7 @@ pub fn try_precision_recall_curve(
 /// from sklearn.metrics import average_precision_score
 /// assert abs(average_precision_score([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) - 5 / 6) < 1e-15
 /// assert average_precision_score([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8], pos_label=0) == 0.5
+/// assert average_precision_score([1, 2, 2, 1], [0.1, 0.4, 0.35, 0.8]) == 0.75
 /// ```
 #[track_caller]
 pub fn average_precision_score(y_true: &Series, y_score: &Series, pos_label: &str) -> f64 {
@@ -1076,6 +1154,9 @@ pub fn average_precision_score(y_true: &Series, y_score: &Series, pos_label: &st
 ///
 /// The same as [`try_roc_curve`].
 pub fn try_average_precision_score(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<f64, ModelError> {
+    let number: bool = y_true.dtype().is_primitive_numeric() || y_true.dtype().is_bool();
+    let has_one = || -> Result<bool, ModelError> { Ok(y_true.cast(&DataType::Float64)?.f64()?.iter().any(|v| v == Some(1.0))) };
+    let pos_label: &str = if pos_label.is_empty() && number && has_one()? { "1" } else { pos_label };
     let (precision, recall, _) = try_precision_recall_curve(y_true, y_score, pos_label)?;
     Ok(average_precision(&precision, &recall))
 }
@@ -1138,6 +1219,14 @@ pub fn try_calibration_curve(
         return Err(invalid("n_bins", "0".into(), "1 or more"));
     }
     check(y_prob.len(), y_true, &[("y_prob", y_prob)])?;
+    // One class of -1, 0, 1 or a boolean: scikit-learn's `pos_label=1`, so every row is
+    // positive or none is. Another lone class (text, 5) needs `pos_label`, as there.
+    let first: Option<f64> = match y_true.dtype().is_primitive_numeric() || y_true.dtype().is_bool() {
+        true => y_true.cast(&DataType::Float64)?.f64()?.iter().flatten().next(),
+        false => None,
+    };
+    let lone: bool = first.is_some_and(|v| [-1.0, 0.0, 1.0].contains(&v)) && y_true.n_unique()? == 1;
+    let pos_label: &str = if pos_label.is_empty() && lone { "1" } else { pos_label };
     let hits: Vec<bool> = positive(y_true, pos_label)?;
     let probs: Series = y_prob.cast(&DataType::Float64)?.rechunk();
     let probs: &[f64] = slice(&probs)?;
@@ -1193,6 +1282,99 @@ mod tests {
     }
 
     #[test]
+    fn a_calibration_slice_of_one_class_is_scikit_learn_s() {
+        // calibration_curve([0, 0], [0.2, 0.8], n_bins=2) is ([0, 0], [0.2, 0.8]); with
+        // [1, 1], ([1, 1], [0.2, 0.8]). ROC AUC still needs both classes.
+        let prob: Series = s(&[0.2, 0.8]);
+        for (class, fraction) in [(0i64, 0.0), (1, 1.0)] {
+            let y: Series = Series::new("y".into(), [class, class]);
+            let (fractions, means) = try_calibration_curve(&y, &prob, 2, "uniform", "").unwrap();
+            assert_eq!((fractions, means), (vec![fraction; 2], vec![0.2, 0.8]));
+            assert!(try_roc_auc_score(&y, &prob).unwrap().is_nan());
+        }
+        // [True, True] too; ["p", "p"] and [5, 5] raise "pos_label is not specified".
+        let (fractions, _) = try_calibration_curve(&Series::new("y".into(), [true, true]), &prob, 2, "uniform", "").unwrap();
+        assert_eq!(fractions, [1.0, 1.0]);
+        assert!(try_calibration_curve(&Series::new("y".into(), ["p", "p"]), &prob, 2, "uniform", "").is_err());
+        assert!(try_calibration_curve(&Series::new("y".into(), [5, 5]), &prob, 2, "uniform", "").is_err());
+    }
+
+    #[test]
+    fn integer_scores_keep_their_order_and_ties() {
+        // scikit-learn: [0, 1] against int64 [2^53, 2^53 + 1] is 1.0, reversed 0.0, equal 0.5;
+        // uint64 [2^64 - 2, 2^64 - 1] is 1.0.
+        let (y, n): (Series, i64) = (Series::new("y".into(), [0, 1]), 1 << 53);
+        for (score, auc) in [([n, n + 1], 1.0), ([n + 1, n], 0.0), ([n, n], 0.5)] {
+            assert_eq!(try_roc_auc_score(&y, &Series::new("s".into(), score)).unwrap(), auc, "{score:?}");
+        }
+        assert_eq!(try_roc_auc_score(&y, &Series::new("s".into(), [u64::MAX - 1, u64::MAX])).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn number_labels_find_their_probability_column_by_value() {
+        // log_loss([0.0, 1.0], [[0.75, 0.25], [0.25, 0.75]], labels=[0, 1]) == -ln(0.75).
+        let proba: Dataset = Dataset::new(polars::df!("0" => [0.75, 0.25], "1" => [0.25, 0.75]).unwrap(), "");
+        let loss: f64 = try_log_loss(&s(&[0.0, 1.0]), &proba).unwrap();
+        assert!((loss - 0.287_682_072_451_780_9).abs() < 1e-15, "{loss}");
+        // Text labels match by name only: "0.0" is not the class "0".
+        let text: Series = Series::new("y".into(), ["0.0", "1"]);
+        assert!(matches!(try_log_loss(&text, &proba), Err(ModelError::UnknownClass { .. })));
+    }
+
+    #[test]
+    fn a_boolean_pos_label_that_names_no_class_finds_no_positive() {
+        // precision_recall_curve([False, True], [0.2, 0.7], pos_label=...): "bogus" finds no
+        // positive row, True and False their own.
+        let (y, score): (Series, Series) = (Series::new("y".into(), [false, true]), s(&[0.2, 0.7]));
+        for (label, precision, recall) in [
+            ("bogus", [0.0, 0.0, 1.0], [1.0, 1.0, 0.0]),
+            ("true", [0.5, 1.0, 1.0], [1.0, 1.0, 0.0]),
+            ("false", [0.5, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        ] {
+            let (p, r, _) = try_precision_recall_curve(&y, &score, label).unwrap();
+            assert_eq!((p, r), (precision.to_vec(), recall.to_vec()), "{label}");
+        }
+    }
+
+    #[test]
+    fn text_read_as_numbers_is_checked_after_the_cast() {
+        // scikit-learn: mean_squared_error([0, 1], ["NaN", "1"]) raises "Input contains NaN".
+        let y: Series = Series::new("y".into(), [0, 1]);
+        let nan: Series = Series::new("p".into(), ["NaN", "1"]);
+        assert!(matches!(try_mean_squared_error(&y, &nan), Err(ModelError::NotFinite { .. })));
+        assert_eq!(try_mean_squared_error(&y, &Series::new("p".into(), ["0", "1"])).unwrap(), 0.0);
+        assert!(try_roc_auc_score(&y, &Series::new("p".into(), ["inf", "1"])).is_err());
+    }
+
+    #[test]
+    fn integer_labels_of_two_types_compare_exactly() {
+        // scikit-learn, int64 against uint64: 2^53 and 2^53 + 1 are two labels (0.0), and
+        // [-1, 2^53] against [2^64 - 1, 2^53] is 0.5.
+        let n: i64 = 1 << 53;
+        let t: Series = Series::new("t".into(), [n, n + 1]);
+        assert_eq!(try_accuracy_score(&t, &Series::new("p".into(), [n as u64 + 1, n as u64])).unwrap(), 0.0);
+        let t: Series = Series::new("t".into(), [-1, n]);
+        assert_eq!(try_accuracy_score(&t, &Series::new("p".into(), [u64::MAX, n as u64])).unwrap(), 0.5);
+        // Booleans still find 1.
+        let t: Series = Series::new("t".into(), [true, false]);
+        assert_eq!(try_accuracy_score(&t, &Series::new("p".into(), [1i32, 1])).unwrap(), 0.5);
+    }
+
+    #[test]
+    fn a_constant_target_is_found_even_when_its_mean_rounds() {
+        // Eight copies of 0.1 average to 0.09999999999999999 here. scikit-learn: r2_score of
+        // [0.1] * 8 is 1.0 against itself and 0.0 against [1.1] * 8.
+        let (flat, off): (Series, Series) = (s(&[0.1; 8]), s(&[1.1; 8]));
+        assert_eq!(try_r2_score(&flat, &flat).unwrap(), 1.0);
+        assert_eq!(try_r2_score(&flat, &off).unwrap(), 0.0);
+        assert_eq!(try_r2_score(&s(&[0.1; 3]), &s(&[1.1; 3])).unwrap(), 0.0);
+        // One value a step away: a target that varies, so R² is ordinary again.
+        let mut step: Vec<f64> = vec![0.1; 8];
+        step[7] = 0.1f64.next_up();
+        assert!(try_r2_score(&s(&step), &off).unwrap() < -1e20);
+    }
+
+    #[test]
     fn r2_of_one_row_is_nan() {
         // scikit-learn: r2_score([5.0], [5.0]) is nan, with an UndefinedMetricWarning.
         assert!(try_r2_score(&s(&[5.0]), &s(&[5.0])).unwrap().is_nan());
@@ -1234,6 +1416,12 @@ mod tests {
         // Whole numbers are labels.
         let whole: Series = Series::new("y".into(), [0.0, 1.0]);
         assert_eq!(try_accuracy_score(&whole, &whole).unwrap(), 1.0);
+        // scikit-learn's roc_auc_score raises "continuous format is not supported"; scores
+        // may hold fractions.
+        let (t, score): (Series, Series) = (s(&[0.1, 0.2, 0.1, 0.2]), s(&[0.0, 1.0, 0.0, 1.0]));
+        assert!(matches!(try_roc_auc_score(&t, &score), Err(ModelError::ContinuousTarget { .. })));
+        assert!(try_roc_curve(&t, &score, "").is_err() && try_average_precision_score(&t, &score, "").is_err());
+        assert_eq!(try_roc_auc_score(&s(&[0.0, 1.0, 0.0, 1.0]), &s(&[0.1, 0.9, 0.2, 0.8])).unwrap(), 1.0);
     }
 
     #[test]
@@ -1369,10 +1557,12 @@ mod tests {
     }
 
     #[test]
-    fn roc_auc_refuses_one_class_many_classes_and_nan() {
-        let one: Series = Series::new("y".into(), ["a", "a"]);
+    fn roc_auc_of_one_class_is_nan_and_many_classes_and_nan_are_refused() {
+        // scikit-learn 1.9: one class warns and gives NaN, all negative or all positive.
         let two: Series = Series::new("s".into(), [0.1, 0.2]);
-        assert!(matches!(try_roc_auc_score(&one, &two), Err(ModelError::OneClass { .. })));
+        for one in [Series::new("y".into(), ["a", "a"]), Series::new("y".into(), [0, 0]), Series::new("y".into(), [1, 1])] {
+            assert!(try_roc_auc_score(&one, &two).unwrap().is_nan());
+        }
         let three: Series = Series::new("y".into(), ["a", "b", "c"]);
         let scores: Series = Series::new("s".into(), [0.1, 0.2, 0.3]);
         assert!(matches!(try_roc_auc_score(&three, &scores), Err(ModelError::InvalidSetting { .. })));
@@ -1400,5 +1590,30 @@ mod tests {
         assert_eq!(score_scorer("f1_macro").map(|(_, a)| a), Some("macro"));
         assert_eq!(score_scorer("recall").map(|(_, a)| a), Some("binary"));
         assert!(score_scorer("f1_binary").is_none() && score_scorer("roc_auc").is_none());
+    }
+
+    /// scikit-learn's default positive label is 1 (or true), not the greater label; rusmlai
+    /// takes the greater only where scikit-learn refuses (two labels without 1).
+    #[test]
+    fn the_default_positive_label_is_one() {
+        let int = |v: &[i32]| Series::new("y".into(), v);
+        let (y, p): (Series, Series) = (int(&[1, 2, 2]), int(&[1, 1, 2]));
+        assert_eq!(try_precision_score(&y, &p, "", "").unwrap(), 0.5);
+        assert_eq!(try_recall_score(&y, &p, "", "").unwrap(), 1.0);
+        assert!((try_f1_score(&y, &p, "", "").unwrap() - 2.0 / 3.0).abs() < 1e-15);
+        assert_eq!(try_precision_score(&y, &p, "2", "").unwrap(), 1.0);
+        assert_eq!(try_precision_score(&int(&[-1, 1, 1]), &int(&[-1, -1, 1]), "", "").unwrap(), 1.0);
+        assert_eq!(try_precision_score(&s(&[0.0, 1.0, 1.0]), &s(&[1.0, 1.0, 0.0]), "", "").unwrap(), 0.5);
+        let flags = |v: &[bool]| Series::new("y".into(), v);
+        assert_eq!(try_precision_score(&flags(&[true, false, false]), &flags(&[true, true, false]), "", "").unwrap(), 0.5);
+        // One label: 1 scores 1, any other label 0 (1 has no rows), text too.
+        assert_eq!(try_precision_score(&int(&[1, 1]), &int(&[1, 1]), "", "").unwrap(), 1.0);
+        assert_eq!(try_precision_score(&int(&[2, 2]), &int(&[2, 2]), "", "").unwrap(), 0.0);
+        let text: Series = Series::new("y".into(), ["a", "a"]);
+        assert_eq!(try_recall_score(&text, &text, "", "").unwrap(), 0.0);
+        // No 1: scikit-learn asks for pos_label, rusmlai takes 3.
+        assert_eq!(try_precision_score(&int(&[2, 3, 3]), &int(&[2, 2, 3]), "", "").unwrap(), 1.0);
+        let ap: f64 = try_average_precision_score(&int(&[2, 2, 1, 1]), &s(&[0.1, 0.4, 0.35, 0.8]), "").unwrap();
+        assert!((ap - 5.0 / 6.0).abs() < 1e-15, "{ap}");
     }
 }

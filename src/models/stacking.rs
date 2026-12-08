@@ -192,9 +192,15 @@ impl Stack {
         let (columns, fitted): (Vec<Dataset>, Vec<Box<dyn AnyModel>>) = trained.into_iter().unzip();
         self.feature_names_in_ = dataset.columns().into_iter().filter(|c| c != target).collect();
         let mut meta: DataFrame = self.meta(columns, dataset)?;
-        meta.with_column(dataset.column(target)?.clone())?;
+        // The target under a name no column has, so a model named like the target keeps its
+        // column (scikit-learn passes y apart).
+        let mut inner: String = target.to_string();
+        while meta.get_column_names().iter().any(|name| name.as_str() == inner) {
+            inner.push('_');
+        }
+        meta.with_column(dataset.column(target)?.clone().with_name(inner.as_str().into()))?;
         let mut last: Box<dyn AnyModel> = crate::models::fresh(&self.final_estimator);
-        last.try_train(&Dataset::new(meta, ""), target)?;
+        last.try_train(&Dataset::new(meta, ""), &inner)?;
         (self.estimators_, self.final_estimator_, self.stack_method_) = (fitted, Some(last), methods);
         self.target = Some(target.into());
         Ok(())
@@ -688,6 +694,29 @@ mod tests {
         assert_eq!(last["alpha_"], 10.0);
         let coef: Vec<f64> = serde_json::from_value(last["ridge"]["coef_"].clone()).unwrap();
         assert!((coef[0] + 0.1804999511779109).abs() < 1e-9 && (coef[1] - 1.0521494471724318).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_model_named_like_the_target_keeps_its_column() {
+        use crate::models::{DummyRegressor, LinearRegression};
+        // scikit-learn: a 2-fold stack of LinearRegression on x = 0..7, y = 2x + 1 predicts 17
+        // at x = 8, whatever the model's name.
+        let x: Vec<f64> = (0..8).map(f64::from).collect();
+        let y: Vec<f64> = x.iter().map(|x| 2.0 * x + 1.0).collect();
+        let ds: Dataset = Dataset::new(df!("x" => x, "y" => y).unwrap(), "");
+        let new: Dataset = Dataset::new(df!("x" => [8.0]).unwrap(), "");
+        for name in ["base", "y"] {
+            let mut stack = StackingRegressor::new()
+                .add(name, LinearRegression::new())
+                .add("dummy", DummyRegressor::new())
+                .cv(2usize)
+                .final_estimator(LinearRegression::new());
+            stack.try_train(&ds, "y").unwrap();
+            let predicted: f64 = stack.try_predict(&new).unwrap().f64().unwrap().get(0).unwrap();
+            assert!((predicted - 17.0).abs() < 1e-9, "{name}: {predicted}");
+            let mut alone = StackingRegressor::new().add(name, LinearRegression::new()).cv(2usize);
+            alone.try_train(&ds, "y").unwrap();
+        }
     }
 
     #[test]

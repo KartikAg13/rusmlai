@@ -11,7 +11,10 @@ use std::{
 use polars::{datatypes::DataType, frame::DataFrame};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::metadata::{constants::CACHE_DIRECTORY, error::MetadataError};
+use crate::metadata::{
+    constants::{CACHE_DIRECTORY, PLOTS_VERSION},
+    error::MetadataError,
+};
 
 /// The first value of column `name` as `f64`; NaN if it is null.
 pub fn unwrap_f64(frame: &DataFrame, name: &str) -> Result<f64, MetadataError> {
@@ -61,12 +64,12 @@ pub fn cache_path(csv: &Path, suffix: &str) -> PathBuf {
         .join(format!("{stem}{suffix}"))
 }
 
-/// The entries of a JSONL file whose first line is `fingerprint`. `None` if the file is missing
-/// or its fingerprint differs; lines that don't parse are skipped.
+/// The entries of a JSONL file whose first line is `fingerprint` and [`PLOTS_VERSION`]. `None`
+/// if the file is missing or that line differs; lines that don't parse are skipped.
 pub fn read_jsonl<T: DeserializeOwned>(path: &Path, fingerprint: (u64, u64)) -> Option<Vec<T>> {
     let text: String = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    if serde_json::from_str::<(u64, u64)>(lines.next()?).ok()? != fingerprint {
+    if serde_json::from_str::<(u64, u64, u32)>(lines.next()?).ok()? != (fingerprint.0, fingerprint.1, PLOTS_VERSION) {
         return None;
     }
     Some(
@@ -87,23 +90,49 @@ pub(crate) fn no_symlink(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
 
-/// Writes `bytes` to the cache file at `path`, creating its folder, through [`no_symlink`].
+/// Writes `bytes` to the cache file at `path`, creating its folder. A symlink there is refused,
+/// as [`no_symlink`] refuses it; the file is replaced whole ([`replace_file`]).
 pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
-    no_symlink(OpenOptions::new().write(true).create(true).truncate(true))
-        .open(path)?
-        .write_all(bytes)
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(io::Error::other("it is a symlink, which a cache file never is"));
+    }
+    replace_file(path, |file| file.write_all(bytes))
 }
 
-/// Writes `fingerprint` and then one line per entry, replacing the file.
+/// Writes a new file next to `path` with `write`, then renames it over `path`: a crashed
+/// process or a failed write leaves the old file whole, and a reader never sees half of the new
+/// one. The new file keeps the old one's permissions. Only a caller that syncs in `write`
+/// (`Model::save`) also survives a power cut; a cache file is rebuilt instead.
+pub(crate) fn replace_file(path: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    let name: Cow<str> = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
+    let nanos: u32 = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let temp: PathBuf = path.with_file_name(format!(".{name}.{}-{nanos}.tmp", std::process::id()));
+    let written = no_symlink(OpenOptions::new().write(true).create_new(true))
+        .open(&temp)
+        .and_then(|mut file| {
+            write(&mut file)?;
+            match fs::metadata(path) {
+                Ok(old) => file.set_permissions(old.permissions()),
+                Err(_) => Ok(()),
+            }
+        })
+        .and_then(|()| fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Writes `fingerprint` and [`PLOTS_VERSION`], then one line per entry, replacing the file.
 pub fn write_jsonl<T: Serialize>(
     path: &Path,
     fingerprint: (u64, u64),
     entries: &[T],
 ) -> io::Result<()> {
-    let mut out: String = serde_json::to_string(&fingerprint)? + "\n";
+    let mut out: String = serde_json::to_string(&(fingerprint.0, fingerprint.1, PLOTS_VERSION))? + "\n";
     for entry in entries {
         out += &(serde_json::to_string(entry)? + "\n");
     }
@@ -164,9 +193,13 @@ mod tests {
         assert!(read_jsonl::<u32>(&path, (1, 2)).is_none()); // empty
         fs::write(&path, "not json\n1\n").unwrap();
         assert!(read_jsonl::<u32>(&path, (1, 2)).is_none()); // bad header
-        fs::write(&path, "[9,9]\n1\n").unwrap();
+        fs::write(&path, "[9,9,1]\n1\n").unwrap();
         assert!(read_jsonl::<u32>(&path, (1, 2)).is_none()); // stale fingerprint
-        fs::write(&path, "[1,2]\n1\n2\n{\"cut").unwrap();
+        fs::write(&path, "[1,2]\n1\n").unwrap();
+        assert!(read_jsonl::<u32>(&path, (1, 2)).is_none()); // no version: before PLOTS_VERSION
+        fs::write(&path, "[1,2,0]\n1\n").unwrap();
+        assert!(read_jsonl::<u32>(&path, (1, 2)).is_none()); // an older version
+        fs::write(&path, format!("[1,2,{PLOTS_VERSION}]\n1\n2\n{{\"cut")).unwrap();
         assert_eq!(read_jsonl::<u32>(&path, (1, 2)), Some(vec![1, 2])); // broken last line
     }
 
@@ -216,5 +249,22 @@ mod tests {
         assert!(write_cache(&link, b"overwritten").is_err());
         assert!(append_jsonl(&link, &1).is_err());
         assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
+    #[test]
+    fn a_rewrite_replaces_the_file_whole_and_leaves_no_temp_file() {
+        let dir: PathBuf = scratch("replace");
+        let path: PathBuf = dir.join("metadata").join("train.json");
+        write_cache(&path, b"old").unwrap();
+        // A write that fails halfway keeps the old file.
+        let failed = replace_file(&path, |file| {
+            file.write_all(b"half")?;
+            Err(io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+        write_cache(&path, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 }

@@ -2,7 +2,8 @@
 //!
 //! Each one learns two numbers per column from the cached stats, so `fit` makes no pass over the
 //! data (one, when a column holds NaN: `fit` leaves NaN out, as scikit-learn does). They have
-//! scikit-learn's names (`mean_`, `scale_`, ...). A zero scale becomes 1, as in scikit-learn.
+//! scikit-learn's names (`mean_`, `scale_`, ...). A scale below 10 ε (about 2.2e-15) becomes 1,
+//! as in scikit-learn, and a column with no number learns NaN, so it maps to NaN.
 //! Nulls and NaN stay as they are.
 
 use indexmap::IndexMap;
@@ -65,6 +66,13 @@ fn learn(
     Ok((first, second))
 }
 
+/// A learned map read back from JSON, where serde_json wrote NaN (a column with no number)
+/// as `null`.
+fn nan_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, f64>, D::Error> {
+    let map: IndexMap<String, Option<f64>> = serde::Deserialize::deserialize(d)?;
+    Ok(map.into_iter().map(|(k, v)| (k, v.unwrap_or(f64::NAN))).collect())
+}
+
 /// `f(column, x)` for every input `x` (cast to `Float64`); `None` means `fit` never saw it.
 fn each(
     inputs: &Exprs,
@@ -85,9 +93,10 @@ fn each(
         .collect()
 }
 
-/// `scale`, or 1 if it is zero or undefined.
+/// scikit-learn's `_handle_zeros_in_scale`: a scale below 10 ε is a constant column's, so 1,
+/// not a tiny divisor that blows rounding noise up to ±1; NaN (no number in `fit`) stays NaN.
 fn nonzero(scale: f64) -> f64 {
-    if scale > 0.0 { scale } else { 1.0 }
+    if scale < 10.0 * f64::EPSILON { 1.0 } else { scale }
 }
 
 /// Centers each column on its mean and divides by its population std, like scikit-learn.
@@ -135,8 +144,11 @@ pub struct StandardScaler {
     with_mean: bool,
     with_std: bool,
     /// Column to its mean, learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub mean_: IndexMap<String, f64>,
-    /// Column to its population std (1 when it is 0, or with `with_std(false)`), learned by `fit`.
+    /// Column to its population std (1 for a constant column, or with `with_std(false)`; NaN
+    /// for a column with no number), learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -171,16 +183,22 @@ impl StandardScaler {
 }
 
 impl Transform for StandardScaler {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.mean_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         (self.mean_, self.scale_) = learn(dataset, "StandardScaler", |stats, n| {
             // The cache holds the sample variance (ddof = 1); scikit-learn divides by ddof = 0.
-            let var: f64 = stats.variance * (n - 1.0) / n;
+            // One value has no sample variance (NaN) but a population variance of 0.
+            let var: f64 = if n == 1.0 { 0.0 } else { stats.variance * (n - 1.0) / n };
             // scikit-learn's `_is_constant_feature`: a variance within rounding of 0 is 0, so
             // a column of one value becomes 0, not ±1 from dividing its rounding error by itself.
             let eps: f64 = f64::EPSILON;
             let constant: bool = var <= n * eps * var + (n * stats.mean * eps).powi(2);
-            let scale: f64 = if constant { 0.0 } else { var.sqrt() };
-            (stats.mean, if self.with_std { nonzero(scale) } else { 1.0 })
+            // Only that rule, not `nonzero`'s 10 ε: scikit-learn divides by a tiny std.
+            let scale: f64 = if constant { 1.0 } else { var.sqrt() };
+            (stats.mean, if self.with_std { scale } else { 1.0 })
         })?;
         Ok(())
     }
@@ -222,8 +240,10 @@ pub struct MinMaxScaler {
     range: (f64, f64),
     clip: bool,
     /// Column to `feature_range.0 - data_min × scale_`, learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub min_: IndexMap<String, f64>,
     /// Column to `(feature_range.1 - feature_range.0) / (data_max - data_min)`, learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -267,6 +287,10 @@ impl MinMaxScaler {
 }
 
 impl Transform for MinMaxScaler {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.min_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         let (low, high): (f64, f64) = self.range;
         (self.min_, self.scale_) = learn(dataset, "MinMaxScaler", |stats, _| {
@@ -319,8 +343,10 @@ impl Transform for MinMaxScaler {
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MaxAbsScaler {
     /// Column to its largest absolute value, learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub max_abs_: IndexMap<String, f64>,
     /// `max_abs_`, with 1 in place of 0.
+    #[serde(deserialize_with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -332,6 +358,10 @@ impl MaxAbsScaler {
 }
 
 impl Transform for MaxAbsScaler {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.scale_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         (self.max_abs_, self.scale_) = learn(dataset, "MaxAbsScaler", |stats, _| {
             let max_abs: f64 = stats.min.abs().max(stats.max.abs());
@@ -381,9 +411,11 @@ pub struct RobustScaler {
     quantile_range: (f64, f64),
     unit_variance: bool,
     /// Column to its median (0 with `with_centering(false)`), learned by `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub center_: IndexMap<String, f64>,
-    /// Column to its quantile range (1 when it is 0, or with `with_scaling(false)`), learned by
+    /// Column to its quantile range (1 below 10 ε, or with `with_scaling(false)`), learned by
     /// `fit`.
+    #[serde(deserialize_with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -441,6 +473,10 @@ impl RobustScaler {
 }
 
 impl Transform for RobustScaler {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.center_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         let clean: Option<Dataset> = fit_data(dataset, "RobustScaler")?;
         let dataset: &Dataset = clean.as_ref().unwrap_or(dataset);
@@ -575,6 +611,73 @@ mod tests {
     fn values(dataset: &Dataset) -> Vec<f64> {
         let x = dataset.dataframe.column("x").unwrap();
         x.f64().unwrap().into_no_null_iter().collect()
+    }
+
+    #[test]
+    fn a_scale_below_ten_epsilon_is_a_constant_column_s() {
+        // scikit-learn on [0, 1e-16, 2e-16]: MinMax and MaxAbs give it back (scale 1), Robust
+        // gives [-1e-16, 0, 1e-16], Standard divides by its tiny std; 3e-15 is kept as a scale.
+        let tiny: Dataset = Dataset::new(df!("x" => [0.0, 1e-16, 2e-16]).unwrap(), "");
+        let mut minmax: MinMaxScaler = MinMaxScaler::new();
+        assert_eq!(values(&minmax.fit_transform(&tiny)), [0.0, 1e-16, 2e-16]);
+        assert_eq!(minmax.scale_["x"], 1.0);
+        let mut maxabs: MaxAbsScaler = MaxAbsScaler::new();
+        assert_eq!(values(&maxabs.fit_transform(&tiny)), [0.0, 1e-16, 2e-16]);
+        assert_eq!(maxabs.scale_["x"], 1.0);
+        assert_eq!(values(&RobustScaler::new().fit_transform(&tiny)), [-1e-16, 0.0, 1e-16]);
+        let x: Vec<f64> = values(&StandardScaler::new().fit_transform(&tiny));
+        assert!((x[2] - 1.224_744_871_391_589).abs() < 1e-12, "{x:?}");
+        let small: Dataset = Dataset::new(df!("x" => [0.0, 1e-15, 3e-15]).unwrap(), "");
+        maxabs.fit(&small);
+        assert_eq!(maxabs.scale_["x"], 3e-15);
+        // An ordinary range and an exact constant.
+        maxabs.fit(&Dataset::new(df!("x" => [-4.0, 2.0]).unwrap(), ""));
+        assert_eq!(maxabs.scale_["x"], 4.0);
+        maxabs.fit(&Dataset::new(df!("x" => [0.0, 0.0]).unwrap(), ""));
+        assert_eq!(maxabs.scale_["x"], 1.0);
+        assert_eq!(values(&maxabs.transform(&Dataset::new(df!("x" => [2.0]).unwrap(), ""))), [2.0]);
+    }
+
+    #[test]
+    fn a_column_with_no_number_learns_nan() {
+        // scikit-learn: every scaler fit on [nan, nan] learns a NaN scale and maps 2 to NaN.
+        let nan: Dataset = Dataset::new(df!("x" => [f64::NAN, f64::NAN]).unwrap(), "");
+        let two: Dataset = Dataset::new(df!("x" => [2.0]).unwrap(), "");
+        let mut maxabs: MaxAbsScaler = MaxAbsScaler::new();
+        maxabs.fit(&nan);
+        assert!(maxabs.scale_["x"].is_nan());
+        let out = |t: &dyn Transform| t.transform(&two).dataframe.column("x").unwrap().f64().unwrap().get(0);
+        assert!(out(&maxabs).is_none_or(f64::is_nan));
+        let mut minmax: MinMaxScaler = MinMaxScaler::new();
+        minmax.fit(&nan);
+        let mut robust: RobustScaler = RobustScaler::new();
+        robust.fit(&nan);
+        let mut standard: StandardScaler = StandardScaler::new();
+        standard.fit(&nan);
+        for t in [&minmax as &dyn Transform, &robust, &standard] {
+            assert!(out(t).is_none_or(f64::is_nan), "{t:?}");
+        }
+        // A saved NaN (written as null) reads back as NaN.
+        let back: MaxAbsScaler = serde_json::from_value(serde_json::to_value(&maxabs).unwrap()).unwrap();
+        assert!(back.scale_["x"].is_nan() && back.max_abs_["x"].is_nan());
+        // One value: scikit-learn's population variance is 0, so scale 1 and output 0.
+        for x in [vec![5.0], vec![5.0, f64::NAN]] {
+            let one: Dataset = Dataset::new(df!("x" => &x).unwrap(), "");
+            let mut standard: StandardScaler = StandardScaler::new();
+            let got: Vec<Option<f64>> = standard.fit_transform(&one).dataframe.column("x").unwrap().f64().unwrap().iter().collect();
+            assert_eq!(standard.scale_["x"], 1.0);
+            assert_eq!(got[0], Some(0.0));
+            assert!(got.get(1).is_none_or(|v| v.is_none_or(f64::is_nan)));
+        }
+    }
+
+    #[test]
+    fn transform_needs_every_column_fit_saw() {
+        // scikit-learn: "Feature names seen at fit time, yet now missing: - b".
+        let mut scaler: StandardScaler = StandardScaler::new();
+        scaler.fit(&Dataset::new(df!("a" => [1.0, 2.0], "b" => [5.0, 7.0]).unwrap(), ""));
+        let error = scaler.try_transform(&Dataset::new(df!("a" => [1.0, 2.0]).unwrap(), "")).unwrap_err();
+        assert!(matches!(&error, PreprocessError::MissingColumn { column } if column == "b"), "{error}");
     }
 
     #[test]

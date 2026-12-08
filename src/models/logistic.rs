@@ -26,7 +26,7 @@ use crate::{
         linear::solve,
     },
 };
-use crate::models::at_least_zero;
+use crate::models::{at_least_zero, first_best};
 
 /// `C` is a number or `"inf"`: JSON has no infinity, and `C = inf` means no penalty.
 mod c_value {
@@ -999,10 +999,6 @@ impl LogisticRegressionCV {
 /// One fold's fit at one `C`: its held-out score, Newton steps, coefficients and intercepts.
 type PathPoint = (f64, usize, Vec<Vec<f64>>, Vec<f64>);
 
-/// The index of the first highest value, as numpy's `argmax`.
-fn first_best(values: &[f64]) -> usize {
-    (1..values.len()).fold(0, |best, i| if values[i] > values[best] { i } else { best })
-}
 
 impl Model for LogisticRegressionCV {
     fn target(&self) -> Option<&str> {
@@ -1205,6 +1201,27 @@ mod tests {
             assert!((got - want).abs() < eps, "intercept {:?}", model.intercept_);
         }
         assert_eq!(model.coef_.len(), coef.len());
+    }
+
+    #[test]
+    fn a_target_named_nan_fits() {
+        // scikit-learn fits a target Series named "nan"; its name once clashed with a check's.
+        let ds: Dataset = Dataset::new(df!("x" => [0.0, 1.0, 2.0, 3.0], "nan" => [0.0, 0.0, 1.0, 1.0]).unwrap(), "");
+        let mut model: LogisticRegression = LogisticRegression::new();
+        model.try_fit(&ds, "nan").unwrap();
+        let predicted: Vec<f64> = model.predict(&ds.drop(&["nan"])).f64().unwrap().into_no_null_iter().collect();
+        assert_eq!(predicted, [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn the_best_score_is_the_first_highest_number() {
+        let nan: f64 = f64::NAN;
+        assert_eq!(first_best(&[0.5, 0.7, 0.7]), 1); // ties: the first
+        assert_eq!(first_best(&[nan, 0.5, 0.7]), 2); // a failed first candidate is passed over
+        assert_eq!(first_best(&[0.5, nan, 0.4]), 0);
+        assert_eq!(first_best(&[f64::NEG_INFINITY, -1.0]), 1);
+        assert_eq!(first_best(&[f64::INFINITY, 1.0]), 0);
+        assert_eq!(first_best(&[nan, nan]), 0);
     }
 
     #[test]

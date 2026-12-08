@@ -274,7 +274,7 @@ fn out_of_bag(
     if votes.contains(&0) {
         warn(
             "some rows were drawn by every tree, so they have no out-of-bag prediction: oob_score_ \
-             counts them as predicted 0 (the first class), as scikit-learn does; use more trees",
+             counts them as predicted 0 (a classifier's first class), as scikit-learn does; use more trees",
         );
     }
     Ok((sums, votes))

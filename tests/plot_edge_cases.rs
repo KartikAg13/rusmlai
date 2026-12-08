@@ -1,6 +1,7 @@
 //! Every chart on hostile data: empty, null, constant, NaN and ±inf, huge and tiny numbers,
-//! odd names, 5,000 categories. Each call must give a clean SVG or a clear `PlotError`, never a
-//! panic or a raw Polars error. Run memory-capped: an endless tick loop once filled 15 GB here.
+//! odd names, 5,000 categories. Each call must give a clean SVG, or the error `REFUSED` names
+//! for it (any clear `PlotError` on empty and all-null data), never a panic or a raw Polars
+//! error. Run memory-capped: an endless tick loop once filled 15 GB here.
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -63,8 +64,14 @@ const CHARTS: &[Chart] = &[
     ("PrecisionRecallDisplay", |d| PrecisionRecallDisplay::try_from_predictions(&c(d, "h"), &c(d, "z"), "")),
     ("PredictionErrorDisplay", |d| PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "z"), "residual_vs_predicted")),
     ("PredictionErrorDisplay actual", |d| PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "n"), "actual_vs_predicted")),
-    ("CalibrationDisplay", |d| CalibrationDisplay::try_from_predictions(&c(d, "h"), &c(d, "z"), 3, "quantile", "")),
+    ("CalibrationDisplay", |d| CalibrationDisplay::try_from_predictions(&c(d, "h"), &sigmoid(&c(d, "z")), 3, "quantile", "")),
 ];
+
+/// 1 / (1 + e^-z) of every value, so a probability chart gets probabilities (NaN stays NaN).
+fn sigmoid(z: &Series) -> Series {
+    let z: Series = z.cast(&DataType::Float64).unwrap();
+    z.f64().unwrap().apply_values(|v| 1.0 / (1.0 + (-v).exp())).into_series()
+}
 
 /// Column `name` of `d`, for the model charts, which take series.
 fn c(d: &Dataset, name: &str) -> Series {
@@ -142,6 +149,44 @@ fn hostile() -> Vec<(&'static str, DataFrame)> {
     ]
 }
 
+/// What a chart refuses outside the `empty` and `all null` frames, and the error it gives: one
+/// value (or a spread that overflows) has no shape, a group of one row has no std, the metric
+/// charts need two classes, finite scores and no nulls, a confusion matrix draws at most 100
+/// classes. Every other chart and frame must draw.
+const REFUSED: &[(&str, &[&str], &str)] = &[
+    ("one row", &["bar std", "corrplot"], "Undefined"),
+    ("one row", &["kdeplot", "kdeplot hue", "qqplot"], "NoSpread"),
+    ("one row", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("constant", &["corrplot"], "Undefined"),
+    ("constant", &["kdeplot", "kdeplot hue"], "NoSpread"),
+    ("constant", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("constant 1e20", &["corrplot"], "Undefined"),
+    ("constant 1e20", &["kdeplot", "kdeplot hue"], "NoSpread"),
+    ("constant 1e20", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("NaN and inf", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
+    ("±1e300 and 1e-12 spread", &["bar std"], "Undefined"),
+    ("±1e300 and 1e-12 spread", &["kdeplot", "kdeplot hue"], "NoSpread"),
+    ("odd names", &["bar std"], "Undefined"),
+    ("odd names", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
+    ("5,000 categories", &["bar std", "ConfusionMatrixDisplay", "ConfusionMatrixDisplay true"], "Undefined"),
+    (
+        "nulls here and there",
+        &["ConfusionMatrixDisplay", "ConfusionMatrixDisplay true", "RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"],
+        "Model",
+    ),
+];
+
+/// The name of the error's variant, for [`REFUSED`].
+fn variant(e: &PlotError) -> &'static str {
+    match e {
+        PlotError::Undefined(_) => "Undefined",
+        PlotError::NoSpread(_) => "NoSpread",
+        PlotError::EmptyResult(_) => "EmptyResult",
+        PlotError::Model(_) => "Model",
+        _ => "another error",
+    }
+}
+
 /// What is wrong with an SVG: it doesn't parse, or a tag holds NaN, inf or a negative size.
 fn svg_problem(svg: &str) -> Option<String> {
     if let Err(e) = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()) {
@@ -171,15 +216,25 @@ fn every_chart_on_hostile_data_gives_an_svg_or_a_clear_error() {
     let mut failures: Vec<String> = Vec::new();
     for (data, frame) in hostile() {
         let ds: Dataset = Dataset::new(frame, "");
+        // Empty and all-null data may refuse any chart, with a clear error.
+        let degenerate: bool = matches!(data, "empty" | "all null");
         for (chart, call) in CHARTS {
+            let refused: Option<&str> = (REFUSED.iter())
+                .find(|(frame, charts, _)| *frame == data && charts.contains(chart))
+                .map(|(_, _, error)| *error);
             match panic::catch_unwind(AssertUnwindSafe(|| call(&ds).map(|figure| figure.svg()))) {
                 Ok(Ok(svg)) => {
+                    if let Some(error) = refused {
+                        failures.push(format!("{data} / {chart}: drew, where it should refuse with {error}"));
+                    }
                     failures.extend(svg_problem(&svg).map(|p| format!("{data} / {chart}: {p}")))
                 }
                 Ok(Err(PlotError::Polars(e))) => {
                     failures.push(format!("{data} / {chart}: raw Polars error: {e}"))
                 }
-                Ok(Err(_)) => {}
+                Ok(Err(_)) if degenerate => {}
+                Ok(Err(e)) if refused == Some(variant(&e)) => {}
+                Ok(Err(e)) => failures.push(format!("{data} / {chart}: refused with {} ({e}), where it should {}", variant(&e), refused.map_or("draw".to_string(), |r| format!("refuse with {r}")))),
                 Err(payload) => {
                     failures.push(format!("{data} / {chart}: panicked: {}", message(payload)))
                 }
@@ -290,4 +345,17 @@ fn files_keep_their_name_and_a_bounded_size() {
             .save(format!("{dir}/chart.jpg"))
     }));
     assert!(saved.is_err(), "only .png and .svg are written");
+}
+
+/// describe_bar skips NaN as pandas does: the mean of [1, NaN, 3] is 2 and its count 2, where
+/// the cached stats keep NaN (their mean is NaN).
+#[test]
+fn describe_bar_skips_nan_like_pandas() {
+    let ds = Dataset::new(df!("y" => [1.0, f64::NAN, 3.0]).unwrap(), "");
+    for (estimator, want) in [("mean", "2"), ("sum", "4"), ("count", "2"), ("std", "1.41")] {
+        let svg: String = ds.try_describe_bar("y", estimator).unwrap().svg();
+        assert!(svg.contains(&format!("y = {want}<")), "{estimator}: no bar of {want}");
+        assert!(svg.contains("n=2,  nulls=1"), "{estimator}: the NaN row counts as missing");
+    }
+    assert!(ds.try_describe_bar("", "mean").map(|figure| figure.svg()).is_ok());
 }

@@ -164,7 +164,7 @@ impl ColumnStats {
                     .select([col(name)])
                     .drop_nulls(None)
                     .group_by([col(name)])
-                    .agg([len().alias("count")]);
+                    .agg([len().alias("\0count")]); // not a name a column of the user's can have
                 plans.push(counts.logical_plan);
             }
         }
@@ -292,7 +292,7 @@ impl CategoricalStats {
 
     fn categorical(counts: &DataFrame, name: &str) -> Result<CategoricalStats, MetadataError> {
         let labels: Column = counts.column(name)?.cast(&DataType::String)?;
-        let n: Column = counts.column("count")?.cast(&DataType::UInt64)?;
+        let n: Column = counts.column("\0count")?.cast(&DataType::UInt64)?;
         let mut categories: Vec<(String, u64)> = labels
             .str()?
             .iter()

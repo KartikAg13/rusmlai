@@ -381,6 +381,10 @@ fn check_lists(order: &[Vec<String>], columns: usize) -> Result<(), PreprocessEr
 }
 
 impl Transform for OneHotEncoder {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.categories_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         finite(dataset, "OneHotEncoder")?;
         let columns: Vec<String> = dataset.columns();
@@ -583,6 +587,10 @@ impl OrdinalEncoder {
 }
 
 impl Transform for OrdinalEncoder {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.categories_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         finite(dataset, "OrdinalEncoder")?;
         let encoded: bool = self.handle_unknown == "use_encoded_value";
@@ -829,6 +837,10 @@ impl CountEncoder {
 }
 
 impl Transform for CountEncoder {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.counts_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         finite(dataset, "CountEncoder")?;
         self.counts_.clear();

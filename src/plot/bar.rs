@@ -1,6 +1,6 @@
 //! `bar`, `count`, `describe_bar` and `pie`: compute the numbers, then render them.
 
-use polars::prelude::{DataFrame, DataType, Expr, len};
+use polars::prelude::{DataFrame, DataType, Expr, QuantileMethod, len, lit};
 
 use crate::utils::col;
 use crate::{
@@ -359,13 +359,13 @@ impl Dataset {
             let mut labels: Vec<String> = Vec::new();
             let mut values: Vec<f64> = Vec::new();
             for name in self.columns() {
-                let Ok(stats) = self.try_numeric_stats(&name) else {
+                if self.try_numeric_stats(&name).is_err() {
                     continue; // text column
-                };
+                }
                 if self.role(&name) == ColumnRole::Identifier {
                     continue; // an id's mean says nothing
                 }
-                values.push(stat(self, &name, stats, est)?);
+                values.push(stat(&finite_stats(self, &name)?, est));
                 labels.push(name);
             }
             let texts: Texts = Texts {
@@ -378,7 +378,7 @@ impl Dataset {
             };
             (texts, labels, values)
         } else {
-            let s: &NumericStats = self.try_numeric_stats(column)?;
+            let (s, n): (NumericStats, f64) = finite_stats(self, column)?;
             let (labels, values): (Vec<String>, Vec<f64>) = match estimator {
                 "" => (
                     ["Min", "Q25", "Median", "Mean", "Q75", "Max", "Std"]
@@ -398,14 +398,14 @@ impl Dataset {
                     let est: Estimator = Estimator::parse(name)?;
                     (
                         vec![est.as_str().to_string()],
-                        vec![stat(self, column, s, est)?],
+                        vec![stat(&(s, n), est)],
                     )
                 }
             };
-            let nulls: usize = self.try_column_info(column)?.null_count;
+            let missing: usize = self.metadata.height - n as usize;
             let texts: Texts = Texts {
                 title: format!("Describe: statistic vs {column}"),
-                subtitle: format!("n={},  nulls={nulls}", self.metadata.height - nulls),
+                subtitle: format!("n={n},  nulls={missing}"),
                 x: "statistic".to_string(),
                 y: column.to_string(),
                 value: column.to_string(),
@@ -702,22 +702,55 @@ fn bar_texts(spec: &BarSpec, x_stats: Option<&CategoricalStats>, nulls: usize) -
     }
 }
 
-fn stat(
-    dataset: &Dataset,
-    column: &str,
-    s: &NumericStats,
-    est: Estimator,
-) -> Result<f64, PlotError> {
-    let n: f64 = (dataset.metadata.height - dataset.try_column_info(column)?.null_count) as f64;
-    Ok(match est {
+fn stat((s, n): &(NumericStats, f64), est: Estimator) -> f64 {
+    match est {
         Estimator::Mean => s.mean,
         Estimator::Median => s.median,
         Estimator::Min => s.min,
         Estimator::Max => s.max,
         Estimator::Std => s.std,
-        Estimator::Count => n,
+        Estimator::Count => *n,
         Estimator::Sum => s.mean * n,
-    })
+    }
+}
+
+/// The stats of `column`'s values that a chart draws, and how many there are: the cached
+/// stats when their mean is a number, else (the cache keeps NaN and ±inf, so one of them makes
+/// the mean NaN) the same stats of the rows every chart draws, as pandas skips NaN.
+fn finite_stats(dataset: &Dataset, column: &str) -> Result<(NumericStats, f64), PlotError> {
+    let s: &NumericStats = dataset.try_numeric_stats(column)?;
+    if s.mean.is_finite() {
+        let n: usize = dataset.metadata.height - dataset.try_column_info(column)?.null_count;
+        return Ok((s.clone(), n as f64));
+    }
+    let v = || col(column).cast(DataType::Float64);
+    let q = |p: f64| v().quantile(lit(p), QuantileMethod::Linear);
+    let frame: DataFrame = rows(dataset, &[column])
+        .select([
+            v().mean().alias("mean"),
+            v().median().alias("median"),
+            v().std(1).alias("std"),
+            v().var(1).alias("var"),
+            v().min().alias("min"),
+            v().max().alias("max"),
+            q(0.25).alias("q25"),
+            q(0.75).alias("q75"),
+            v().count().alias("n"),
+        ])
+        .collect()?;
+    let get = |name: &str| -> Result<f64, PlotError> { Ok(f64s(&frame, name)?.first().copied().unwrap_or(f64::NAN)) };
+    let stats = NumericStats {
+        mean: get("mean")?,
+        median: get("median")?,
+        std: get("std")?,
+        variance: get("var")?,
+        min: get("min")?,
+        max: get("max")?,
+        quantile_25: get("q25")?,
+        quantile_75: get("q75")?,
+        unique_count: None,
+    };
+    Ok((stats, get("n")?))
 }
 
 /// The cached category counts of a text column, at most `MAX_GROUPS`.

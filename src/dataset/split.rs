@@ -86,7 +86,8 @@ pub enum SplitError {
 ///   `ceil(test_size × rows)` rows, as in scikit-learn. A whole number of 1 or more is a row
 ///   count, like scikit-learn's integer `test_size`.
 /// - `random_state` seeds numpy's `RandomState`, which scikit-learn draws from, so a seed gives
-///   the rows scikit-learn gives, and the same rows on every run.
+///   the rows scikit-learn gives, and the same rows on every run. Like numpy's, it is 0 to
+///   2^32 − 1.
 /// - `stratify` names a column whose classes keep their share in both sides, or is `""` for
 ///   none. A null is a class of its own, and NaN is in it.
 ///
@@ -130,7 +131,8 @@ pub fn train_test_split(
 ///
 /// - [`SplitError::TestSize`] when `test_size` is neither between 0 and 1 nor a whole number.
 /// - [`SplitError::EmptySplit`] when one side would have no rows.
-/// - [`SplitError::Dataset`] when the `stratify` column doesn't exist.
+/// - [`SplitError::Dataset`] when the `stratify` column doesn't exist, or `random_state` is
+///   above 2^32 − 1.
 /// - [`SplitError::ClassTooSmall`] and [`SplitError::TooManyClasses`] when
 ///   the classes of `stratify` can't be on both sides.
 ///
@@ -159,6 +161,11 @@ pub fn try_train_test_split(
         return Err(SplitError::EmptySplit { rows, train, test });
     }
     // numpy's RandomState, as scikit-learn draws: the same seed gives scikit-learn's rows.
+    if random_state > u64::from(u32::MAX) {
+        let value: String = random_state.to_string();
+        let expected: &str = crate::models::folds::SEEDS;
+        return Err(DatasetError::InvalidOption { option: "random_state", value, expected }.into());
+    }
     let mut rng: Mt19937 = Mt19937::new(random_state);
     let (train_rows, test_rows): (Vec<IdxSize>, Vec<IdxSize>) = if stratify.is_empty() {
         let mut order: Vec<IdxSize> = (0..rows as IdxSize).collect();
@@ -186,11 +193,16 @@ fn stratified(
     for (row, key) in keys.columns()[0].str()?.iter().enumerate() {
         classes.entry(key).or_default().push(row as IdxSize);
     }
-    // np.unique's order: numbers by value, text by code point; the missing class last.
+    // np.unique's order: numbers by value (whole numbers as integers, since 2^53 and 2^53 + 1
+    // are one float), text by code point; the missing class last.
     let numeric: bool = dataset.column(column)?.dtype().is_primitive_numeric();
     let value = |key: &str| key.parse::<f64>().unwrap_or(f64::NAN);
+    let by_value = |a: &str, b: &str| match (a.parse::<i128>(), b.parse::<i128>()) {
+        (Ok(a), Ok(b)) => a.cmp(&b),
+        _ => value(a).total_cmp(&value(b)),
+    };
     classes.sort_by(|a, _, b, _| match (a, b) {
-        (Some(a), Some(b)) if numeric => value(a).total_cmp(&value(b)),
+        (Some(a), Some(b)) if numeric => by_value(a, b),
         (Some(a), Some(b)) => a.cmp(b),
         (a, b) => b.is_some().cmp(&a.is_some()),
     });
@@ -379,9 +391,23 @@ mod tests {
         // Classes by value (2, 3, 10), not as text.
         let y: Vec<i64> = vec![10, 10, 2, 2, 2, 10, 10, 2, 10, 2, 2, 10, 3, 3];
         assert_eq!(split(Some(y), None, 0.5, 3), (vec![1, 10, 13, 0, 7, 8, 9], vec![12, 6, 5, 2, 4, 3, 11]));
+        // 2^53 + 1 and 2^53 as labels: np.unique's order, not the order they first appear in.
+        let n: i64 = 1 << 53;
+        let y: Vec<i64> = [n + 1, n].repeat(4);
+        assert_eq!(split(Some(y), None, 0.5, 42).1, [5, 1, 4, 0]);
         // Three tied remainders: the extra rows go where numpy's draw sends them.
         let y: Vec<&str> = vec!["b", "a", "c", "a", "b", "c", "a", "b", "c"];
         assert_eq!(split(None, Some(y), 4.0, 0), (vec![0, 6, 7, 8, 2], vec![3, 4, 5, 1]));
+    }
+
+    #[test]
+    fn a_seed_is_one_numpy_takes() {
+        // scikit-learn: random_state must be in [0, 4294967295].
+        let ds: Dataset = twelve();
+        assert!(try_train_test_split(&ds, 0.25, u64::from(u32::MAX), "").is_ok());
+        let error = try_train_test_split(&ds, 0.25, 1 << 32, "").unwrap_err().to_string();
+        assert!(error.contains("4294967295"), "{error}");
+        assert!(ds.try_sample(3, 1 << 32).is_err());
     }
 
     #[test]

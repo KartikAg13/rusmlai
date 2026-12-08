@@ -228,3 +228,29 @@ fn the_imputer_fills_nan_by_default() {
     imputer.fit(&frame(df!("x" => [1.0, 2.0, 3.0]).unwrap()));
     assert_eq!(imputer.transform(&frame(df!("x" => [f64::NAN]).unwrap())).to_list("x"), [2.0]);
 }
+
+/// A fit that fails keeps the last good fit: the same predictions come back. A `Pipeline`
+/// refits its preprocessing before its model, so a model that then refused the rows left a
+/// scaler of the new rows in front of the old weights.
+#[test]
+fn a_failed_refit_keeps_the_last_good_fit() {
+    let good: Dataset = frame(df!("x" => [0.0, 1.0, 2.0, 3.0, 4.0, 5.0], "y" => [0i64, 0, 0, 1, 1, 1]).unwrap());
+    // LogisticRegression needs two classes: the scaler fits these rows, the model refuses them.
+    let one_class: Dataset = frame(df!("x" => [10.0, 20.0, 30.0], "y" => [1i64, 1, 1]).unwrap());
+    let prep = ColumnTransformer::new().add("num", &["x"], steps![StandardScaler::new()]);
+    let mut pipe = Pipeline::new(prep, LogisticRegression::new());
+    pipe.fit(&good, "y");
+    let before: Dataset = pipe.predict_proba(&good);
+    assert!(pipe.try_fit(&one_class, "y").is_err());
+    assert_eq!(pipe.predict_proba(&good).dataframe(), before.dataframe());
+    assert!(pipe.try_train(&one_class, "y").is_err());
+    assert_eq!(pipe.predict_proba(&good).dataframe(), before.dataframe());
+
+    // A plain model refuses NaN features before it changes anything.
+    let mut linear = LinearRegression::new();
+    linear.fit(&good, "y");
+    let before: Series = linear.predict(&good);
+    let nan: Dataset = frame(df!("x" => [1.0, f64::NAN, 3.0], "y" => [5i64, 6, 7]).unwrap());
+    assert!(linear.try_fit(&nan, "y").is_err());
+    assert_eq!(linear.predict(&good), before);
+}

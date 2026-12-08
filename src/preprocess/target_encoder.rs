@@ -2,7 +2,7 @@
 //! toward the overall mean, like scikit-learn's `TargetEncoder`.
 
 use indexmap::IndexMap;
-use polars::prelude::{Column, DataFrame, DataType, IdxSize, NamedFrom, PlHashMap, Series};
+use polars::prelude::{ChunkApply, Column, DataFrame, DataType, IdxSize, NamedFrom, PlHashMap, Series};
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 
@@ -197,8 +197,10 @@ impl TargetEncoder {
         self
     }
 
-    /// The seed of the shuffle. Default 42.
+    /// The seed of the shuffle, 0 to 2^32 − 1 as in numpy. Default 42.
+    #[track_caller]
     pub fn random_state(mut self, random_state: u64) -> Self {
+        crate::error::OrFatal::or_fatal(crate::models::folds::seed_rule(random_state));
         self.random_state = random_state;
         self
     }
@@ -268,6 +270,7 @@ impl TargetEncoder {
         self.try_fit(dataset, target)?;
         let (y, codes) = self.prepare(dataset, target)?;
         let n: usize = dataset.height();
+        crate::models::folds::seed_rule(self.random_state)?; // before the setters below, which panic
         let tests: Vec<Vec<IdxSize>> = match &y.labels {
             Some(labels) => {
                 let frame: DataFrame = DataFrame::new(n, vec![Column::from(labels.clone())])?;
@@ -454,16 +457,16 @@ fn mean(y: &[f64], rows: &[u32]) -> f64 {
 }
 
 /// The target as scikit-learn's `type_of_target` sees it: whole numbers, text or booleans with
-/// two classes are binary, with more multiclass; a float with a fraction is continuous.
+/// one or two classes are binary (one class encodes as 0), with more multiclass; a float with a
+/// fraction is continuous.
 fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<Target, ModelError> {
     let labels = if target_type == "continuous" {
         Err(ModelError::ContinuousTarget { column: target.into(), value: f64::NAN })
     } else {
         label_target(dataset, target)
-            .and_then(|l| crate::models::two_classes(&l.0, target).map(|()| l))
     };
     if let Ok((classes, _)) = &labels {
-        let two: bool = classes.len() == 2;
+        let two: bool = classes.len() <= 2;
         if (target_type == "binary" && !two) || (target_type == "multiclass" && two) {
             return Err(ModelError::InvalidSetting {
                 setting: "target_type",
@@ -477,7 +480,7 @@ fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<
             let codes: Vec<f64> = codes.f64()?.into_no_null_iter().collect();
             let labels: Series = Series::new("\0class".into(), codes.iter().map(|c| *c as i64).collect::<Vec<i64>>());
             let one = |k: f64| codes.iter().map(|c| f64::from(u8::from(*c == k))).collect::<Vec<f64>>();
-            let (kind, columns) = if classes.len() == 2 {
+            let (kind, columns) = if classes.len() <= 2 {
                 ("binary", vec![one(1.0)])
             } else {
                 ("multiclass", (0..classes.len()).map(|k| one(k as f64)).collect())
@@ -501,7 +504,17 @@ fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<
 /// A column's categories, sorted as text with a missing value (null or NaN) last, and each
 /// row's code.
 fn codes(dataset: &Dataset, name: &str) -> Result<Codes, ModelError> {
-    let text = nan_to_null(dataset.column(name)?.clone())?.cast(&DataType::String)?;
+    let column: Column = nan_to_null(dataset.column(name)?.clone())?;
+    // -0.0 and 0.0 are one category, as in scikit-learn and in `transform`'s lookup.
+    let column: Column = match column.dtype().is_float() {
+        true => {
+            let floats: Column = column.cast(&DataType::Float64)?;
+            let zeroed = floats.f64()?.apply_values(|v| if v == 0.0 { 0.0 } else { v });
+            zeroed.into_column().cast(column.dtype())?
+        }
+        false => column,
+    };
+    let text = column.cast(&DataType::String)?;
     let text = text.str()?;
     let mut seen: PlHashMap<Option<&str>, u32> = PlHashMap::default();
     let first: Vec<u32> = text
@@ -543,6 +556,15 @@ mod tests {
         let bin: Vec<&str> = (0..n).map(|k| if (k * 11 % 7) + (k * 7 % 9) > 7 { "yes" } else { "no" }).collect();
         let multi: Vec<&str> = (0..n).map(|k| ["a", "b", "c"][(k * 13 % 17 + k * 7 % 9) % 3]).collect();
         Dataset::new(df!("city" => city, "tier" => tier, "cont" => cont, "bin" => bin, "multi" => multi).unwrap(), "")
+    }
+
+    #[test]
+    fn a_seed_read_from_a_file_is_an_error_not_a_panic() {
+        let mut json: serde_json::Value = serde_json::to_value(TargetEncoder::new()).unwrap();
+        json["random_state"] = (1u64 << 32).into();
+        let mut encoder: TargetEncoder = serde_json::from_value(json).unwrap();
+        let ds: Dataset = rows().select(&["city", "bin"]);
+        assert!(encoder.try_fit_transform(&ds, "bin").unwrap_err().to_string().contains("4294967295"));
     }
 
     fn close(got: &[f64], want: &[f64]) {
@@ -652,6 +674,32 @@ mod tests {
         let y: Series = ds.dataframe().column("y").unwrap().as_materialized_series().clone();
         let error: String = before.try_fit_with_target(&ds.drop(&["y"]), &y).unwrap_err().to_string();
         assert!(error.contains("last step of its add"), "{error}");
+    }
+
+    #[test]
+    fn minus_zero_and_zero_are_one_category() {
+        // scikit-learn, smooth=0: x = [-0.0, 0.0, 1.0, 1.0], y = [0, 4, 10, 10] learns two
+        // categories and gives [2, 2, 10, 10]; the same with the zeros' signs swapped.
+        for zeros in [[-0.0, 0.0], [0.0, -0.0]] {
+            let ds: Dataset = Dataset::new(df!("x" => [zeros[0], zeros[1], 1.0, 1.0], "y" => [0.0, 4.0, 10.0, 10.0]).unwrap(), "");
+            let mut te: TargetEncoder = TargetEncoder::new().columns(&["x"]).target_type("continuous").smooth(0.0);
+            te.fit(&ds, "y");
+            assert_eq!(te.categories_["x"].len(), 2);
+            assert_eq!(te.transform(&ds).to_list("x"), [2.0, 2.0, 10.0, 10.0]);
+        }
+    }
+
+    #[test]
+    fn a_target_of_one_class_fits_and_encodes_as_zero() {
+        // scikit-learn: y = [0, 0, 0, 0] is binary, every encoding 0, an unseen "z" too; the
+        // same for y = [1, 1, 1, 1] (its one class is code 0).
+        for class in [0i64, 1] {
+            let ds: Dataset = Dataset::new(df!("x" => ["a", "b", "a", "b"], "y" => [class; 4]).unwrap(), "");
+            let mut te: TargetEncoder = TargetEncoder::new().columns(&["x"]);
+            te.try_fit(&ds, "y").unwrap();
+            assert_eq!(te.target_type_, "binary");
+            assert_eq!(te.transform(&Dataset::new(df!("x" => ["a", "z"]).unwrap(), "")).to_list("x"), [0.0, 0.0]);
+        }
     }
 
     #[test]

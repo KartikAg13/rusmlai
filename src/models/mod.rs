@@ -348,7 +348,7 @@ pub trait Model: Debug {
     /// `"r2"`, `"neg_mean_squared_error"`, `"neg_root_mean_squared_error"` and
     /// `"neg_mean_absolute_error"`, a classifier `"accuracy"`, `"balanced_accuracy"`,
     /// `"roc_auc"` (a binary target), `"neg_log_loss"`, `"precision"`, `"recall"` and `"f1"`
-    /// (the greater label positive), the last three also with `_micro`, `_macro` or
+    /// (1 positive, else the greater label), the last three also with `_micro`, `_macro` or
     /// `_weighted`. Unlike
     /// `score`, it records nothing in the model cache: a search scores many models that are
     /// never kept.
@@ -880,10 +880,12 @@ pub(crate) fn label_target(
             .dataframe
             .clone()
             .lazy()
+            // Names of their own: a target named "nan" once clashed with the second.
             .select([t
                 .clone()
                 .filter((t.clone() % lit(1.0)).neq(lit(0.0)).and(t.clone().is_finite()))
-                .first(), t.is_finite().not().any(true).alias("nan")])
+                .first()
+                .alias("\0fraction"), t.is_finite().not().any(true).alias("\0nan")])
             .collect()?;
         // NaN is missing, as a null is, not a class (scikit-learn: "Input y contains NaN"), and
         // an infinity is no class either.
@@ -907,6 +909,16 @@ pub(crate) fn label_target(
         .cast(&DataType::Float64)?
         .rechunk();
     Ok((encoder.classes_, codes))
+}
+
+/// The place of the first highest value, as numpy's `argmax` gives it on numbers. A NaN (a
+/// candidate whose score failed) is never chosen while another value is a number, where
+/// `argmax` would take the first NaN. The CV models pick their best setting with it.
+pub(crate) fn first_best(values: &[f64]) -> usize {
+    (1..values.len()).fold(0, |best, i| {
+        let better: bool = values[i] > values[best] || (values[best].is_nan() && !values[i].is_nan());
+        if better { i } else { best }
+    })
 }
 
 /// Refuses a target of one class, for the classifiers that need two (scikit-learn's

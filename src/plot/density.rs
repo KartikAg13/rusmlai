@@ -563,8 +563,10 @@ impl Dataset {
             .collect()?;
         let values: Vec<f64> = f64s(&sorted, column)?;
         let n: usize = values.len();
-        if n < 2 {
-            return Err(PlotError::EmptyResult(column.to_string()));
+        match n {
+            0 => return Err(PlotError::EmptyResult(column.to_string())),
+            1 => return Err(PlotError::NoSpread(column.to_string())),
+            _ => {}
         }
         // The line through the finite values: the cached mean is NaN when the column holds NaN.
         let mean: f64 = values.iter().sum::<f64>() / n as f64;

@@ -65,6 +65,15 @@ pub(crate) fn finite(dataset: &Dataset, transformer: &'static str) -> Result<(),
 /// and changes, in one pass, without stats (a transform's input often has none yet). A column
 /// that passes through unchanged or that no output reads may hold ±inf, as scikit-learn's
 /// `ColumnTransformer` lets its remainder hold it.
+/// Refuses a dataset without one of the columns `fit` saw, as scikit-learn does.
+pub(crate) fn all_fitted(dataset: &Dataset, fitted: &[String]) -> Result<(), PreprocessError> {
+    let have: Vec<String> = dataset.columns();
+    match fitted.iter().find(|c| !have.contains(c)) {
+        Some(column) => Err(PreprocessError::MissingColumn { column: column.clone() }),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'static str) -> Result<(), PreprocessError> {
     let read: HashSet<&str> = (outputs.iter())
         .filter(|(name, expr)| **expr != col(name.as_str()))
@@ -98,6 +107,12 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// steps compose: the output of one step is the input of the next.
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError>;
 
+    /// The columns `fit` learned from (scikit-learn's `feature_names_in_`): `transform`
+    /// refuses a dataset without one of them. Empty (the default) checks nothing.
+    fn fitted_columns(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Learns from `dataset` and the target `y`. A step that needs the target
     /// ([`TargetEncoder`]) overrides it, and gives the training rows' output when that is not
     /// `transform` of them (cross fitting); `None` means it is. The default ignores `y`, so
@@ -114,6 +129,7 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// ±inf is refused, as scikit-learn's transformers refuse it ("Input X contains infinity").
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
         let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
+        all_fitted(dataset, &self.fitted_columns())?;
         let outputs: Exprs = self.exprs(&identity(dataset))?;
         no_infinity(dataset, &outputs, name)?;
         apply(dataset, &outputs)

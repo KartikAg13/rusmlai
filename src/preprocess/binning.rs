@@ -17,6 +17,15 @@ use crate::{
     preprocess::{Exprs, PreprocessError, Transform, finite, one_of, scaler::normal_ppf},
 };
 
+/// numpy's seed range, checked again in `try_fit`: a transformer read from a file ran no setter.
+fn seed(random_state: u64) -> Result<(), PreprocessError> {
+    crate::models::folds::seed_rule(random_state).map_err(|_| PreprocessError::InvalidOption {
+        option: "random_state",
+        value: random_state.to_string(),
+        expected: crate::models::folds::SEEDS.into(),
+    })
+}
+
 /// numpy's `linspace(start, stop, num)`.
 fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
     if num == 1 {
@@ -201,8 +210,10 @@ impl KBinsDiscretizer {
         self
     }
 
-    /// The seed of the subsample. Default 42.
+    /// The seed of the subsample, 0 to 2^32 − 1 (numpy's). Default 42.
+    #[track_caller]
     pub fn random_state(mut self, random_state: u64) -> Self {
+        crate::error::OrFatal::or_fatal(crate::models::folds::seed_rule(random_state));
         self.random_state = random_state;
         self
     }
@@ -327,7 +338,12 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
 }
 
 impl Transform for KBinsDiscretizer {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.bin_edges_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        seed(self.random_state)?;
         finite(dataset, "KBinsDiscretizer")?;
         let n: usize = dataset.height();
         // One draw of rows for every column, with replacement, as `resample` makes it.
@@ -427,7 +443,8 @@ pub struct QuantileTransformer {
     random_state: u64,
     /// The quantiles actually kept: `n_quantiles`, or the rows when there are fewer.
     pub n_quantiles_: usize,
-    /// Each column's quantiles at `references_`, learned by `fit`.
+    /// Each column's quantiles at `references_`, learned by `fit`; none for a column with no
+    /// number (scikit-learn's NaN quantiles), which maps to NaN.
     pub quantiles_: IndexMap<String, Vec<f64>>,
     /// The levels of the quantiles, `n_quantiles_` steps from 0 to 1.
     pub references_: Vec<f64>,
@@ -505,8 +522,10 @@ impl QuantileTransformer {
         self
     }
 
-    /// The seed of the subsample. Default 42.
+    /// The seed of the subsample, 0 to 2^32 − 1 (numpy's). Default 42.
+    #[track_caller]
     pub fn random_state(mut self, random_state: u64) -> Self {
+        crate::error::OrFatal::or_fatal(crate::models::folds::seed_rule(random_state));
         self.random_state = random_state;
         self
     }
@@ -514,8 +533,8 @@ impl QuantileTransformer {
     /// One value of one column, scikit-learn's `_transform_col` forward. `reversed` and `back`
     /// are the negated quantiles and references, last first, made once per column.
     fn map(x: f64, (quantiles, references): (&[f64], &[f64]), (reversed, back): (&[f64], &[f64]), normal: bool) -> f64 {
-        if x.is_nan() {
-            return x;
+        if x.is_nan() || quantiles.is_empty() {
+            return f64::NAN;
         }
         let (low, high): (f64, f64) = (quantiles[0], quantiles[quantiles.len() - 1]);
         let (lower, upper): (bool, bool) = if normal {
@@ -540,7 +559,12 @@ impl QuantileTransformer {
 }
 
 impl Transform for QuantileTransformer {
+    fn fitted_columns(&self) -> Vec<String> {
+        self.quantiles_.keys().cloned().collect()
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        seed(self.random_state)?;
         finite(dataset, "QuantileTransformer")?;
         let n: usize = dataset.height();
         if let Some(s) = self.subsample.filter(|s| self.n_quantiles > *s) {
@@ -567,14 +591,15 @@ impl Transform for QuantileTransformer {
                 None => values(dataset, &name)?,
             };
             let sorted: Vec<f64> = sorted(values);
+            // scikit-learn warns and keeps NaN quantiles, so the column maps to NaN. Here no
+            // quantiles, because a saved NaN would read back as null.
             if sorted.is_empty() {
-                return Err(PreprocessError::InvalidOption {
-                    option: "column",
-                    value: name,
-                    expected: "a column with at least one number".into(),
-                });
+                crate::error::warn(format!("QuantileTransformer: column `{name}` has no number; it maps to NaN"));
             }
-            let quantiles: Vec<f64> = levels.iter().map(|q| percentile(&sorted, *q, "linear")).collect();
+            let quantiles: Vec<f64> = match sorted.is_empty() {
+                true => Vec::new(),
+                false => levels.iter().map(|q| percentile(&sorted, *q, "linear")).collect(),
+            };
             self.quantiles_.insert(name, quantiles);
         }
         Ok(())
@@ -613,6 +638,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_seed_read_from_a_file_is_checked_too() {
+        let ds: Dataset = Dataset::new(polars::df!("x" => [1.0, 2.0, 3.0]).unwrap(), "");
+        let mut json: serde_json::Value = serde_json::to_value(KBinsDiscretizer::new()).unwrap();
+        json["random_state"] = (1u64 << 32).into();
+        let mut bins: KBinsDiscretizer = serde_json::from_value(json).unwrap();
+        assert!(bins.try_fit(&ds).unwrap_err().to_string().contains("4294967295"));
+        let mut json: serde_json::Value = serde_json::to_value(QuantileTransformer::new()).unwrap();
+        json["random_state"] = (1u64 << 32).into();
+        let mut quantiles: QuantileTransformer = serde_json::from_value(json).unwrap();
+        assert!(quantiles.try_fit(&ds).is_err());
+    }
+
+    #[test]
     fn number_text_bins_like_numbers_and_other_text_fails() {
         // scikit-learn reads ["1", "2", "10"] as numbers and raises on "abc".
         let text = |v: [&str; 3]| Dataset::new(polars::df!("x" => v).unwrap(), "");
@@ -624,6 +662,24 @@ mod tests {
         // NaN stays missing, like a null, never a bin.
         let ds: Dataset = Dataset::new(polars::df!("x" => [1.0, 2.0, f64::NAN, 10.0]).unwrap(), "");
         assert_eq!(codes(ordinal().try_fit_transform(&ds).unwrap()), [Some(0.0), Some(1.0), None, Some(1.0)]);
+    }
+
+    #[test]
+    fn a_column_with_no_number_maps_to_nan_and_the_others_still_fit() {
+        // scikit-learn: QuantileTransformer(n_quantiles=2) on x = [nan, nan], y = [1, 3] warns
+        // and gives [[nan, 0], [nan, 1]]; a new x of 0.5 is NaN too.
+        let ds: Dataset = Dataset::new(polars::df!("x" => [f64::NAN, f64::NAN], "y" => [1.0, 3.0]).unwrap(), "");
+        let mut q: QuantileTransformer = QuantileTransformer::new().n_quantiles(2);
+        let out: Dataset = q.try_fit_transform(&ds).unwrap();
+        assert_eq!(out.to_list("y"), [0.0, 1.0]);
+        assert!(out.to_list("x").iter().all(|v| v.is_nan()));
+        let new: Dataset = Dataset::new(polars::df!("x" => [0.5], "y" => [2.0]).unwrap(), "");
+        let out: Dataset = q.try_transform(&new).unwrap();
+        assert!(out.to_list("x")[0].is_nan() && out.to_list("y") == [0.5]);
+        // A saved transformer reads back and maps the same.
+        let back: QuantileTransformer = serde_json::from_value(serde_json::to_value(&q).unwrap()).unwrap();
+        let out: Dataset = back.try_transform(&new).unwrap();
+        assert!(out.to_list("x")[0].is_nan() && out.to_list("y") == [0.5]);
     }
 
     #[test]

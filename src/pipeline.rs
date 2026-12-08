@@ -89,6 +89,40 @@ impl<M: Default> Default for Pipeline<M> {
 impl<M: Model> Pipeline<M> {
     /// Fits the preprocessing on every column but the target, and gives the model's input: the
     /// features and the target.
+    /// Runs `step`, which refits the preprocessing first, and puts the old preprocessing back
+    /// when it fails: a failed fit or load keeps the last good one, whose preprocessing and
+    /// model learned from the same rows.
+    fn keeping_prep<T>(&mut self, step: impl FnOnce(&mut Self) -> Result<T, ModelError>) -> Result<T, ModelError> {
+        let before: ColumnTransformer = self.prep.clone();
+        let result: Result<T, ModelError> = step(self);
+        if result.is_err() {
+            self.prep = before;
+        }
+        result
+    }
+
+    /// [`Model::try_load_run`] without the put-back: refits the preprocessing on `dataset`,
+    /// checks that it gives the run's rows, then loads the model.
+    fn load_run_after_prep(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
+        let record = models::find_run(dataset, run)?;
+
+        let input: Dataset = self.fit_prep(dataset, &record.target)?;
+        // The fit hashed its data after leaving out identifier and constant columns: so here.
+        let reduced: Option<Dataset> = crate::models::trainable(&input, &record.target)?;
+        if models::data_hash(reduced.as_ref().unwrap_or(&input))? != record.data {
+            return Err(ModelError::RunMismatch {
+                run: run.into(),
+                reason: format!(
+                    "its preprocessing trained on other rows ({} rows; this dataset has {}): \
+                     pass the dataset that run trained on, such as the train split",
+                    record.rows,
+                    dataset.height()
+                ),
+            });
+        }
+        self.model.try_load_run(&input, run)
+    }
+
     fn fit_prep(&mut self, dataset: &Dataset, target: &str) -> Result<Dataset, ModelError> {
         // The target never goes into the preprocessing, so `&[]` never selects it.
         let x: Dataset = dataset.try_drop(&[target])?;
@@ -125,15 +159,19 @@ impl<M: Model> Model for Pipeline<M> {
     }
 
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        let input: Dataset = self.fit_prep(dataset, target)?;
-        self.model.try_train(&input, target)
+        self.keeping_prep(|pipe| {
+            let input: Dataset = pipe.fit_prep(dataset, target)?;
+            pipe.model.try_train(&input, target)
+        })
     }
 
     /// The model's fit goes through the cache with the preprocessed data, so the same
     /// preprocessing and model on the same rows load instead of training.
     fn try_fit(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        let input: Dataset = self.fit_prep(dataset, target)?;
-        self.model.try_fit(&input, target)
+        self.keeping_prep(|pipe| {
+            let input: Dataset = pipe.fit_prep(dataset, target)?;
+            pipe.model.try_fit(&input, target)
+        })
     }
 
     /// Fits the preprocessing on `dataset` (from the cached stats, so it costs little), then
@@ -141,22 +179,7 @@ impl<M: Model> Model for Pipeline<M> {
     /// rows the run trained on: on other rows the refit scaler or imputer would learn other
     /// values than the weights expect, so that is a [`ModelError::RunMismatch`].
     fn try_load_run(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
-        let record = models::find_run(dataset, run)?;
-        let input: Dataset = self.fit_prep(dataset, &record.target)?;
-        // The fit hashed its data after leaving out identifier and constant columns: so here.
-        let reduced: Option<Dataset> = crate::models::trainable(&input, &record.target)?;
-        if models::data_hash(reduced.as_ref().unwrap_or(&input))? != record.data {
-            return Err(ModelError::RunMismatch {
-                run: run.into(),
-                reason: format!(
-                    "its preprocessing trained on other rows ({} rows; this dataset has {}): \
-                     pass the dataset that run trained on, such as the train split",
-                    record.rows,
-                    dataset.height()
-                ),
-            });
-        }
-        self.model.try_load_run(&input, run)
+        self.keeping_prep(|pipe| pipe.load_run_after_prep(dataset, run))
     }
 
     fn params(&self) -> Value {

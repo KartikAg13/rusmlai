@@ -498,9 +498,12 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
             let finite: bool = [stats.mean, stats.variance, stats.min, stats.max]
                 .iter()
                 .all(|v| v.is_finite());
+            // Squares of values past 1e100 can overflow, a variance below 1e-100 underflows:
+            // `pearson` scales those first.
+            let tame: bool = stats.min.abs().max(stats.max.abs()) < 1e100 && (stats.variance > 1e-100 || stats.min == stats.max);
             // A constant column has no correlation: NaN, as in pandas, not its rounding error
             // divided by itself (the cached variance of one value repeated is not always 0).
-            (finite && dataset.try_column_info(c).ok()?.null_count == 0)
+            (finite && tame && dataset.try_column_info(c).ok()?.null_count == 0)
                 .then_some((stats.mean, if stats.min == stats.max { f64::NAN } else { stats.variance }))
         })
         .collect();
@@ -549,10 +552,17 @@ pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     let finite = |c: &str| col(c).cast(DataType::Float64).is_finite(); // null and NaN are false
     let both: Expr = finite(a).and(finite(b));
     let present = |c: &str| col(c).cast(DataType::Float64).filter(both.clone());
-    let centered = |c: &str| present(c) - present(c).mean();
+    // Each deviation over the largest one, so every term is in [-1, 1]: Σda² is in [1, n] at
+    // any scale, where a square of 1e200 overflows and one of 1e-200 is 0. One root of the
+    // product keeps a column's correlation with itself exactly 1.
+    let centered = |c: &str| {
+        let d: Expr = present(c) - present(c).mean();
+        d.clone() / d.abs().max()
+    };
     let constant = |c: &str| present(c).max().eq(present(c).min());
     let (da, db): (Expr, Expr) = (centered(a), centered(b));
-    let r: Expr = (da.clone() * db.clone()).sum() / ((da.clone() * da).sum() * (db.clone() * db).sum()).sqrt();
+    let (aa, bb): (Expr, Expr) = ((da.clone() * da.clone()).sum(), (db.clone() * db.clone()).sum());
+    let r: Expr = (da * db).sum() / (aa * bb).sqrt();
     when(constant(a).or(constant(b))).then(lit(f64::NAN)).otherwise(r)
 }
 
@@ -864,6 +874,18 @@ mod tests {
             "{}",
             grid[0][3]
         );
+    }
+
+    #[test]
+    fn corrplot_does_not_change_with_the_scale() {
+        // corr([-s, 0, s], [0, -s, s]) is 0.5 at every s; squares of 1e200 overflow, of 1e-200 are 0.
+        for s in [1.0, 1e100, 1e-100, 1e200, 1e-200] {
+            let ds: Dataset = Dataset::new(df!("a" => [-s, 0.0, s], "b" => [0.0, -s, s]).unwrap(), "");
+            let PlotResult::Matrix { grid, .. } = compute_corr(&ds, &["a", "b"].map(String::from)).unwrap() else {
+                unreachable!()
+            };
+            assert!(grid[0][0] == 1.0 && (grid[0][1] - 0.5).abs() < 1e-15, "{s:e}: {grid:?}");
+        }
     }
 
     #[test]

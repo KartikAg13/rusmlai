@@ -47,7 +47,8 @@ enum Mix {
 }
 
 /// The rows with one target: `y` (a number), `label` ("no" / "yes"), `flag` (0 / 1, an
-/// integer) or `kind` ("a" / "b" / "c"). Every target follows 3·x0 − 2·x1 + 0.5·x2 (plus `g`
+/// integer), `kind` ("a" / "b" / "c") or `level` (2 / 10 / 20, the bands of `kind`: numbers
+/// sort 2, 10, 20, where their text would sort 10, 2, 20). Every target follows 3·x0 − 2·x1 + 0.5·x2 (plus `g`
 /// with [`Mix::Text`]) plus a little noise.
 fn table(target: &str, mix: Mix) -> Dataset {
     let x: Vec<Vec<f64>> = features();
@@ -63,6 +64,10 @@ fn table(target: &str, mix: Mix) -> Dataset {
         "kind" => Column::new(
             "kind".into(),
             signal.iter().map(|&s| if s < -8.0 { "a" } else if s < 8.0 { "b" } else { "c" }).collect::<Vec<_>>(),
+        ),
+        "level" => Column::new(
+            "level".into(),
+            signal.iter().map(|&s| if s < -8.0 { 2i64 } else if s < 8.0 { 10 } else { 20 }).collect::<Vec<_>>(),
         ),
         other => panic!("no target {other}"),
     };
@@ -130,8 +135,12 @@ fn classifier_contract<M: Classifier + Default>(name: &str, slot: &str, target: 
     let mut model: M = make();
     model.fit(&train, target);
     let predicted: Vec<String> = labels(&model.predict(&test));
+    // classes_ order: numbers by value, text by name, as np.unique sorts them.
     let mut classes: Vec<String> = labels(ds.dataframe().column(target).unwrap().as_materialized_series());
-    classes.sort();
+    match classes.iter().map(|c| c.parse::<f64>()).collect::<Result<Vec<f64>, _>>() {
+        Ok(_) => classes.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse::<f64>().unwrap())),
+        Err(_) => classes.sort(),
+    }
     classes.dedup();
     assert_eq!(predicted.len(), ROWS - TRAIN, "{name}/{target}: one class per row");
     assert!(predicted.iter().all(|p| classes.contains(p)), "{name}/{target}: {predicted:?}");
@@ -172,9 +181,12 @@ fn classifier_contract<M: Classifier + Default>(name: &str, slot: &str, target: 
         let p: Vec<f64> = columns.iter().map(|column| column[row]).collect();
         assert!(p.iter().all(|v| (0.0..=1.0).contains(v)), "{name}/{target}: row {row} {p:?}");
         assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{name}/{target}: row {row} sums to {}", p.iter().sum::<f64>());
-        let best: usize = (0..p.len()).max_by(|&a, &b| p[a].total_cmp(&p[b])).unwrap();
-        let unique: bool = p.iter().enumerate().all(|(k, v)| k == best || p[best] - v > 1e-9);
-        if unique {
+        // The first of the greatest, as scikit-learn's argmax picks it, also on an exact tie
+        // (bagging and Extra Trees have some here).
+        let top: f64 = p.iter().copied().fold(f64::MIN, f64::max);
+        let best: usize = p.iter().position(|v| *v == top).unwrap();
+        let exact: bool = p.iter().all(|v| *v == top || top - v > 1e-9);
+        if exact {
             assert_eq!(predicted[row], names[best], "{name}/{target}: row {row} {p:?}");
         }
     }
@@ -196,7 +208,7 @@ macro_rules! classifiers {
         fn $test() {
             let make = || $make;
             let name: String = format!("{:?}", make()).split([' ', '{', '(']).next().unwrap().to_string();
-            for target in ["label", "flag", "kind"] {
+            for target in ["label", "flag", "kind", "level"] {
                 classifier_contract(&name, stringify!($test), target, $mix, make);
             }
         }

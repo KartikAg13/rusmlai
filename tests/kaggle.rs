@@ -4,15 +4,20 @@ use std::{fs, path::PathBuf};
 
 use rusmlai::prelude::*;
 
+/// These tests run only when asked for (`--ignored`), so a missing file fails them: a skip
+/// that passes would report a parity check that never ran.
+fn needs(files: &[&PathBuf]) {
+    for file in files {
+        assert!(file.is_file(), "{} is missing (see analysis/2026-11-18/download-s6.sh)", file.display());
+    }
+}
+
 #[test]
 #[ignore = "needs tests/fixtures/s6e1/train.csv, which only exists locally"]
 fn kaggle_s6e1_reads_and_draws() {
     let source: PathBuf =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s6e1/train.csv");
-    if !source.is_file() {
-        eprintln!("skipped: {} is missing", source.display());
-        return;
-    }
+    needs(&[&source]);
     let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("kaggle");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -66,10 +71,7 @@ const SKLEARN: [(&str, [f64; 5]); 2] = [
 fn linear_models_match_scikit_learn_on_s6e1() {
     let source: PathBuf =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s6e1/train.csv");
-    if !source.is_file() {
-        eprintln!("skipped: {} is missing", source.display());
-        return;
-    }
+    needs(&[&source]);
     let all: Dataset = Dataset::new(read_csv(&source).drop(&["id"]).into_dataframe(), "");
     // A fixed split, so both libraries see the same rows: first 504,000 train, last 126,000 test.
     let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
@@ -134,10 +136,7 @@ fn linear_models_match_scikit_learn_on_s6e1() {
 fn logistic_regression_matches_scikit_learn_on_s6e2() {
     let source: PathBuf =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s6e2/train.csv");
-    if !source.is_file() {
-        eprintln!("skipped: {} is missing", source.display());
-        return;
-    }
+    needs(&[&source]);
     let all: Dataset = Dataset::new(read_csv(&source).drop(&["id"]).into_dataframe(), "");
     let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
     let test: Dataset = Dataset::new(all.dataframe().slice(504_000, 126_000), "");
@@ -204,10 +203,7 @@ fn logistic_regression_matches_scikit_learn_on_s6e2() {
 fn trees_match_scikit_learn_on_the_kaggle_files() {
     let root: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let (s6e1, s6e2) = (root.join("s6e1/train.csv"), root.join("s6e2/train.csv"));
-    if !s6e1.is_file() || !s6e2.is_file() {
-        eprintln!("skipped: the Kaggle files are missing");
-        return;
-    }
+    needs(&[&s6e1, &s6e2]);
     let split = |csv: &PathBuf| {
         let all: Dataset = Dataset::new(read_csv(csv).drop(&["id"]).into_dataframe(), "");
         let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
@@ -301,10 +297,7 @@ fn trees_match_scikit_learn_on_the_kaggle_files() {
 fn forests_score_like_scikit_learn_on_the_kaggle_files() {
     let root: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let (s6e1, s6e2) = (root.join("s6e1/train.csv"), root.join("s6e2/train.csv"));
-    if !s6e1.is_file() || !s6e2.is_file() {
-        eprintln!("skipped: the Kaggle files are missing");
-        return;
-    }
+    needs(&[&s6e1, &s6e2]);
     let split = |csv: &PathBuf| {
         let all: Dataset = Dataset::new(read_csv(csv).drop(&["id"]).into_dataframe(), "");
         let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
@@ -438,10 +431,7 @@ fn forests_score_like_scikit_learn_on_the_kaggle_files() {
 fn boosting_adaboost_and_search_score_like_scikit_learn_on_the_kaggle_files() {
     let root: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let (s6e1, s6e2) = (root.join("s6e1/train.csv"), root.join("s6e2/train.csv"));
-    if !s6e1.is_file() || !s6e2.is_file() {
-        eprintln!("skipped: the Kaggle files are missing");
-        return;
-    }
+    needs(&[&s6e1, &s6e2]);
     let split = |csv: &PathBuf| {
         let all: Dataset = Dataset::new(read_csv(csv).drop(&["id"]).into_dataframe(), "");
         let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
@@ -553,10 +543,7 @@ fn boosting_adaboost_and_search_score_like_scikit_learn_on_the_kaggle_files() {
 #[ignore = "needs tests/fixtures/s6e2/train.csv, which only exists locally"]
 fn class_weights_score_like_scikit_learn_on_the_kaggle_file() {
     let csv: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s6e2/train.csv");
-    if !csv.is_file() {
-        eprintln!("skipped: the Kaggle file is missing");
-        return;
-    }
+    needs(&[&csv]);
     let all: Dataset = Dataset::new(read_csv(&csv).drop(&["id"]).into_dataframe(), "");
     let train: Dataset = Dataset::new(all.dataframe().slice(0, 504_000), "");
     let test: Dataset = Dataset::new(all.dataframe().slice(504_000, 126_000), "");

@@ -16,7 +16,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    metadata::utils::print_saved,
+    metadata::utils::{print_saved, replace_file},
     models::{Model, ModelError},
 };
 
@@ -41,12 +41,17 @@ pub(crate) fn try_save<M: Model + ?Sized>(model: &M, path: &Path) -> Result<(), 
     let head: Vec<u8> = serde_json::to_vec(&head)?;
     let mut weights: Vec<u8> = Vec::new();
     model.write_weights(&mut weights)?;
-    let mut file = fs::File::create(path)?;
-    file.write_all(MAGIC)?;
-    file.write_all(&FORMAT.to_le_bytes())?;
-    file.write_all(&(head.len() as u64).to_le_bytes())?;
-    file.write_all(&head)?;
-    file.write_all(&weights)?;
+    // A link the user names is followed, as `File::create` would: the file it points to is
+    // replaced whole, so a failed save keeps the model saved there before.
+    let target: std::path::PathBuf = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    replace_file(&target, |file| {
+        file.write_all(MAGIC)?;
+        file.write_all(&FORMAT.to_le_bytes())?;
+        file.write_all(&(head.len() as u64).to_le_bytes())?;
+        file.write_all(&head)?;
+        file.write_all(&weights)?;
+        file.sync_all()
+    })?;
     print_saved(path);
     Ok(())
 }
@@ -215,5 +220,23 @@ mod tests {
         assert!(LinearRegression::try_load_from(&file).unwrap_err().to_string().contains("not a model saved"));
         std::fs::remove_file(file).unwrap();
         assert!(LinearRegression::new().try_save(path("unfitted")).unwrap_err().to_string().contains("not fitted"));
+    }
+
+    /// A save through a link the user names replaces the file it points to, and the link stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_follows_the_user_s_link() {
+        let ds: Dataset = data().drop(&["class"]);
+        let mut model = LinearRegression::new();
+        model.try_train(&ds, "y").unwrap();
+        let (file, link) = (path("linked"), path("link"));
+        std::fs::write(&file, "an older model").unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        model.try_save(&link).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(LinearRegression::try_load_from(&file).unwrap().predict(&ds), model.predict(&ds));
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(file).unwrap();
     }
 }
