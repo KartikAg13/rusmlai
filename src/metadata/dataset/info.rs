@@ -80,8 +80,10 @@ impl std::fmt::Debug for BinCache {
 pub struct ColumnInfo {
     /// The column's Polars dtype.
     pub dtype: DataType,
-    /// Null values in the column.
+    /// Null values in the column, as Polars stores them (a NaN is a value).
     pub null_count: usize,
+    /// Missing values as pandas counts them: the nulls and every NaN. The stats leave them out.
+    pub missing_count: usize,
     /// The stats, empty until computed. Set at most once.
     pub stats: OnceLock<ColumnStats>,
     /// What the column is for, set with the stats, carried over to the two sides of a split,
@@ -97,6 +99,7 @@ impl ColumnInfo {
         ColumnInfo {
             dtype: column.dtype().clone(),
             null_count: column.null_count(),
+            missing_count: missing(column),
             stats: OnceLock::new(),
             role: OnceLock::new(),
             bins: BinCache::default(),
@@ -106,7 +109,7 @@ impl ColumnInfo {
     /// Dtype and null count of `column`, with `stats` already computed, and its role.
     pub fn with_stats(column: &Column, stats: ColumnStats) -> Self {
         let info: ColumnInfo = ColumnInfo::new(column);
-        let _ = info.role.set(detect(column.name(), column.dtype(), info.null_count, column.len(), &stats));
+        let _ = info.role.set(detect(column.name(), column.dtype(), info.missing_count, column.len(), &stats));
         ColumnInfo {
             stats: OnceLock::from(stats),
             ..info
@@ -115,7 +118,7 @@ impl ColumnInfo {
 
     /// Sets the stats computed for `column`, and its role unless it has one.
     pub(crate) fn fill(&self, column: &Column, stats: ColumnStats) {
-        let _ = self.role.set(detect(column.name(), column.dtype(), self.null_count, column.len(), &stats));
+        let _ = self.role.set(detect(column.name(), column.dtype(), self.missing_count, column.len(), &stats));
         let _ = self.stats.set(stats); // already set: another thread was faster
     }
 
@@ -145,11 +148,21 @@ impl ColumnInfo {
     }
 }
 
+/// The nulls of `column` plus its NaN, as pandas' `isna().sum()`.
+fn missing(column: &Column) -> usize {
+    let nan: usize = match column.dtype().is_float() {
+        true => column.as_materialized_series().is_nan().map_or(0, |nan| nan.sum().unwrap_or(0) as usize),
+        false => 0,
+    };
+    column.null_count() + nan
+}
+
 impl From<&ColumnInfo> for ColumnInfoDTO {
     fn from(value: &ColumnInfo) -> Self {
         Self {
             dtype: value.dtype.clone(),
             null_count: value.null_count,
+            missing_count: value.missing_count,
             stats: value.stats.get().cloned(),
             role: value.role.get().copied(),
         }

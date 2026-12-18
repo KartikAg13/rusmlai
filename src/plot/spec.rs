@@ -1,6 +1,7 @@
 //! [`PlotSpec`]: what a chart asks for, and the key of the chart cache.
 
 use polars::lazy::dsl::Expr;
+use polars::prelude::DataType;
 use serde::{Deserialize, Serialize};
 
 use crate::plot::{error::PlotError, optional};
@@ -21,15 +22,23 @@ pub enum Estimator {
 
 impl Estimator {
     /// The Polars aggregation of `column`. Std is the sample std (ddof 1), like pandas.
-    pub fn expr(self, column: &str) -> Expr {
+    pub fn expr(self, column: &str, whole: Option<bool>) -> Expr {
         match self {
             Self::Mean => col(column).mean(),
             Self::Median => col(column).median(),
             Self::Min => col(column).min(),
             Self::Max => col(column).max(),
-            Self::Std => col(column).std(1),
+            // On x − min, scaled at the ends of f64, as the stats are: [-1e200, 1e200] is no inf.
+            Self::Std => crate::metadata::dataset::stats::ColumnStats::spread(&col(column).cast(DataType::Float64), |v| v.std(1), 1),
             Self::Count => col(column).count(),
-            Self::Sum => col(column).sum(),
+            // Integers add as integers (pandas sums in i64: 2^53 + 1 and -2^53 make 1, which
+            // float64 loses); floats in f64, as the chart draws them.
+            // `whole`: an integer column, `Some(true)` an unsigned one; 64 bits, or an Int32 group overflows.
+            Self::Sum if whole.is_some() => {
+                let wide: DataType = if whole == Some(true) { DataType::UInt64 } else { DataType::Int64 };
+                col(column).cast(wide).sum().cast(DataType::Float64)
+            }
+            Self::Sum => col(column).cast(DataType::Float64).sum(),
         }
     }
 

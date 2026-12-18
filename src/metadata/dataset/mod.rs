@@ -117,7 +117,7 @@ impl DatasetCache {
                 vec![
                     i.to_string(),
                     name.clone(),
-                    (height - info.null_count).to_string(),
+                    height.saturating_sub(info.missing_count).to_string(),
                     format!("{:?}", info.dtype),
                     info.role().as_str().to_string(),
                 ]
@@ -140,7 +140,7 @@ impl DatasetCache {
             .filter_map(|(name, info)| match info.stats.get() {
                 Some(ColumnStats::Numeric(s)) => Some(vec![
                     name.clone(),
-                    (height - info.null_count).to_string(),
+                    height.saturating_sub(info.missing_count).to_string(),
                     format!("{:.4}", s.mean),
                     format!("{:.4}", s.std),
                     format!("{:.4}", s.min),
@@ -222,7 +222,7 @@ impl DatasetCache {
             rows.push(vec![
                 name.clone(),
                 format!("{:?}", info.dtype),
-                info.null_count.to_string(),
+                info.missing_count.to_string(),
                 mean_mode,
                 min_max,
                 std_var,

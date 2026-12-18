@@ -7,7 +7,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use polars::prelude::{Expr, PlSmallStr};
+use polars::prelude::{ChunkApply, DataType, Expr, IntoSeries, NamedFrom, PlSmallStr, PolarsResult, Series};
 
 use crate::display::in_notebook;
 
@@ -27,7 +27,11 @@ pub(crate) fn set_setting(var: &'static str, value: &str) {
         kept.push((var.into(), value.into()));
         let text: String = kept.iter().map(|(name, value)| format!("{name}={value}\n")).collect();
         match keep(&notebook_file(), &text) {
-            Ok(()) => return,
+            Ok(()) => {
+                // An earlier failed write of this cell left the value here, and it would win.
+                SETTINGS.lock().unwrap_or_else(PoisonError::into_inner).retain(|(name, _)| *name != var);
+                return;
+            }
             Err(error) => crate::error::warn(format!("{var} = {value} holds in this cell only: {error}")),
         }
     }
@@ -97,6 +101,80 @@ fn notebook_settings() -> Vec<(String, String)> {
 /// columns. Every query in this crate goes through this function instead.
 pub(crate) fn col(name: impl Into<PlSmallStr>) -> Expr {
     Expr::Column(name.into())
+}
+
+/// `column` as text. Polars casts no duration to text, so a duration prints as Polars shows
+/// it (`1d 12h`).
+pub(crate) fn as_text(column: &polars::prelude::Column) -> PolarsResult<polars::prelude::Column> {
+    if !matches!(column.dtype(), DataType::Duration(_)) {
+        return column.cast(&DataType::String);
+    }
+    let texts: Vec<Option<String>> = (0..column.len())
+        .map(|i| column.get(i).ok().filter(|v| !v.is_null()).map(|v| v.to_string()))
+        .collect();
+    Ok(Series::new(column.name().clone(), texts).into())
+}
+
+/// The count of `unit` in a duration printed as Polars shows it (`1m 30s`, `-1d -1h`, `1500µs`):
+/// the way back from [`as_text`]. `None` for any other text.
+pub(crate) fn duration_from_text(text: &str, unit: polars::prelude::TimeUnit) -> Option<i64> {
+    use polars::prelude::TimeUnit;
+    let mut nanos: i128 = 0;
+    for part in text.split(' ') {
+        let at: usize = part.find(|c: char| c.is_alphabetic() || c == 'µ')?;
+        let (number, name): (&str, &str) = part.split_at(at);
+        let per: i128 = match name {
+            "ns" => 1,
+            "µs" => 1_000,
+            "ms" => 1_000_000,
+            "s" => 1_000_000_000,
+            "m" => 60_000_000_000,
+            "h" => 3_600_000_000_000,
+            "d" => 86_400_000_000_000,
+            _ => return None,
+        };
+        nanos = nanos.checked_add(number.parse::<i128>().ok()?.checked_mul(per)?)?;
+    }
+    let per_unit: i128 = match unit {
+        TimeUnit::Nanoseconds => 1,
+        TimeUnit::Microseconds => 1_000,
+        TimeUnit::Milliseconds => 1_000_000,
+    };
+    // Whole units only: 1500µs is no millisecond.
+    (nanos % per_unit == 0).then(|| i64::try_from(nanos / per_unit).ok()).flatten()
+}
+
+/// [`as_text`] of a series.
+pub(crate) fn series_as_text(series: &Series) -> PolarsResult<Series> {
+    Ok(as_text(&series.clone().into())?.take_materialized_series())
+}
+
+/// Whether float64 holds every value of `series` exactly: booleans, and integers of at most
+/// 2^53 either way (2^53 + 1 reads as 2^53). False for any other type.
+pub(crate) fn exact_in_f64(series: &Series) -> bool {
+    let limit: i64 = 1 << 53;
+    match series.dtype() {
+        DataType::Boolean => true,
+        dtype if dtype.is_integer() => (series.strict_cast(&DataType::Int64).ok())
+            .and_then(|ints| ints.i64().ok().map(|c| c.iter().flatten().all(|v| (-limit..=limit).contains(&v))))
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// The name of a group_by's row count beside key column `key`: never the key's own name.
+pub(crate) fn count_name(key: &str) -> &'static str {
+    if key == "\0count" { "\0count\0" } else { "\0count" }
+}
+
+/// `s` with every -0.0 as 0.0, in a float series: pandas, numpy's `unique` and scikit-learn take
+/// them as one value, Polars' text and `total_cmp` as two.
+pub(crate) fn plus_zero(s: &Series) -> PolarsResult<Series> {
+    if !s.dtype().is_float() {
+        return Ok(s.clone());
+    }
+    let zeroed: Series = s.cast(&DataType::Float64)?.f64()?.apply_values(|v| if v == 0.0 { 0.0 } else { v }).into_series();
+    zeroed.with_name(s.name().clone()).cast(s.dtype())
 }
 
 /// The edit distance between two names (insert, delete or change one character, or swap

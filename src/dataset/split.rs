@@ -4,7 +4,7 @@
 use indexmap::IndexMap;
 use polars::{
     error::PolarsError,
-    prelude::{DataFrame, DataType, IdxCa, IdxSize, PlSmallStr},
+    prelude::{Column, DataFrame, Expr, IdxCa, IdxSize, PlSmallStr, lit, when},
 };
 use thiserror::Error;
 
@@ -151,7 +151,8 @@ pub fn try_train_test_split(
     let rows: usize = dataset.height();
     let test: usize = if test_size > 0.0 && test_size < 1.0 {
         (test_size * rows as f64).ceil() as usize
-    } else if test_size >= 1.0 && test_size.fract() == 0.0 && test_size.is_finite() {
+    } else if test_size >= 1.0 && test_size.fract() == 0.0 && test_size <= rows as f64 {
+        // A whole count past the rows (1e30) is a bad size, not a count cut to usize::MAX.
         test_size as usize
     } else {
         return Err(SplitError::TestSize { test_size });
@@ -266,12 +267,26 @@ fn approximate_mode(counts: &[usize], draws: usize, rng: &mut Mt19937) -> Vec<us
 /// The classes of `column` as text, for stratifying. NaN is missing, so it joins the class of
 /// the nulls.
 pub(crate) fn class_keys(dataset: &Dataset, column: &str) -> Result<DataFrame, DatasetError> {
-    Ok(dataset.lazy().select([dataset.value(column)?.cast(DataType::String)]).collect()?)
+    let mut value: Expr = dataset.value(column)?;
+    // -0.0 == 0.0: numpy's unique sees one class where the text would show two. (Polars
+    // drops a `+ 0.0` as a no-op, so the zero is written out.)
+    if dataset.column(column)?.dtype().is_float() {
+        value = when(value.clone().eq(lit(0.0))).then(lit(0.0)).otherwise(value);
+    }
+    // `as_text`: Polars casts no duration to text.
+    let frame: DataFrame = dataset.lazy().select([value]).collect()?;
+    let text: Column = crate::utils::as_text(&frame.columns()[0])?;
+    Ok(DataFrame::new(frame.height(), vec![text])?)
 }
 
 /// The rows of `dataset` at `rows`, in that order, with metadata of their own. The stats start
 /// empty; the plot cache is new and writes no file.
 pub(crate) fn take(dataset: &Dataset, rows: Vec<IdxSize>) -> Result<Dataset, SplitError> {
+    // The roles of the whole table, found now if no one asked yet: 45 rows of a 60-row id
+    // column are too few to look like one, so the split would otherwise depend on that.
+    if let Err(e) = dataset.try_fill_stats() {
+        crate::error::warn(format_args!("the columns' roles could not be found: {e}"));
+    }
     let dataframe: DataFrame = dataset
         .dataframe
         .take(&IdxCa::from_vec(PlSmallStr::EMPTY, rows))?;

@@ -7,7 +7,7 @@ use calamine::{Data, Reader, open_workbook_auto};
 use polars::{
     frame::DataFrame,
     io::{SerReader, parquet::read::ParquetReader},
-    prelude::{Column, NamedFrom, Series},
+    prelude::{Column, DataType, NamedFrom, Series, TimeUnit},
 };
 
 use crate::{
@@ -21,9 +21,13 @@ use crate::{
 enum Cell {
     Null,
     Int(i64),
+    /// A MySQL `BIGINT UNSIGNED` past `i64::MAX`.
+    UInt(u64),
     Float(f64),
     Bool(bool),
     Text(String),
+    /// An Excel duration, in days.
+    Duration(f64),
 }
 
 /// The column names and the rows of a sheet or a query.
@@ -34,15 +38,58 @@ fn whole(v: f64) -> bool {
     v.fract() == 0.0 && v.abs() < 9.0e15
 }
 
+/// The cells of a column with its text cells read as numbers (every text cell must be one, beside
+/// numbers) or as true / false (beside booleans), as pandas does; `None` when the column has no
+/// text cell or some text stays text.
+fn numbers_of_text(cells: &[Cell]) -> Option<Vec<Cell>> {
+    if !cells.iter().any(|c| matches!(c, Cell::Text(_))) {
+        return None;
+    }
+    let numeric = |c: &Cell| match c {
+        Cell::Text(t) => {
+            let t: &str = t.trim();
+            match (t.parse::<i64>(), t.parse::<u64>()) {
+                (Ok(v), _) => Some(Cell::Int(v)),
+                (_, Ok(v)) => Some(Cell::UInt(v)), // two ids past i64 stay two
+                // Past u64 a whole number keeps its digits as text (pandas: Python ints), not a
+                // rounded float.
+                _ if t.trim_start_matches(['+', '-']).bytes().all(|b| b.is_ascii_digit()) && !t.is_empty() => None,
+                // "NAN" is a word to pandas, where Rust's parse reads it as the number.
+                _ if t.trim_start_matches(['+', '-']).eq_ignore_ascii_case("nan") => None,
+                _ => t.parse::<f64>().ok().filter(|_| !t.is_empty()).map(Cell::Float),
+            }
+        }
+        Cell::Int(_) | Cell::UInt(_) | Cell::Float(_) | Cell::Null => Some(c.clone()),
+        _ => None,
+    };
+    let boolean = |c: &Cell| match c {
+        Cell::Text(t) => match t.as_str() {
+            "True" | "TRUE" | "true" => Some(Cell::Bool(true)),
+            "False" | "FALSE" | "false" => Some(Cell::Bool(false)),
+            _ => None,
+        },
+        Cell::Bool(_) | Cell::Null => Some(c.clone()),
+        _ => None,
+    };
+    cells.iter().map(numeric).collect::<Option<Vec<Cell>>>().or_else(|| cells.iter().map(boolean).collect())
+}
+
 /// One column of cells, typed like pandas and `read_csv`: whole numbers are `Int64`, other
-/// numbers `Float64`, true / false `Boolean`, anything else (or a mix) text. A null stays null.
-fn typed(name: &str, cells: &[Cell]) -> Column {
+/// numbers `Float64`, true / false `Boolean`, durations `Duration`, anything else (or a mix)
+/// text. A null stays null. A whole float is an `Int64` only with `whole_floats` (Excel, where
+/// every number is a float, as pandas' `read_excel`); a database's REAL stays a float, -0.0 too.
+fn typed(name: &str, cells: &[Cell], whole_floats: bool) -> Column {
+    // pandas' `read_excel` reads text cells like a CSV's: "001" is 1, "true" is true, where the
+    // whole column of its cells allows it.
+    let coerced: Option<Vec<Cell>> = if whole_floats { numbers_of_text(cells) } else { None };
+    let original: &[Cell] = cells; // text stays as written ("-001", not "-1") when no type fits
+    let cells: &[Cell] = coerced.as_deref().unwrap_or(cells);
     let mut values = cells.iter().filter(|c| **c != Cell::Null).peekable();
     let some: bool = values.peek().is_some();
     let all =
-        |test: fn(&Cell) -> bool| some && cells.iter().filter(|c| **c != Cell::Null).all(test);
+        |test: &dyn Fn(&Cell) -> bool| some && cells.iter().filter(|c| **c != Cell::Null).all(test);
     let series: Series =
-        if all(|c| matches!(c, Cell::Int(_)) || matches!(c, Cell::Float(v) if whole(*v))) {
+        if all(&|c| matches!(c, Cell::Int(_)) || matches!(c, Cell::Float(v) if whole_floats && whole(*v))) {
             let ints: Vec<Option<i64>> = cells
                 .iter()
                 .map(|c| match c {
@@ -52,17 +99,46 @@ fn typed(name: &str, cells: &[Cell]) -> Column {
                 })
                 .collect();
             Series::new(name.into(), ints)
-        } else if all(|c| matches!(c, Cell::Int(_) | Cell::Float(_))) {
+        } else if all(&|c| matches!(c, Cell::UInt(_)) || matches!(c, Cell::Int(v) if *v >= 0) || matches!(c, Cell::Float(v) if whole_floats && whole(*v) && *v >= 0.0)) {
+            // pandas' uint64: every value exact, so two keys past i64::MAX stay two. Excel
+            // keeps its numbers as floats, so a whole one beside them is a key too.
+            let uints: Vec<Option<u64>> = cells
+                .iter()
+                .map(|c| match c {
+                    Cell::Int(v) => Some(*v as u64),
+                    Cell::UInt(v) => Some(*v),
+                    Cell::Float(v) => Some(*v as u64),
+                    _ => None,
+                })
+                .collect();
+            Series::new(name.into(), uints)
+        } else if all(&|c| matches!(c, Cell::Int(_) | Cell::UInt(_) | Cell::Float(_)))
+            // pandas: a u64 past i64::MAX with a float is float64, with a negative object.
+            // An Excel number that is whole counts as an integer here ([-1, u64::MAX] is text).
+            && (cells.iter().any(|c| matches!(c, Cell::Float(v) if !(whole_floats && whole(*v)))) || !cells.iter().any(|c| matches!(c, Cell::UInt(_))))
+        {
             let floats: Vec<Option<f64>> = cells
                 .iter()
                 .map(|c| match c {
                     Cell::Int(v) => Some(*v as f64),
+                    Cell::UInt(v) => Some(*v as f64),
                     Cell::Float(v) => Some(*v),
                     _ => None,
                 })
                 .collect();
             Series::new(name.into(), floats)
-        } else if all(|c| matches!(c, Cell::Bool(_))) {
+        } else if all(&|c| matches!(c, Cell::Duration(_))) {
+            // pandas 3's timedelta: microseconds.
+            let nanos: Vec<Option<i64>> = cells
+                .iter()
+                .map(|c| match c {
+                    Cell::Duration(days) => Some((days * 86_400e6).round() as i64),
+                    _ => None,
+                })
+                .collect();
+            let duration: DataType = DataType::Duration(TimeUnit::Microseconds);
+            return Series::new(name.into(), nanos).cast(&duration).map_or_else(|_| typed_text(name, original), Column::from);
+        } else if all(&|c| matches!(c, Cell::Bool(_))) {
             let bools: Vec<Option<bool>> = cells
                 .iter()
                 .map(|c| match c {
@@ -72,19 +148,25 @@ fn typed(name: &str, cells: &[Cell]) -> Column {
                 .collect();
             Series::new(name.into(), bools)
         } else {
-            let texts: Vec<Option<String>> = cells
-                .iter()
-                .map(|c| match c {
-                    Cell::Null => None,
-                    Cell::Int(v) => Some(v.to_string()),
-                    Cell::Float(v) => Some(v.to_string()),
-                    Cell::Bool(v) => Some(v.to_string()),
-                    Cell::Text(v) => Some(v.clone()),
-                })
-                .collect();
-            Series::new(name.into(), texts)
+            return typed_text(name, original);
         };
     series.into()
+}
+
+/// The cells as text, a duration as its days.
+fn typed_text(name: &str, cells: &[Cell]) -> Column {
+    let texts: Vec<Option<String>> = cells
+        .iter()
+        .map(|c| match c {
+            Cell::Null => None,
+            Cell::Int(v) => Some(v.to_string()),
+            Cell::UInt(v) => Some(v.to_string()),
+            Cell::Float(v) | Cell::Duration(v) => Some(v.to_string()),
+            Cell::Bool(v) => Some(v.to_string()),
+            Cell::Text(v) => Some(v.clone()),
+        })
+        .collect();
+    Series::new(name.into(), texts).into()
 }
 
 /// The text pandas reads as a missing value by default (`read_csv` and `read_excel`'s
@@ -94,23 +176,154 @@ pub(crate) const NA_VALUES: [&str; 19] = [
     "NULL", "NaN", "None", "n/a", "nan", "null",
 ];
 
-/// `names` with a repeated name as `.1`, `.2`, ... like pandas.
+/// `names` with a repeated name as `.1`, `.2`, ... like pandas 3, which never gives a repeat
+/// a name another column already has: `a, a, a.1` is `a, a.2, a.1`.
 pub(crate) fn unique_names(names: Vec<String>) -> Vec<String> {
+    let given: std::collections::HashSet<String> = names.iter().cloned().collect();
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut unique: Vec<String> = Vec::with_capacity(names.len());
     for name in names {
         let mut candidate: String = name.clone();
         let mut n: usize = 0;
-        while unique.contains(&candidate) {
+        while used.contains(&candidate) || (n > 0 && given.contains(&candidate)) {
             n += 1;
             candidate = format!("{name}.{n}");
         }
+        used.insert(candidate.clone());
         unique.push(candidate);
     }
     unique
 }
 
-/// The table of `rows`. A repeated name gets `.1`, `.2`, ... like pandas.
-fn frame((names, rows): Rows) -> Result<DataFrame, DatasetError> {
+/// The bytes of the CSV at `path` without its blank lines, or `None` when it has none. pandas
+/// skips a line that is empty or holds only spaces, tabs (no tab in a TSV, where it parts empty
+/// fields) and a `\r`, outside quotes, above the header too (`skip_blank_lines`); Polars reads
+/// it as a row of nulls, and spaces as text that turns a number column into text.
+pub(crate) fn without_blank_lines(path: &Path, separator: u8) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    // A quick pass in chunks (3 ms for 44 MB): a blank line needs a newline, or the start,
+    // followed by a blank byte, so a file without that pair is never held in memory.
+    let mut file: File = File::open(path)?;
+    let (mut chunk, mut before, mut maybe): (Vec<u8>, u8, bool) = (vec![0; 1 << 20], b'\n', false);
+    while !maybe {
+        match file.read(&mut chunk)? {
+            0 => break,
+            n => (maybe, before) = (maybe_blank(before, &chunk[..n]), chunk[n - 1]),
+        }
+    }
+    if !maybe {
+        return Ok(None);
+    }
+    // ponytail: a file past the quick pass (lines that start with a space count) is held twice in
+    // memory, the bytes and the kept copy; stream both scans in chunks if a big one needs it.
+    let bytes: Vec<u8> = std::fs::read(path)?;
+    // A UTF-8 byte order mark is before the first field, not in it: a quote after it opens.
+    let bom: usize = if bytes.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+    let mut scan: BlankLines = BlankLines::new(separator);
+    if !scan.feed(&bytes[bom..], None) && !scan.finish() {
+        return Ok(None); // only a line that starts with a space, or a blank line inside quotes
+    }
+    let mut kept: Vec<u8> = Vec::with_capacity(bytes.len());
+    kept.extend_from_slice(&bytes[..bom]);
+    BlankLines::new(separator).feed(&bytes[bom..], Some(&mut kept));
+    Ok(Some(kept))
+}
+
+/// True when `bytes` (after the byte `before`) hold a newline followed by a blank byte, which
+/// every blank line starts with. Branch-free over blocks, so it vectorizes.
+fn maybe_blank(before: u8, bytes: &[u8]) -> bool {
+    let blank = |b: u8| (b == b'\n') | (b == b'\r') | (b == b' ') | (b == b'\t');
+    let mut hit: bool = before == b'\n' && bytes.first().is_some_and(|b| blank(*b));
+    // Each block of `bytes` beside the same block one byte on, so pairs across blocks count.
+    for (now, next) in bytes.chunks(4096).zip(bytes.get(1..).unwrap_or_default().chunks(4096)) {
+        if hit {
+            break;
+        }
+        hit = now.iter().zip(next).fold(false, |h, (a, b)| h | ((*a == b'\n') & blank(*b)));
+    }
+    hit
+}
+
+/// Where a scan of CSV bytes is: pandas' tokenizer, where a quote opens only at a field's start.
+#[derive(Clone, Copy)]
+enum Scan {
+    /// Only blank bytes on this line so far (held back until the line shows data).
+    LineStart,
+    FieldStart,
+    Unquoted,
+    Quoted,
+    /// A quote inside quotes: the end of the field, or the first of `""`.
+    QuoteInQuoted,
+}
+
+/// A scan for blank lines that keeps its place across chunks.
+struct BlankLines {
+    separator: u8,
+    state: Scan,
+    held: Vec<u8>,
+}
+
+impl BlankLines {
+    fn new(separator: u8) -> Self {
+        Self { separator, state: Scan::LineStart, held: Vec::new() }
+    }
+
+    /// Reads `bytes`, copying every byte of a line that is not blank into `out`; true when a
+    /// blank line ended in them.
+    fn feed(&mut self, bytes: &[u8], mut out: Option<&mut Vec<u8>>) -> bool {
+        let mut found: bool = false;
+        for &b in bytes {
+            if let Scan::LineStart = self.state {
+                match b {
+                    b'\n' => {
+                        (found, self.held) = (true, Vec::new());
+                        continue;
+                    }
+                    b' ' | b'\r' => {
+                        self.held.push(b);
+                        continue;
+                    }
+                    b'\t' if self.separator != b'\t' => {
+                        self.held.push(b);
+                        continue;
+                    }
+                    _ => {
+                        // Spaces before the first byte are the field's: a quote after them is
+                        // text, as pandas reads ` "x` (no `skipinitialspace`).
+                        self.state = if self.held.is_empty() { Scan::FieldStart } else { Scan::Unquoted };
+                        if let Some(out) = out.as_deref_mut() {
+                            out.append(&mut self.held);
+                        }
+                        self.held.clear();
+                    }
+                }
+            }
+            if let Some(out) = out.as_deref_mut() {
+                out.push(b);
+            }
+            let (separator, newline): (bool, bool) = (b == self.separator, b == b'\n');
+            self.state = match self.state {
+                Scan::FieldStart if b == b'"' => Scan::Quoted,
+                Scan::Quoted if b == b'"' => Scan::QuoteInQuoted,
+                Scan::Quoted => Scan::Quoted,
+                Scan::QuoteInQuoted if b == b'"' => Scan::Quoted,
+                _ if newline => Scan::LineStart,
+                _ if separator => Scan::FieldStart,
+                _ => Scan::Unquoted,
+            };
+        }
+        found
+    }
+
+    /// The end of the file: true when its last line, with no newline after it, is blank.
+    fn finish(&mut self) -> bool {
+        matches!(self.state, Scan::LineStart) && !std::mem::take(&mut self.held).is_empty()
+    }
+}
+
+/// The table of `rows`. A repeated name gets `.1`, `.2`, ... like pandas. `whole_floats`: see
+/// [`typed`].
+fn frame((names, rows): Rows, whole_floats: bool) -> Result<DataFrame, DatasetError> {
     let unique: Vec<String> = unique_names(names);
     let columns: Vec<Column> = unique
         .iter()
@@ -120,7 +333,7 @@ fn frame((names, rows): Rows) -> Result<DataFrame, DatasetError> {
                 .iter()
                 .map(|row| row.get(j).cloned().unwrap_or(Cell::Null))
                 .collect();
-            typed(name, &cells)
+            typed(name, &cells, whole_floats)
         })
         .collect();
     Ok(DataFrame::new(rows.len(), columns)?)
@@ -207,8 +420,8 @@ fn read(path: &Path, reason: impl ToString) -> DatasetError {
     }
 }
 
-/// A sheet cell. A date is `2024-01-05` (with ` 13:45:00` when it has a time), a duration its
-/// number of days, and an error cell (`#DIV/0!`) null.
+/// A sheet cell. A date is `2024-01-05` (with ` 13:45:00` when it has a time), a duration a
+/// duration (pandas' timedelta), and an error cell (`#DIV/0!`) null.
 fn excel(cell: &Data) -> Cell {
     match cell {
         Data::Int(v) => Cell::Int(*v),
@@ -220,7 +433,7 @@ fn excel(cell: &Data) -> Cell {
             let text: String = t.to_string();
             Cell::Text(text.strip_suffix(" 00:00:00").unwrap_or(&text).to_string())
         }),
-        Data::DateTime(v) => Cell::Float(v.as_f64()),
+        Data::DateTime(v) => Cell::Duration(v.as_f64()),
         Data::Error(_) | Data::Empty => Cell::Null,
     }
 }
@@ -248,17 +461,28 @@ pub fn try_read_excel(path: impl AsRef<Path>, sheet_name: &str) -> Result<Datase
         });
     }
     let range = book.worksheet_range(sheet).map_err(|e| read(path, e))?;
+    // pandas reads from A1: blank rows above the used cells and blank columns left of them are
+    // part of the table (the header row then blank, so every name "Unnamed: i").
+    let (top, left): (usize, usize) = range.start().map_or((0, 0), |(r, c)| (r as usize, c as usize));
+    let width: usize = if range.is_empty() { 0 } else { left + range.width() };
     let mut lines = range.rows();
-    let names: Vec<String> = lines.next().map_or(Vec::new(), |header| {
-        (header.iter().enumerate())
-            .map(|(i, cell)| match cell {
-                Data::Empty => format!("Unnamed: {i}"),
-                cell => cell.to_string(),
-            })
-            .collect()
-    });
-    let rows: Vec<Vec<Cell>> = lines.map(|line| line.iter().map(excel).collect()).collect();
-    dataset(frame((names, rows))?, &path.to_string_lossy())
+    let header: Vec<&Data> = match top {
+        0 => lines.next().map(|line| line.iter().collect()).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let names: Vec<String> = (0..width)
+        .map(|i| match i.checked_sub(left).and_then(|j| header.get(j)) {
+            // An empty text header is no name either, as in `read_csv` and pandas.
+            None | Some(Data::Empty) => format!("Unnamed: {i}"),
+            Some(Data::String(s)) if s.is_empty() => format!("Unnamed: {i}"),
+            Some(cell) => cell.to_string(),
+        })
+        .collect();
+    let blank: usize = top.saturating_sub(1); // the rows between the header and the used cells
+    let rows: Vec<Vec<Cell>> = std::iter::repeat_n(Vec::new(), blank)
+        .chain(lines.map(|line| std::iter::repeat_n(Cell::Null, left).chain(line.iter().map(excel)).collect()))
+        .collect();
+    dataset(frame((names, rows), true)?, &path.to_string_lossy())
 }
 
 /// Reads one sheet of an Excel or OpenDocument workbook (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`,
@@ -337,6 +561,8 @@ fn sqlite(sql: &str, path: &str) -> Result<Rows, String> {
     let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut found = statement.query([]).map_err(|e| e.to_string())?;
     let mut rows: Vec<Vec<Cell>> = Vec::new();
+    // SQLite keeps a type per value, so a column can hold 7 and '7': read as text, with a warning.
+    let (mut numbers, mut texts): (Vec<bool>, Vec<bool>) = (vec![false; names.len()], vec![false; names.len()]);
     while let Some(row) = found.next().map_err(|e| e.to_string())? {
         let mut cells: Vec<Cell> = Vec::with_capacity(names.len());
         for (i, name) in names.iter().enumerate() {
@@ -344,7 +570,10 @@ fn sqlite(sql: &str, path: &str) -> Result<Rows, String> {
                 ValueRef::Null => Cell::Null,
                 ValueRef::Integer(v) => Cell::Int(v),
                 ValueRef::Real(v) => Cell::Float(v),
-                ValueRef::Text(v) => Cell::Text(String::from_utf8_lossy(v).into_owned()),
+                ValueRef::Text(v) => {
+                    texts[i] = true;
+                    Cell::Text(String::from_utf8_lossy(v).into_owned())
+                }
                 ValueRef::Blob(_) => {
                     return Err(format!(
                         "column '{name}' holds binary data (BLOB): leave it out of the query"
@@ -352,7 +581,18 @@ fn sqlite(sql: &str, path: &str) -> Result<Rows, String> {
                 }
             });
         }
+        for (i, cell) in cells.iter().enumerate() {
+            numbers[i] |= matches!(cell, Cell::Int(_) | Cell::Float(_));
+        }
         rows.push(cells);
+    }
+    // Such a column reads as text (pandas: object), so '' or 'N/A' in an INTEGER column does not
+    // lose every other column.
+    for i in (0..names.len()).filter(|i| numbers[*i] && texts[*i]) {
+        crate::error::warn(format_args!(
+            "column '{}' holds both numbers and text: read as text (7 and '7' become one value); CAST it in the query to choose",
+            names[i]
+        ));
     }
     Ok((names, rows))
 }
@@ -418,7 +658,7 @@ fn mysql(sql: &str, url: &str) -> Result<Rows, String> {
         let cells = (0..names.len()).map(|i| match row.as_ref(i).unwrap_or(&Value::NULL) {
             Value::NULL => Cell::Null,
             Value::Int(v) => Cell::Int(*v),
-            Value::UInt(v) => i64::try_from(*v).map_or(Cell::Float(*v as f64), Cell::Int),
+            Value::UInt(v) => i64::try_from(*v).map_or(Cell::UInt(*v), Cell::Int),
             Value::Float(v) => Cell::Float((*v).into()),
             Value::Double(v) => Cell::Float(*v),
             // The text protocol sends every value as text: the column type says what it is.
@@ -430,7 +670,12 @@ fn mysql(sql: &str, url: &str) -> Result<Rows, String> {
                     | T::MYSQL_TYPE_INT24
                     | T::MYSQL_TYPE_LONG
                     | T::MYSQL_TYPE_LONGLONG
-                    | T::MYSQL_TYPE_YEAR => text.parse().map_or(Cell::Text(text), Cell::Int),
+                    // An UNSIGNED BIGINT past i64::MAX stays exact, as the binary protocol's.
+                    | T::MYSQL_TYPE_YEAR => match (text.parse::<i64>(), text.parse::<u64>()) {
+                        (Ok(v), _) => Cell::Int(v),
+                        (_, Ok(v)) => Cell::UInt(v),
+                        _ => Cell::Text(text),
+                    },
                     T::MYSQL_TYPE_FLOAT
                     | T::MYSQL_TYPE_DOUBLE
                     | T::MYSQL_TYPE_DECIMAL
@@ -467,11 +712,17 @@ pub fn try_read_sql(sql: &str, con: &str) -> Result<Dataset, DatasetError> {
         _ if server => postgres(sql, con),
         _ => sqlite(sql, con),
     }
+    // A statement with no result columns returns no table (pandas: "This result object does
+    // not return rows"), never an empty one.
+    .and_then(|rows| match rows.0.is_empty() {
+        true => Err("the statement returns no columns: read_sql reads a query (SELECT ...)".into()),
+        false => Ok(rows),
+    })
     .map_err(|reason| DatasetError::Read {
         what: redacted(con).into_owned(),
         reason,
     })?;
-    dataset(frame(rows)?, if server { "" } else { con })
+    dataset(frame(rows, false)?, if server { "" } else { con })
 }
 
 /// The result of a SQL query as a [`Dataset`], with the stats of every column.
@@ -538,8 +789,26 @@ pub fn read_sql(sql: &str, con: &str) -> Dataset {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_quote_after_spaces_opens_nothing() {
+        // pandas reads ` "x` as text, so the blank line after it is a blank line (2 rows).
+        let mut kept: Vec<u8> = Vec::new();
+        assert!(BlankLines::new(b',').feed(b"h,k\n \"x,1\n\n2,3\n", Some(&mut kept)));
+        assert_eq!(kept, b"h,k\n \"x,1\n2,3\n");
+    }
+
+    #[test]
+    fn excel_text_past_u64_and_text_that_fits_no_type_stay_as_written() {
+        // pandas: Python ints for the first (text here), and the strings for the second.
+        let text = |t: &str| Cell::Text(t.into());
+        let big: Column = typed("x", &[text("123456789012345678901234"), text("5")], true);
+        assert_eq!((big.dtype(), big.str().unwrap().get(0)), (&DataType::String, Some("123456789012345678901234")));
+        let padded: Column = typed("x", &[text("0018446744073709551615"), text("-001")], true);
+        assert_eq!(padded.str().unwrap().iter().flatten().collect::<Vec<&str>>(), ["0018446744073709551615", "-001"]);
+    }
+
     fn dtype(cells: &[Cell]) -> String {
-        typed("x", cells).dtype().to_string()
+        typed("x", cells, true).dtype().to_string()
     }
 
     #[test]
@@ -552,14 +821,53 @@ mod tests {
         assert_eq!(dtype(&[Bool(true), Int(1)]), "str");
         assert_eq!(dtype(&[Null, Null]), "str"); // like an empty CSV column
         assert_eq!(dtype(&[Float(1e300)]), "f64"); // too big for i64
+        assert_eq!(dtype(&[Duration(1.5), Null]), "duration[μs]");
+        // An Excel number is a float: whole beside keys past i64::MAX, it is a key too
+        // (pandas 3.1.1: uint64), and a whole negative makes the column text (object).
+        let keys: Column = typed("k", &[Float(1.0), UInt(u64::MAX), UInt(u64::MAX - 1)], true);
+        assert_eq!(keys.u64().unwrap().into_no_null_iter().collect::<Vec<u64>>(), [1, u64::MAX, u64::MAX - 1]);
+        assert_eq!(dtype(&[Float(-1.0), UInt(u64::MAX)]), "str");
+        // A database's REAL stays a float, and keeps the sign of -0.0 (pandas.read_sql).
+        let real: Column = typed("x", &[Float(-0.0), Float(1.0)], false);
+        assert_eq!(real.dtype().to_string(), "f64");
+        assert!(real.f64().unwrap().get(0).unwrap().is_sign_negative());
+    }
+
+    #[test]
+    fn an_unsigned_bigint_past_i64_stays_exact() {
+        use Cell::*;
+        let top: u64 = 1 << 63;
+        let keys: Column = typed("k", &[UInt(top), UInt(top + 1), Int(5), Null], false);
+        assert_eq!(keys.dtype(), &DataType::UInt64);
+        assert_eq!(keys.u64().unwrap().iter().collect::<Vec<_>>(), [Some(top), Some(top + 1), Some(5), None]);
+        assert_eq!(dtype(&[UInt(top), Int(-1)]), "str"); // pandas: object
+        assert_eq!(dtype(&[UInt(top), Float(0.5)]), "f64"); // pandas: float64
+        let ds = crate::dataset::Dataset::new(DataFrame::new(4, vec![keys]).unwrap(), "");
+        assert!(ds.try_fill_stats().is_ok());
+    }
+
+    #[test]
+    fn text_cells_of_big_whole_numbers_stay_exact_and_the_word_nan_stays_text() {
+        use Cell::*;
+        let top: u64 = 1 << 63;
+        let ids: Vec<Cell> = [top, top + 1, 1].iter().map(|v| Text(v.to_string())).collect();
+        let read: Column = typed("k", &numbers_of_text(&ids).unwrap(), true);
+        assert_eq!(read.u64().unwrap().iter().collect::<Vec<_>>(), [Some(top), Some(top + 1), Some(1)]); // pandas: uint64
+        assert!(numbers_of_text(&[Text("NAN".into()), Text("1.0".into())]).is_none()); // pandas: str
+        assert!(numbers_of_text(&[Text("-nan".into()), Int(1)]).is_none());
+        assert!(numbers_of_text(&[Text("1.5".into()), Int(1)]).is_some());
     }
 
     #[test]
     fn repeated_names_are_numbered_like_pandas() {
         let names: Vec<String> = ["a", "a", "a"].map(String::from).to_vec();
-        let frame: DataFrame = frame((names, vec![vec![Cell::Int(1); 3]])).unwrap();
+        let frame: DataFrame = frame((names, vec![vec![Cell::Int(1); 3]]), true).unwrap();
         let columns: Vec<&str> = frame.columns().iter().map(|c| c.name().as_str()).collect();
         assert_eq!(columns, ["a", "a.1", "a.2"]);
+        // pandas 3 never gives a repeat a name another column has: a, a, a.1 is a, a.2, a.1.
+        let names = |n: &[&str]| unique_names(n.iter().map(|s| s.to_string()).collect());
+        assert_eq!(names(&["a", "a", "a.1"]), ["a", "a.2", "a.1"]);
+        assert_eq!(names(&["a", "a", "a.1", "a.1"]), ["a", "a.2", "a.1", "a.1.1"]);
     }
 
     #[test]

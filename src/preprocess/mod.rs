@@ -61,10 +61,44 @@ pub(crate) fn finite(dataset: &Dataset, transformer: &'static str) -> Result<(),
     Ok(())
 }
 
-/// [`PreprocessError::Infinite`] for a float column of `dataset` that one of `outputs` reads
-/// and changes, in one pass, without stats (a transform's input often has none yet). A column
-/// that passes through unchanged or that no output reads may hold ±inf, as scikit-learn's
-/// `ColumnTransformer` lets its remainder hold it.
+/// [`finite`], and a text column that holds "inf": a number transformer reads text as numbers,
+/// as scikit-learn does, so "inf" is infinity there (an encoder's "inf" is a category).
+pub(crate) fn numbers_finite(dataset: &Dataset, transformer: &'static str) -> Result<(), PreprocessError> {
+    finite(dataset, transformer)?;
+    let texts: Vec<String> = (dataset.dataframe().columns().iter()).filter(|c| c.dtype().is_string()).map(|c| c.name().to_string()).collect();
+    infinite_in(dataset, texts, transformer)
+}
+
+/// [`PreprocessError::Infinite`] for the first of `columns` (float, or text read as numbers)
+/// that holds ±inf, in one pass; and text that is no number ("bad"), which the cast would
+/// make a silent null: `ColumnNotNumeric` (scikit-learn: "could not convert string to float").
+fn infinite_in(dataset: &Dataset, columns: Vec<String>, transformer: &'static str) -> Result<(), PreprocessError> {
+    if columns.is_empty() {
+        return Ok(());
+    }
+    let checks: Vec<Expr> = (columns.iter().enumerate())
+        .flat_map(|(i, c)| {
+            let number: Expr = col(c).cast(DataType::Float64);
+            [
+                number.clone().is_infinite().any(true).alias(format!("{i}:inf")),
+                number.is_null().and(col(c).is_not_null()).any(true).alias(format!("{i}:word")),
+            ]
+        })
+        .collect();
+    let any: DataFrame = dataset.dataframe().clone().lazy().select(checks).collect()?;
+    let hit = |k: usize| any.columns()[k].bool().is_ok_and(|b| b.get(0) == Some(true));
+    for (i, column) in columns.into_iter().enumerate() {
+        if hit(2 * i) {
+            return Err(PreprocessError::Infinite { transformer, column });
+        }
+        if hit(2 * i + 1) {
+            let actual_dtype: String = "text that is no number".into();
+            return Err(crate::dataset::error::DatasetError::ColumnNotNumeric { column, actual_dtype }.into());
+        }
+    }
+    Ok(())
+}
+
 /// Refuses a dataset without one of the columns `fit` saw, as scikit-learn does.
 pub(crate) fn all_fitted(dataset: &Dataset, fitted: &[String]) -> Result<(), PreprocessError> {
     let have: Vec<String> = dataset.columns();
@@ -74,7 +108,12 @@ pub(crate) fn all_fitted(dataset: &Dataset, fitted: &[String]) -> Result<(), Pre
     }
 }
 
-pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'static str) -> Result<(), PreprocessError> {
+/// [`PreprocessError::Infinite`] for a float column of `dataset` that one of `outputs` reads
+/// and changes (a text column too with `numbers`, as [`numbers_finite`]), in one pass, without
+/// stats (a transform's input often has none yet). A column that passes through unchanged or
+/// that no output reads may hold ±inf, as scikit-learn's `ColumnTransformer` lets its
+/// remainder hold it.
+pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'static str, numbers: bool) -> Result<(), PreprocessError> {
     let read: HashSet<&str> = (outputs.iter())
         .filter(|(name, expr)| **expr != col(name.as_str()))
         .flat_map(|(_, expr)| expr.into_iter())
@@ -83,19 +122,11 @@ pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'sta
             _ => None,
         })
         .collect();
-    let floats: Vec<String> = (dataset.dataframe().columns().iter())
-        .filter(|c| c.dtype().is_float() && read.contains(c.name().as_str()))
+    let read: Vec<String> = (dataset.dataframe().columns().iter())
+        .filter(|c| (c.dtype().is_float() || (numbers && c.dtype().is_string())) && read.contains(c.name().as_str()))
         .map(|c| c.name().to_string())
         .collect();
-    if floats.is_empty() {
-        return Ok(());
-    }
-    let checks: Vec<Expr> = floats.iter().map(|c| col(c).is_infinite().any(true)).collect();
-    let any: DataFrame = dataset.dataframe().clone().lazy().select(checks).collect()?;
-    match floats.into_iter().zip(any.columns()).find(|(_, a)| a.bool().is_ok_and(|b| b.get(0) == Some(true))) {
-        Some((column, _)) => Err(PreprocessError::Infinite { transformer, column }),
-        None => Ok(()),
-    }
+    infinite_in(dataset, read, transformer)
 }
 
 /// A step that learns from a dataset and then rewrites it, like a scikit-learn transformer.
@@ -131,8 +162,31 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
         let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
         all_fitted(dataset, &self.fitted_columns())?;
         let outputs: Exprs = self.exprs(&identity(dataset))?;
-        no_infinity(dataset, &outputs, name)?;
+        no_infinity(dataset, &outputs, name, self.reads_numbers())?;
         apply(dataset, &outputs)
+    }
+
+    /// Whether the step reads its columns as numbers (a scaler, a binning step), so text "inf"
+    /// is infinity, refused as ±inf is; an encoder's "inf" is a category.
+    #[doc(hidden)]
+    fn reads_numbers(&self) -> bool {
+        false
+    }
+
+    /// The checks `try_transform` makes on the input `columns` of `dataset`, for a
+    /// [`ColumnTransformer`], which calls only `exprs`: text "inf" for a step that reads
+    /// numbers. A step with checks of its own (`SimpleImputer`'s NaN) adds them.
+    #[doc(hidden)]
+    fn check_input(&self, dataset: &Dataset, columns: &[String]) -> Result<(), PreprocessError> {
+        if !self.reads_numbers() {
+            return Ok(());
+        }
+        let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
+        let texts: Vec<String> = (columns.iter())
+            .filter(|c| dataset.column(c).is_ok_and(|c| c.dtype().is_string()))
+            .cloned()
+            .collect();
+        infinite_in(dataset, texts, name)
     }
 
     /// [`Transform::try_fit`], then [`Transform::try_transform`] on the same data.
@@ -273,11 +327,23 @@ impl<'de> serde::Deserialize<'de> for Box<dyn Transform> {
     }
 }
 
+/// Runs `fit` on `this`, and puts `this` back as it was when it fails: a refit that refuses
+/// its data partway keeps the last fit whole, not one column's new categories beside the
+/// next one's old ones.
+pub(crate) fn all_or_nothing<T: Clone, R, E>(this: &mut T, fit: impl FnOnce(&mut T) -> Result<R, E>) -> Result<R, E> {
+    let before: T = this.clone();
+    let done: Result<R, E> = fit(this);
+    if done.is_err() {
+        *this = before;
+    }
+    done
+}
+
 /// serde for the literal `Expr`s a `SimpleImputer` keeps (a fill value, a statistic): a
 /// number, a whole number, text, true / false or null.
 pub(crate) mod literal {
     use indexmap::IndexMap;
-    use polars::prelude::{AnyValue, Expr, NULL, lit};
+    use polars::prelude::{AnyValue, Expr, NULL, Scalar, lit};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]
@@ -289,21 +355,39 @@ pub(crate) mod literal {
         Null,
         /// JSON has no NaN (serde_json writes `null`, which an `f64` refuses).
         Nan,
+        /// Nor ±inf.
+        Inf,
+        NegInf,
+        /// Any other value with its dtype (a `u8`, a `u64` past 2^53, a date), so it comes
+        /// back as it was, not as a float.
+        Scalar(Scalar),
     }
 
     fn to(expr: &Expr) -> Literal {
+        // A cast literal keeps its type: a null of a type (an all-null text column's fill), and
+        // a 0 of the column's own type (a u64 column's), which came back as null.
+        if let Expr::Cast { expr: inner, dtype, .. } = expr
+            && let Expr::Literal(v) = inner.as_ref()
+            && let Some(dtype) = dtype.as_literal()
+        {
+            let value: AnyValue = v.to_any_value().unwrap_or(AnyValue::Null);
+            let value: AnyValue = if value == AnyValue::Null { value } else { value.strict_cast(dtype).unwrap_or(AnyValue::Null) };
+            return Literal::Scalar(Scalar::new(dtype.clone(), value.into_static()));
+        }
         let Expr::Literal(v) = expr else { return Literal::Null };
         match v.to_any_value() {
             Some(a) if a.extract::<f64>().is_some_and(f64::is_nan) => Literal::Nan,
+            Some(a) if a.extract::<f64>().is_some_and(f64::is_infinite) => match a.extract::<f64>() {
+                Some(x) if x > 0.0 => Literal::Inf,
+                _ => Literal::NegInf,
+            },
             Some(AnyValue::Float64(x)) => Literal::Float(x),
-            Some(AnyValue::Float32(x)) => Literal::Float(f64::from(x)),
             Some(AnyValue::Int64(x)) => Literal::Int(x),
-            Some(AnyValue::Int32(x)) => Literal::Int(i64::from(x)),
             Some(AnyValue::Boolean(x)) => Literal::Bool(x),
             Some(AnyValue::String(x)) => Literal::Text(x.into()),
             Some(AnyValue::StringOwned(x)) => Literal::Text(x.to_string()),
-            Some(other) => other.extract::<f64>().map_or(Literal::Null, Literal::Float),
-            None => Literal::Null,
+            Some(AnyValue::Null) | None => Literal::Null,
+            Some(other) => Literal::Scalar(Scalar::new(other.dtype(), other.into_static())),
         }
     }
 
@@ -315,6 +399,9 @@ pub(crate) mod literal {
             Literal::Bool(x) => lit(x),
             Literal::Null => lit(NULL),
             Literal::Nan => lit(f64::NAN),
+            Literal::Inf => lit(f64::INFINITY),
+            Literal::NegInf => lit(f64::NEG_INFINITY),
+            Literal::Scalar(x) => lit(x),
         }
     }
 
@@ -380,6 +467,8 @@ pub(crate) fn apply(parent: &Dataset, outputs: &Exprs) -> Result<Dataset, Prepro
         .map(|(name, expr)| expr.clone().alias(name.as_str()))
         .collect();
     let dataframe: DataFrame = match parent.dataframe.clone().lazy().select(selected).collect() {
+        // No output column: the rows stay (Polars' empty select has none).
+        Ok(_) if outputs.is_empty() => DataFrame::empty_with_height(parent.height()),
         Ok(dataframe) => dataframe,
         // `replace_strict` (the encoders) names neither the column, the value nor the option,
         // so find the output that fails, its input column, and the first value that fails it.

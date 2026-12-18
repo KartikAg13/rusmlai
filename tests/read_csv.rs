@@ -149,3 +149,21 @@ fn pandas_missing_values_and_repeated_names_read_as_in_pandas() {
     assert_eq!(ds.try_column_info("x").unwrap().null_count, 6);
     assert_eq!(ds.try_numeric_stats("x").unwrap().mean, 1.5);
 }
+
+#[test]
+fn a_csv_with_blank_lines_caches_the_rows_it_reads() {
+    // The stats cache of a file with blank lines holds the rows read_csv keeps (pandas skips the
+    // blank ones), so a warm read gives the cold read's table: no null row, x still numbers.
+    let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("read_blank_lines");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let csv: PathBuf = dir.join("blank.csv");
+    fs::write(&csv, "x,y\n1,a\n\n   \n2,b\n\n").unwrap();
+    for read in ["cold", "warm"] {
+        let ds: Dataset = read_csv(&csv);
+        assert_eq!((ds.shape(), ds.dtypes()), ((2, 2), vec!["i64".to_string(), "str".to_string()]), "{read}");
+        assert_eq!(ds.try_column_info("x").unwrap().missing_count, 0, "{read}");
+        assert_eq!(ds.try_numeric_stats("x").unwrap().mean, 1.5, "{read}");
+    }
+    assert!(cache_file(&csv, ".json").exists());
+}

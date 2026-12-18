@@ -27,18 +27,26 @@ fn learn_counts(dataset: &Dataset, column: &str) -> Result<Vec<(String, u64)>, P
         // ponytail: numeric codes have no cached categories, so this is one pass over the
         // column; cache the distinct values if a bench says so.
         Ok(_) | Err(DatasetError::ColumnNotCategorical { .. }) => {
+            // A time groups by its integer (Polars' streaming group_by panics on a duration of
+            // 40 rows or more), and -0.0 is 0.0, one category, as in scikit-learn.
+            let (integers, back): (Vec<Expr>, Vec<Expr>) = dataset.time_keys(&[column])?;
+            let zeroed = |c: Column| Ok(crate::utils::plus_zero(c.as_materialized_series())?.into_column());
+            let value: Expr = nan_as_null(col(column)).map(zeroed, |_, field| Ok(field.clone()));
+            let count: &str = crate::utils::count_name(column);
             let frame: DataFrame = dataset
                 .dataframe
                 .clone()
                 .lazy()
-                .select([nan_as_null(col(column))])
+                .select([value.alias(column)])
                 .drop_nulls(None)
+                .with_columns(integers)
                 .group_by([col(column)])
-                .agg([len().alias("\0count")])
+                .agg([len().alias(count)])
                 .sort([column], SortMultipleOptions::default())
+                .with_columns(back)
                 .collect()?;
-            let names = frame.column(column)?.cast(&DataType::String)?;
-            let counts = frame.column("\0count")?.cast(&DataType::UInt64)?;
+            let names = crate::utils::as_text(frame.column(column)?)?;
+            let counts = frame.column(count)?.cast(&DataType::UInt64)?;
             Ok(names
                 .str()?
                 .iter()
@@ -83,7 +91,7 @@ impl Rare {
         if let Some(max) = self.max_categories
             && max < current
         {
-            let keep: usize = max - 1;
+            let keep: usize = max.saturating_sub(1); // 0 only from a hand-edited file
             let mut order: Vec<usize> = (0..counts.len()).collect();
             order.sort_by_key(|&i| counts[i]); // stable
             for &i in &order[..counts.len() - keep] {
@@ -108,6 +116,14 @@ fn learn(
     let counted: Vec<(String, u64)> = match order {
         None => seen,
         Some(order) => {
+            // scikit-learn: "In column 0, the predefined categories contain duplicate elements."
+            if let Some(twice) = order.iter().enumerate().find(|(i, c)| order[..*i].contains(c)).map(|(_, c)| c) {
+                return Err(PreprocessError::InvalidOption {
+                    option: "categories",
+                    value: format!("'{twice}' twice in the list of column '{column}'"),
+                    expected: "each category once".into(),
+                });
+            }
             let unknown: Vec<&str> = seen
                 .iter()
                 .filter(|(c, _)| !order.contains(c))
@@ -134,6 +150,30 @@ fn learn(
         .map(|((c, _), _)| c.clone())
         .collect();
     Ok((counted.into_iter().map(|(c, _)| c).collect(), infrequent))
+}
+
+/// The rare categories of `name` and the place of its dropped one, checked against its
+/// categories: a hand-edited or tampered file is an error here, not a panic in `transform`.
+fn fitted_rare<'a>(
+    transformer: &'static str,
+    name: &str,
+    categories: &[String],
+    infrequent: &'a IndexMap<String, Vec<String>>,
+    drop: Option<&IndexMap<String, Option<usize>>>,
+) -> Result<(&'a [String], Option<usize>), PreprocessError> {
+    let broken = |what: &str| PreprocessError::Step(format!("{transformer}'s learned values for column '{name}' are broken: {what}"));
+    let rare: &[String] = infrequent.get(name).ok_or_else(|| broken("no infrequent_categories_"))?;
+    if rare.iter().enumerate().any(|(i, r)| !categories.contains(r) || rare[..i].contains(r)) {
+        return Err(broken("an infrequent category that is not in categories_, or one twice"));
+    }
+    let dropped: Option<usize> = match drop {
+        None => None,
+        Some(drop) => *drop.get(name).ok_or_else(|| broken("no drop_idx_"))?,
+    };
+    if dropped.is_some_and(|k| k >= categories.len()) {
+        return Err(broken("drop_idx_ past the categories"));
+    }
+    Ok((rare, dropped))
 }
 
 /// Each category's place: the frequent ones 0, 1, ... in order, every rare one the next place.
@@ -182,6 +222,13 @@ fn check_rare(min_frequency: Option<f64>, max_categories: Option<usize>) {
 /// fails the query when there is none. A null or NaN stays null.
 pub(crate) fn lookup(value: Expr, old: &[String], new: Vec<f64>, default: Option<f64>) -> Expr {
     let text: Expr = as_learned(nan_as_null(value), old);
+    // No category (a column of nulls in `fit`): Polars' `replace_strict` of an empty list keeps
+    // the text and refuses with no hint, so it gets one key that no text value is meant to be.
+    // ponytail: a value "\0" would map to NaN there, not fail as unknown.
+    let (old, new): (Vec<String>, Vec<f64>) = match old.is_empty() {
+        true => (vec!["\0".into()], vec![f64::NAN]),
+        false => (old.to_vec(), new),
+    };
     let old: Series = Series::new("".into(), old);
     let new: Series = Series::new("".into(), new);
     let mapped: Expr = text.clone().replace_strict(
@@ -218,9 +265,44 @@ pub(crate) fn nan_as_null(value: Expr) -> Expr {
 /// floats, and -0.0 the category 0.0. Text matches as it is written ("1.0" is not "1"), and a
 /// float that is not whole never becomes an integer.
 pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
-    let text: Expr = value.clone().cast(DataType::String);
-    let whole: bool = !learned.is_empty() && learned.iter().all(|c| c.parse::<i64>().is_ok());
+    let whole: bool = !learned.is_empty() && learned.iter().all(|c| c.parse::<i128>().is_ok()); // u64 too
+    // `as_text`, in the query: Polars casts no duration to text. A float against whole-number
+    // categories is written as the integer it is (1e18 is "1000000000000000000", not "1e18").
     let floats: bool = !whole && !learned.is_empty() && learned.iter().all(|c| c.parse::<f64>().is_ok());
+    let text: Expr = value.clone().map(
+        move |c: Column| {
+            let text: Column = crate::utils::as_text(&c)?;
+            if floats && c.dtype().is_integer() {
+                // An integer that a float holds exactly is written as that float ("1e18"),
+                // as the categories learned from floats are; any other keeps its digits.
+                let held: Vec<Option<f64>> = text
+                    .str()?
+                    .iter()
+                    .map(|t| t.and_then(|t| t.parse::<i128>().ok()).and_then(|v| (((v as f64) as i128) == v).then_some(v as f64)))
+                    .collect();
+                let written: Column = crate::utils::as_text(&Series::new(c.name().clone(), &held).into())?;
+                let both: Vec<Option<&str>> = (held.iter().zip(written.str()?.iter()).zip(text.str()?.iter()))
+                    .map(|((h, w), t)| if h.is_some() { w } else { t })
+                    .collect();
+                return Ok(Series::new(c.name().clone(), both).into());
+            }
+            if !(whole && c.dtype().is_float()) {
+                return Ok(text);
+            }
+            let floats: Column = c.cast(&DataType::Float64)?;
+            let written: Vec<Option<String>> = floats
+                .f64()?
+                .iter()
+                .zip(text.str()?.iter())
+                .map(|(v, t)| match v {
+                    Some(v) if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e30 => Some((v as i128).to_string()),
+                    _ => t.map(str::to_string),
+                })
+                .collect();
+            Ok(Series::new(c.name().clone(), written).into())
+        },
+        |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
+    );
     if !whole && !floats {
         return text;
     }
@@ -386,37 +468,70 @@ impl Transform for OneHotEncoder {
     }
 
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        finite(dataset, "OneHotEncoder")?;
-        let columns: Vec<String> = dataset.columns();
-        check_lists(&self.order, columns.len())?;
-        let strict: bool = self.handle_unknown == "error";
-        self.categories_.clear();
-        self.infrequent_categories_.clear();
-        self.drop_idx_.clear();
-        for (i, column) in columns.into_iter().enumerate() {
-            let (names, infrequent) = learn(
-                dataset,
-                &column,
-                self.order.get(i),
-                strict,
-                "OneHotEncoder",
-                &self.rare,
-            )?;
-            // The first output column goes, as in scikit-learn: the first frequent category's,
-            // or the rare column when every category is rare. `drop_idx_` is that category.
-            let (places, frequent) = places(&names, &infrequent);
-            let outputs: usize = frequent + usize::from(!infrequent.is_empty());
-            let first: Option<usize> = places.iter().position(|place| *place == 0.0);
-            let drop: Option<usize> = match self.drop.as_str() {
-                "first" => first,
-                "if_binary" if outputs == 2 => first,
-                _ => None,
-            };
-            self.drop_idx_.insert(column.clone(), drop);
-            self.categories_.insert(column.clone(), names);
-            self.infrequent_categories_.insert(column, infrequent);
+        crate::preprocess::all_or_nothing(self, |this| {
+            finite(dataset, "OneHotEncoder")?;
+            let columns: Vec<String> = dataset.columns();
+            check_lists(&this.order, columns.len())?;
+            let strict: bool = this.handle_unknown == "error";
+            this.categories_.clear();
+            this.infrequent_categories_.clear();
+            this.drop_idx_.clear();
+            for (i, column) in columns.into_iter().enumerate() {
+                let (names, infrequent) = learn(
+                    dataset,
+                    &column,
+                    this.order.get(i),
+                    strict,
+                    "OneHotEncoder",
+                    &this.rare,
+                )?;
+                // The first output column goes, as in scikit-learn: the first frequent category's,
+                // or the rare column when every category is rare. `drop_idx_` is that category.
+                let (places, frequent) = places(&names, &infrequent);
+                let outputs: usize = frequent + usize::from(!infrequent.is_empty());
+                let first: Option<usize> = places.iter().position(|place| *place == 0.0);
+                let drop: Option<usize> = match this.drop.as_str() {
+                    "first" => first,
+                    "if_binary" if outputs == 2 => first,
+                    _ => None,
+                };
+                this.drop_idx_.insert(column.clone(), drop);
+                this.categories_.insert(column.clone(), names);
+                this.infrequent_categories_.insert(column, infrequent);
+            }
+            Ok(())
+        })
+    }
+
+    /// A column whose only output was dropped (one category, `drop("first")`), or that has none
+    /// (all null in `fit`), is never read by the query, so `handle_unknown("error")` would see no unknown value: read it here.
+    fn check_input(&self, dataset: &Dataset, columns: &[String]) -> Result<(), PreprocessError> {
+        if self.handle_unknown != "error" {
+            return Ok(());
         }
-        Ok(())
+        let mut probe: Exprs = IndexMap::new();
+        for name in columns {
+            let Some(names) = self.categories_.get(name) else { continue };
+            let (infrequent, drop) = fitted_rare("OneHotEncoder", name, names, &self.infrequent_categories_, Some(&self.drop_idx_))?;
+            let (places, frequent) = places(names, infrequent);
+            // No output column at all (a column of nulls in `fit`) reads nothing either.
+            let outputs: usize = frequent + usize::from(!infrequent.is_empty());
+            if outputs == 0 || (drop.is_some() && outputs == 1) {
+                probe.insert(name.clone(), lookup(col(name.as_str()), names, places, None));
+            }
+        }
+        if probe.is_empty() {
+            return Ok(());
+        }
+        apply(dataset, &probe).map(|_| ())
+    }
+
+    fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
+        crate::preprocess::all_fitted(dataset, &self.fitted_columns())?;
+        self.check_input(dataset, &self.fitted_columns())?;
+        let outputs: Exprs = self.exprs(&identity(dataset))?;
+        crate::preprocess::no_infinity(dataset, &outputs, "OneHotEncoder", false)?;
+        apply(dataset, &outputs)
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -429,7 +544,7 @@ impl Transform for OneHotEncoder {
                         transformer: "OneHotEncoder",
                         column: name.clone(),
                     })?;
-            let infrequent: &[String] = &self.infrequent_categories_[name];
+            let (infrequent, drop) = fitted_rare("OneHotEncoder", name, names, &self.infrequent_categories_, Some(&self.drop_idx_))?;
             let (places, frequent) = places(names, infrequent);
             // An unknown category gets the place -1, which is no category's place: 0 in every
             // column; or the rare column's place.
@@ -439,7 +554,7 @@ impl Transform for OneHotEncoder {
                 "infrequent_if_exist" => Some(-1.0),
                 _ => None,
             };
-            let dropped: Option<f64> = self.drop_idx_[name].map(|k| places[k]);
+            let dropped: Option<f64> = drop.map(|k| places[k]);
             // One text lookup per input column gives each row's place among the categories.
             // Polars computes it once for all the 0/1 columns, which then only compare numbers
             // (one lookup per 0/1 column took 145 ms on 630,000 rows x 7 columns; this takes 68).
@@ -460,6 +575,14 @@ impl Transform for OneHotEncoder {
             for (k, column) in outputs.into_iter().enumerate() {
                 if dropped == Some(k as f64) {
                     continue;
+                }
+                // A frame can't hold two columns of one name, where scikit-learn keeps both.
+                if out.contains_key(&column) {
+                    return Err(PreprocessError::InvalidOption {
+                        option: "OneHotEncoder",
+                        value: format!("column '{name}' with another column: '{column}' comes out twice"),
+                        expected: "columns and categories whose names join into new names: rename a column".into(),
+                    });
                 }
                 let hot: Expr = place.clone().eq(lit(k as f64)).cast(DataType::Float64);
                 out.insert(column, hot);
@@ -592,33 +715,60 @@ impl Transform for OrdinalEncoder {
     }
 
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        finite(dataset, "OrdinalEncoder")?;
-        let encoded: bool = self.handle_unknown == "use_encoded_value";
-        if encoded != self.unknown_value.is_some() {
-            return Err(PreprocessError::InvalidOption {
-                option: "unknown_value",
-                value: format!("{:?}", self.unknown_value),
-                expected: "it together with handle_unknown(\"use_encoded_value\"), never alone"
-                    .into(),
-            });
-        }
-        let columns: Vec<String> = dataset.columns();
-        check_lists(&self.order, columns.len())?;
-        self.categories_.clear();
-        self.infrequent_categories_.clear();
-        for (i, column) in columns.into_iter().enumerate() {
-            let (names, infrequent) = learn(
-                dataset,
-                &column,
-                self.order.get(i),
-                !encoded,
-                "OrdinalEncoder",
-                &self.rare,
-            )?;
-            self.categories_.insert(column.clone(), names);
-            self.infrequent_categories_.insert(column, infrequent);
-        }
-        Ok(())
+        crate::preprocess::all_or_nothing(self, |this| {
+            finite(dataset, "OrdinalEncoder")?;
+            let encoded: bool = this.handle_unknown == "use_encoded_value";
+            if encoded != this.unknown_value.is_some() {
+                return Err(PreprocessError::InvalidOption {
+                    option: "unknown_value",
+                    value: format!("{:?}", this.unknown_value),
+                    expected: "it together with handle_unknown(\"use_encoded_value\"), never alone"
+                        .into(),
+                });
+            }
+            // scikit-learn: an integer or NaN, never a fraction or infinity.
+            for (option, code) in [("unknown_value", this.unknown_value), ("encoded_missing_value", this.encoded_missing_value)] {
+                if let Some(code) = code.filter(|c| !(c.is_nan() || (c.is_finite() && c.fract() == 0.0))) {
+                    return Err(PreprocessError::InvalidOption { option, value: code.to_string(), expected: "a whole number, or NaN".into() });
+                }
+            }
+            let columns: Vec<String> = dataset.columns();
+            check_lists(&this.order, columns.len())?;
+            this.categories_.clear();
+            this.infrequent_categories_.clear();
+            for (i, column) in columns.into_iter().enumerate() {
+                let (names, infrequent) = learn(
+                    dataset,
+                    &column,
+                    this.order.get(i),
+                    !encoded,
+                    "OrdinalEncoder",
+                    &this.rare,
+                )?;
+                // scikit-learn's rule: the unknown code is not a category's code.
+                let (codes, _) = places(&names, &infrequent);
+                if let Some(code) = this.unknown_value.filter(|u| codes.contains(u)) {
+                    (this.categories_, this.infrequent_categories_) = (IndexMap::new(), IndexMap::new());
+                    return Err(PreprocessError::InvalidOption {
+                        option: "unknown_value",
+                        value: code.to_string(),
+                        expected: format!("a code no category of '{column}' has: below 0, NaN, or past its last code"),
+                    });
+                }
+                // Likewise the code of a missing value, in a column that has some.
+                if let Some(code) = this.encoded_missing_value.filter(|u| codes.contains(u)).filter(|_| dataset.try_column_info(&column).is_ok_and(|i| i.missing_count > 0)) {
+                    (this.categories_, this.infrequent_categories_) = (IndexMap::new(), IndexMap::new());
+                    return Err(PreprocessError::InvalidOption {
+                        option: "encoded_missing_value",
+                        value: code.to_string(),
+                        expected: format!("a code no category of '{column}' has: below 0, NaN, or past its last code"),
+                    });
+                }
+                this.categories_.insert(column.clone(), names);
+                this.infrequent_categories_.insert(column, infrequent);
+            }
+            Ok(())
+        })
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -632,7 +782,8 @@ impl Transform for OrdinalEncoder {
                             transformer: "OrdinalEncoder",
                             column: name.clone(),
                         })?;
-                let (codes, _) = places(names, &self.infrequent_categories_[name]);
+                let (infrequent, _) = fitted_rare("OrdinalEncoder", name, names, &self.infrequent_categories_, None)?;
+                let (codes, _) = places(names, infrequent);
                 let mut coded: Expr = lookup(expr.clone(), names, codes, self.unknown_value);
                 if let Some(code) = self.encoded_missing_value {
                     coded = coded.fill_null(lit(code));
@@ -694,7 +845,8 @@ impl LabelEncoder {
         let outputs: Exprs = inputs
             .into_iter()
             .map(|(name, expr)| {
-                let names: Expr = expr.cast(DataType::Float64).replace_strict(
+                // NaN is missing, as in `transform`; a code that is no number fails, never null.
+                let names: Expr = nan_as_null(expr.strict_cast(DataType::Float64)).replace_strict(
                     lit(codes.clone()),
                     lit(classes.clone()),
                     None::<Expr>,
@@ -746,8 +898,10 @@ impl Transform for LabelEncoder {
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         let columns: Vec<String> = dataset.columns();
         one_column(columns.len())?;
-        self.classes_ = learn_categories(dataset, &columns[0])?;
-        if self.classes_.is_empty() {
+        // ±inf is refused as `transform` refuses it (scikit-learn: "Input y contains infinity").
+        crate::preprocess::finite(dataset, "LabelEncoder")?;
+        let classes: Vec<String> = learn_categories(dataset, &columns[0])?;
+        if classes.is_empty() {
             // Missing values stay missing, so a column of nulls has no class to learn.
             return Err(PreprocessError::InvalidOption {
                 option: "column",
@@ -755,6 +909,7 @@ impl Transform for LabelEncoder {
                 expected: "a column with at least one value that is not null".into(),
             });
         }
+        self.classes_ = classes; // only once the fit succeeded
         Ok(())
     }
 
@@ -765,7 +920,8 @@ impl Transform for LabelEncoder {
         Ok(inputs
             .iter()
             .map(|(name, expr)| {
-                let coded: Expr = as_learned(expr.clone(), &self.classes_).replace_strict(
+                // NaN is missing, and missing stays null, as in fit.
+                let coded: Expr = as_learned(nan_as_null(expr.clone()), &self.classes_).replace_strict(
                     lit(classes.clone()),
                     lit(codes.clone()),
                     None::<Expr>,
@@ -843,16 +999,18 @@ impl Transform for CountEncoder {
 
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         finite(dataset, "CountEncoder")?;
-        self.counts_.clear();
-        for name in dataset.columns() {
-            let mut counts: Vec<(String, u64)> = learn_counts(dataset, &name)?;
-            counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            let rows: f64 = counts.iter().map(|(_, c)| *c as f64).sum();
-            let scale: f64 = if self.normalize { rows } else { 1.0 };
-            let values: Vec<(String, f64)> = counts.into_iter().map(|(n, c)| (n, c as f64 / scale)).collect();
-            self.counts_.insert(name, values);
-        }
-        Ok(())
+        crate::preprocess::all_or_nothing(self, |this| {
+            this.counts_.clear();
+            for name in dataset.columns() {
+                let mut counts: Vec<(String, u64)> = learn_counts(dataset, &name)?;
+                counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                let rows: f64 = counts.iter().map(|(_, c)| *c as f64).sum();
+                let scale: f64 = if this.normalize { rows } else { 1.0 };
+                let values: Vec<(String, f64)> = counts.into_iter().map(|(n, c)| (n, c as f64 / scale)).collect();
+                this.counts_.insert(name, values);
+            }
+            Ok(())
+        })
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -871,8 +1029,9 @@ impl Transform for CountEncoder {
     }
 }
 
-/// serde for a code that may be NaN. JSON has no NaN (serde_json writes `null`, which reads
-/// back as "no code"), so NaN is written as the text "NaN"; a number as before.
+/// serde for a code that may be NaN or ±inf. JSON has neither (serde_json writes `null`,
+/// which reads back as "no code"), so they are written as the texts "NaN", "inf" and "-inf";
+/// a number as before.
 mod nan_code {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
@@ -884,14 +1043,22 @@ mod nan_code {
     }
 
     pub(super) fn serialize<S: Serializer>(code: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
-        code.map(|c| if c.is_nan() { Code::Text("NaN".into()) } else { Code::Number(c) }).serialize(s)
+        code.map(|c| match c {
+            _ if c.is_nan() => Code::Text("NaN".into()),
+            f64::INFINITY => Code::Text("inf".into()),
+            f64::NEG_INFINITY => Code::Text("-inf".into()),
+            _ => Code::Number(c),
+        })
+        .serialize(s)
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
         match Option::<Code>::deserialize(d)? {
             Some(Code::Number(c)) => Ok(Some(c)),
             Some(Code::Text(t)) if t == "NaN" => Ok(Some(f64::NAN)),
-            Some(Code::Text(t)) => Err(D::Error::custom(format!("a code is a number or \"NaN\", not \"{t}\""))),
+            Some(Code::Text(t)) if t == "inf" => Ok(Some(f64::INFINITY)),
+            Some(Code::Text(t)) if t == "-inf" => Ok(Some(f64::NEG_INFINITY)),
+            Some(Code::Text(t)) => Err(D::Error::custom(format!("a code is a number, \"NaN\", \"inf\" or \"-inf\", not \"{t}\""))),
             None => Ok(None),
         }
     }

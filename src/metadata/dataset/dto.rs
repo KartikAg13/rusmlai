@@ -11,8 +11,19 @@ use crate::metadata::dataset::{info::ColumnInfo, role::ColumnRole, stats::Column
 /// The layout of the `{stem}.json` file. A file of another version is stale and computed again:
 /// version 1 (2026-11-18) adds the column roles and the distinct count of integer columns;
 /// version 2 (2026-12-04) reads pandas' missing values ("NA", "NULL", ...) as null, which
-/// can change a column's type.
-pub const STATS_VERSION: u32 = 2;
+/// can change a column's type; version 3 (2026-12-08) leaves NaN out of the stats and adds
+/// `missing_count`, as pandas counts NaN as missing; version 4 (2026-12-09) computes the
+/// variance on the values minus their minimum, which is exact for close large values;
+/// version 5 (2026-12-09) keeps ±inf stats as "inf" / "-inf" (they read back as NaN before);
+/// version 6 (2026-12-10) scales the std and variance of very wide or very narrow columns;
+/// version 7 (2026-12-14) reads blank-then-number and signed (`+2`) columns as numbers, and takes
+/// the mean of values whose sum overflows from a running mean; version 8 (2026-12-16) skips
+/// blank and whitespace-only lines, as pandas does (a row of nulls before, and text for "   ");
+/// version 9 (2026-12-17) takes the median of [inf, inf] as inf, and the std of [0, 5e-324] as
+/// more than 0 (x − min is halved only past 1e300); version 10 (2026-12-18) takes a quantile
+/// between an infinite and a finite value as the infinite one ([-inf, 0] has the median -inf),
+/// and reads a CSV that starts with a byte order mark, or a quote after spaces, as pandas does.
+pub const STATS_VERSION: u32 = 10;
 
 /// The `{stem}.json` file.
 #[derive(Serialize, Deserialize)]
@@ -46,6 +57,8 @@ pub struct ColumnInfoDTO {
     pub dtype: DataType,
     /// Null values in the column.
     pub null_count: usize,
+    /// Nulls plus NaN.
+    pub missing_count: usize,
     /// `None` when the stats were not computed.
     pub stats: Option<ColumnStats>,
     /// What the column is for; `None` when not known yet.
@@ -58,6 +71,7 @@ impl From<ColumnInfoDTO> for ColumnInfo {
         Self {
             dtype: dto.dtype,
             null_count: dto.null_count,
+            missing_count: dto.missing_count,
             stats: dto.stats.map_or_else(OnceLock::new, OnceLock::from),
             role: dto.role.map_or_else(OnceLock::new, OnceLock::from),
             bins: Default::default(),

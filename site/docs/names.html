@@ -5,6 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Python names | rusmlai</title>
   <meta name="description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/names.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Python names | rusmlai">
+  <meta property="og:description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/names.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/names.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Python names, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Python names | rusmlai">
+  <meta name="twitter:description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/names.png">
+  <meta name="twitter:image:alt" content="Python names, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -39,10 +55,13 @@
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
             <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
             <li><a href="data.html">Data</a></li>
             <li><a href="charts.html">Charts</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
             <li><a href="models.html">Models</a></li>
-            <li><a href="names.html" aria-current="true">Python names</a></li>
+            <li><a href="selection.html">Model selection</a></li>
+            <li><a href="names.html" aria-current="page">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
         </nav>
@@ -64,23 +83,18 @@
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
         <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 07 · Rosetta stone</p>
+      <p class="chapter-kicker">Chapter 08 · Rosetta stone</p>
       <h1>Python names</h1>
       <div class="axis" aria-hidden="true"></div>
       <p id="chapter-lead" class="intro">If you already know the pandas, seaborn, matplotlib, scikit-learn, or XGBoost call, this page maps it directly to Rust. <code>df</code> is a pandas DataFrame and <code>ds</code> is a rusmlai <code>Dataset</code>.</p>
-      <p>Three conventions cover almost every difference: column lists are string slices (<code>&amp;["a", "b"]</code>), an empty string (<code>""</code>) stands in for Python’s <code>None</code> on optional arguments, and options chain after constructors or chart calls instead of using keyword arguments.</p>
+
+<p>Three conventions cover almost every difference: column lists are string slices (<code>&amp;["a", "b"]</code>), an empty string (<code>""</code>) stands in for Python’s <code>None</code> on optional arguments, and options chain after constructors or chart calls instead of using keyword arguments.</p>
 
       <section class="doc-section" aria-labelledby="tables">
         <h2 id="tables">Tables (pandas)</h2>
@@ -241,7 +255,7 @@
       </section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="models.html"><small>Previous</small><span>Models</span></a>
+        <a href="selection.html"><small>Previous</small><span>Model selection</span></a>
       </nav>
     </main>
   </div>
@@ -253,6 +267,7 @@
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

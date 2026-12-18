@@ -2,11 +2,11 @@
 
 A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn and seaborn. Tables run on [Polars](https://docs.pola.rs/). The same code works in a `.rs` program and in a Jupyter notebook through the [evcxr](https://github.com/evcxr/evcxr) kernel.
 
-rusmlai is young, but it works end to end today: load a CSV, look at it, clean it, draw 18 kinds of chart, preprocess, split, train linear models, trees, forests and boosters, score them, and compare every run in a training journal. In earlier runs (November 2026, Python 3.15, since retired; fresh runs are pending) on a 630,000-row Kaggle file the linear models trained 9× to 26× faster than scikit-learn, and logistic regression 1.3× to 5.6× faster, with the same coefficients. Decision trees trained 3.5× to 33× faster, forests and bags 2.7× to 5.4×, AdaBoost 24× to 41× and a grid search 17×. Histogram gradient boosting trained 1.17× to 1.86× faster. The scores are scikit-learn's.
+rusmlai is young, but it works end to end today: load a CSV, look at it, clean it, draw 18 kinds of chart, preprocess, split, train linear models, trees, forests and boosters, score them, and compare every run in a training journal. Speed comparisons against the Python stack are being re-run on the current code; the numbers will be published once the long benchmark is done.
 
 ## Install
 
-You need Rust 1.95 or newer ([rustup.rs](https://rustup.rs)). Then:
+You need Rust 1.100 or newer ([rustup.rs](https://rustup.rs)). Then:
 
 ```sh
 cargo new first-look
@@ -83,15 +83,6 @@ ds.bar("course", "exam_score", "", "mean")
   opt-level = 3
   ```
 
-On a 630,000-row, 13-column Kaggle CSV (an i5-1135G7 laptop):
-
-| Operation | Time |
-|---|---:|
-| first `read_csv` (parse and compute stats) | 120 ms |
-| later `read_csv` (parse and load cached stats) | 62 ms |
-| load the cached stats alone | 21 µs |
-| stats for all 13 columns | 58 ms |
-
 ## Models
 
 ```rust
@@ -116,25 +107,6 @@ fn main() {
 - Model selection: `GridSearchCV` (scikit-learn's folds, `cv_results_`, `best_params_`, nested names such as `estimator__max_depth`), `cross_val_score`, `cross_val_predict`, `KFold` and `StratifiedKFold`. The fits run in parallel, and the candidates of a fold share its bins.
 - A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file.
 - Errors name the fix: `feature 'course' is str, not a number: encode it with OneHotEncoder or OrdinalEncoder in the ColumnTransformer`.
-
-Fit times on the same 630,000-row file, against scikit-learn 1.9, from the November 2026 runs (Python 3.15, since retired; rerun before citing them):
-
-| Fit | rusmlai, 1 core | scikit-learn, 1 core | rusmlai, all cores | scikit-learn, all cores |
-|---|---:|---:|---:|---:|
-| `LinearRegression` | 48.9 ms | 544.5 ms | 20.6 ms | 528.5 ms |
-| `LogisticRegression` (scikit-learn: `newton-cholesky`) | 175.0 ms | 398.8 ms | 84.5 ms | 476.8 ms |
-| `Pipeline`: scale, one-hot, linear | 228.1 ms | 1083.7 ms | 103.9 ms | 1069.5 ms |
-| `DecisionTreeClassifier`, full depth (180,000 nodes on both sides) | 411.1 ms | 2612.0 ms | 146.8 ms | 2609.7 ms |
-| `DecisionTreeRegressor`, full depth (1.2 million nodes on both sides) | 897.3 ms | 3156.4 ms | 298.7 ms | 3159.2 ms |
-| `DecisionTreeRegressor`, `max_depth=8` | 122.0 ms | 1287.9 ms | 47.8 ms | 1289.9 ms |
-| `RandomForestClassifier`, 10 full trees (1.67 million nodes on both sides) | 2.00 s | 5.41 s | 0.75 s | 2.56 s |
-| `RandomForestRegressor`, 10 full trees (7.7 million nodes on both sides) | 5.48 s | 20.85 s | 1.76 s | 7.71 s |
-| `BaggingClassifier` of 10 full trees | 2.82 s | 14.98 s | 1.24 s | 6.70 s |
-| `HistGradientBoostingRegressor`, 100 rounds of 31 leaves | 3.05 s | 4.47 s | 1.81 s | 2.13 s |
-| the same with the 7 text columns as categories | 3.05 s | 5.69 s | 1.78 s | 2.84 s |
-| `HistGradientBoostingClassifier`, 100 rounds of 31 leaves | 5.33 s | 6.99 s | 2.68 s | 3.15 s |
-| `AdaBoostClassifier`, 50 stumps | 1.58 s | 38.46 s | 0.94 s | 38.45 s |
-| `GridSearchCV`, 6 trees × 5 folds and the refit | 2.61 s | 44.75 s | 1.19 s | 20.14 s |
 
 ## Conventions
 

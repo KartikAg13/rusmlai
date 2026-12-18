@@ -10,6 +10,7 @@ use crate::{
     display::{Figure, escape},
     error::OrFatal,
     plot::{
+        own,
         SAMPLE, VALUE,
         chart::{Body, Chart, Texts},
         check_columns,
@@ -352,9 +353,10 @@ impl Dataset {
             .into_iter()
             .flatten()
             .collect();
+        let value: String = own(self, VALUE);
         let grouped: DataFrame = rows(self, &columns)
             .group_by(keys)
-            .agg([col(y).cast(DataType::Float64).mean().alias(VALUE)])
+            .agg([col(y).cast(DataType::Float64).mean().alias(value.as_str())])
             .sort_by_exprs([col(x)], SortMultipleOptions::default())
             .collect()?;
         let hue_labels: Vec<String> = match &hue {
@@ -364,7 +366,7 @@ impl Dataset {
         let mut lines: Vec<Vec<(f64, f64)>> = vec![Vec::new(); hue_labels.len().max(1)];
         let rows = slots(&grouped, hue.as_deref(), &hue_labels)?
             .into_iter()
-            .zip(f64s(&grouped, x)?.into_iter().zip(f64s(&grouped, VALUE)?));
+            .zip(f64s(&grouped, x)?.into_iter().zip(f64s(&grouped, &value)?));
         for (j, point) in rows {
             if let Some(j) = j {
                 lines[j].push(point);
@@ -418,26 +420,79 @@ pub(crate) fn line_figure(
     Ok(Figure::new(chart, csv))
 }
 
-/// At most `MAX_LINE_POINTS`: past that, the lowest and highest y of each run of k points, in x
+/// About `MAX_LINE_POINTS` (two more at most, the line's ends): past that, the lowest and highest y of each run of k points, in x
 /// order, so spikes survive. At the default size the 1,000 runs outnumber the plot's pixel
 /// columns, so this draws the same picture as every point (the M4 idea); LTTB keeps one point
 /// per run and can drop a peak.
 pub(crate) fn thin_line(line: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    let k: usize = line.len().div_ceil(MAX_LINE_POINTS / 2).max(1);
+    if line.len() <= MAX_LINE_POINTS {
+        return line.to_vec();
+    }
+    let k: usize = line.len().div_ceil(MAX_LINE_POINTS / 2);
     let mut kept: Vec<(f64, f64)> = Vec::new();
     for run in line.chunks(k) {
-        let by_y = |a: &&(f64, f64), b: &&(f64, f64)| a.1.total_cmp(&b.1);
-        let mut ends: [&(f64, f64); 2] = [
-            run.iter().min_by(by_y).unwrap(), // chunks are never empty
-            run.iter().max_by(by_y).unwrap(),
-        ];
-        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-        kept.push(*ends[0]);
-        if !std::ptr::eq(ends[0], ends[1]) {
-            kept.push(*ends[1]);
+        // The two kept in the line's own order: by x alone, two points of one x (a
+        // precision-recall step) could swap and draw the step backwards.
+        let at = |by: fn(f64, f64) -> bool| (0..run.len()).reduce(|best, i| if by(run[i].1, run[best].1) { i } else { best }).unwrap();
+        let (low, high): (usize, usize) = (at(|a, b| a < b), at(|a, b| a > b));
+        kept.push(run[low.min(high)]);
+        if low != high {
+            kept.push(run[low.max(high)]);
+        }
+    }
+    // The line's own ends too: a flat run keeps one point, and the line stopped before its last
+    // x (a zoom into the last segment drew nothing).
+    if let (Some(first), Some(last)) = (line.first(), line.last()) {
+        if kept.first() != Some(first) {
+            kept.insert(0, *first);
+        }
+        if kept.last() != Some(last) {
+            kept.push(*last);
         }
     }
     kept
+}
+
+/// The path data of a line through `ends`, each segment cut to `window` (x0, x1, y0, y1) as
+/// matplotlib clips: clamping its ends to `.xlim` / `.ylim` changed the slope, and a curve past
+/// `.ylim` ran flat along the edge. `px` maps a point to the page.
+pub(crate) fn clipped_path(ends: &[(f64, f64)], window: (f64, f64, f64, f64), px: impl Fn((f64, f64)) -> (f64, f64)) -> String {
+    let mut d: String = String::new();
+    let mut at: Option<(f64, f64)> = None;
+    for pair in ends.windows(2) {
+        let Some((from, to)) = clip(pair[0], pair[1], window) else { continue };
+        if at != Some(from) {
+            let (x, y): (f64, f64) = px(from);
+            d += &format!("M {x:.2} {y:.2} ");
+        }
+        let (x, y): (f64, f64) = px(to);
+        d += &format!("L {x:.2} {y:.2} ");
+        at = Some(to);
+    }
+    d
+}
+
+/// The part of the segment a → b inside [x0, x1] × [y0, y1] (Liang–Barsky), or `None`.
+fn clip(a: (f64, f64), b: (f64, f64), (x0, x1, y0, y1): (f64, f64, f64, f64)) -> Option<((f64, f64), (f64, f64))> {
+    // A NaN end passed every test below (1.0.min(NaN) is 1.0) and wrote "MNaN" into the path.
+    if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let (dx, dy): (f64, f64) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1): (f64, f64) = (0.0, 1.0);
+    for (p, q) in [(-dx, a.0 - x0), (dx, x1 - a.0), (-dy, a.1 - y0), (dy, y1 - a.1)] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else if p < 0.0 {
+            t0 = t0.max(q / p);
+        } else {
+            t1 = t1.min(q / p);
+        }
+    }
+    let at = |t: f64| if t == 0.0 { a } else if t == 1.0 { b } else { (a.0 + t * dx, a.1 + t * dy) };
+    (t0 <= t1).then(|| (at(t0), at(t1)))
 }
 
 /// `scatter` or `regplot`: sampled rows, plus the fit line for `regplot`.
@@ -470,8 +525,8 @@ fn try_sampled(
     if points.is_empty() {
         return Err(PlotError::EmptyResult(format!("{x}, {y}")));
     }
-    let (fit, kind): (Option<(f64, f64)>, &str) = if name == "regplot" {
-        (least_squares(dataset, x, y)?, "Regplot")
+    let (fit, kind): (Option<(f64, f64, f64)>, &str) = if name == "regplot" {
+        (least_squares(dataset, x, y, &columns)?, "Regplot")
     } else {
         (None, "Scatter")
     };
@@ -498,28 +553,49 @@ fn xy_texts(x: &str, y: &str, hue: Option<String>) -> Texts {
     }
 }
 
-/// Intercept and slope of y = a + b·x over all rows with both values, in one select.
-fn least_squares(dataset: &Dataset, x: &str, y: &str) -> Result<Option<(f64, f64)>, PlotError> {
+/// Intercept and slope of y = a + b·x over all rows with a value in every one of `columns`
+/// (x, y and the hue: the rows the points come from), in one select.
+fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Result<Option<(f64, f64, f64)>, PlotError> {
     // Cast inside each expression: a select of col(x) and col(y) fails with x = y (same name).
     let (fx, fy): (Expr, Expr) = (
         col(x).cast(DataType::Float64),
         col(y).cast(DataType::Float64),
     );
-    let (dx, dy): (Expr, Expr) = (
-        fx.clone() - fx.clone().mean(),
-        fy.clone() - fy.clone().mean(),
-    );
-    let sums: DataFrame = rows(dataset, &[x, y])
+    // Each deviation over the largest one, so the products stay in [-1, 1] at any scale (x of
+    // 1e155 squared overflowed, 1e-170 squared was 0); the slope takes the scales back.
+    // From the minimum first, as `heat::pearson` does: the mean of 1e16 and 1e16 + 2 is off by
+    // one, the mean of their distances from the smaller is not. Halved, which is exact.
+    // Halved only past 1e300, where x − min may overflow: half of 5e-324 rounds to 0.
+    let (near, h, mean, unit) = crate::plot::heat::scaling();
+    let (dx, dy): (Expr, Expr) = (near(&fx) - mean(near(&fx)), near(&fy) - mean(near(&fy)));
+    let (sx, sy): (Expr, Expr) = (dx.clone().abs().max(), dy.clone().abs().max());
+    let (ux, uy): (Expr, Expr) = (unit(dx), unit(dy));
+    let sums: DataFrame = rows(dataset, columns)
         .select([
-            fx.mean().alias("mx"),
-            fy.mean().alias("my"),
-            (dx.clone() * dy).sum().alias("sxy"),
-            (dx.clone() * dx).sum().alias("sxx"),
+            near(&fx).max().alias("rx"), // 0 for one x value, which rounding must not turn into a slope
+            fx.clone().min().alias("x0"),
+            mean(near(&fx)).alias("mx"),
+            h(&fx).alias("hx"),
+            fy.clone().min().alias("y0"),
+            mean(near(&fy)).alias("my"),
+            h(&fy).alias("hy"),
+            sx.alias("sx"),
+            sy.alias("sy"),
+            (ux.clone() * uy).sum().alias("sxy"),
+            (ux.clone() * ux).sum().alias("sxx"),
         ])
         .collect()?;
-    let [mx, my, sxy, sxx] = ["mx", "my", "sxy", "sxx"].map(|name| f64s(&sums, name).map(|v| v[0]));
-    let (mx, my, sxy, sxx): (f64, f64, f64, f64) = (mx?, my?, sxy?, sxx?);
-    Ok((sxx > 0.0 && sxy.is_finite()).then(|| (my - sxy / sxx * mx, sxy / sxx)))
+    let [rx, x0, mx, hx, y0, my, hy, sx, sy, sxy, sxx] = ["rx", "x0", "mx", "hx", "y0", "my", "hy", "sx", "sy", "sxy", "sxx"].map(|name| f64s(&sums, name).map(|v| v[0]));
+    let (rx, x0, mx, hx, y0, my, hy, sx, sy, sxy, sxx) = (rx?, x0?, mx?, hx?, y0?, my?, hy?, sx?, sy?, sxy?, sxx?);
+    if !(rx > 0.0 && sx > 0.0 && sxx > 0.0) {
+        return Ok(None); // one x value: no line
+    }
+    // A constant y (sy = 0, its scaled sums NaN) is the flat line through it. The halves (h)
+    // come back out of the slope and the means.
+    let slope: f64 = if sy > 0.0 { sxy / sxx * (sy / sx) * (hx / hy) } else { 0.0 };
+    // Through the means, from the smallest x: x̄ − x0 and ȳ − y0.
+    let at_x0: f64 = y0 + (my / hy - slope * (mx / hx));
+    Ok((slope.is_finite() && at_x0.is_finite()).then_some((x0, at_x0, slope)))
 }
 
 /// Points (scatter, regplot) or lines with markers (line), plus the fit line for regplot.
@@ -535,21 +611,29 @@ pub(crate) fn render_xy(
     hue_labels: &[String],
     points: &[(f64, f64, usize)],
     rows: usize,
-    fit: Option<(f64, f64)>,
+    fit: Option<(f64, f64, f64)>,
     style: &Style,
 ) -> String {
     let theme: Theme = style.theme();
     let grouped: bool = !hue_labels.is_empty();
-    let points: Vec<(f64, f64, usize)> = if rows > 0 {
-        thin(points, style.sample.unwrap_or(SAMPLE))
-    } else {
-        points.to_vec()
-    };
     let cols: Vec<usize> = if grouped {
         ordered(hue_labels, style.hue_order.as_deref())
     } else {
         vec![0]
     };
+    // The groups `.hue_order` leaves out are not drawn, so they take no place in the sample.
+    let hidden = |p: &(f64, f64, usize)| grouped && !cols.contains(&p.2);
+    let mut rows: usize = rows;
+    let points: Vec<(f64, f64, usize)> = if rows > 0 {
+        let visible: Vec<(f64, f64, usize)> = points.iter().filter(|p| !hidden(p)).copied().collect();
+        rows -= points.len() - visible.len(); // a hidden group is no part of "sampled from"
+        thin(&visible, style.sample.unwrap_or(SAMPLE))
+    } else {
+        points.to_vec()
+    };
+    // A NaN point (a ROC curve with no positive row) is not drawn, as matplotlib skips it: in
+    // the SVG it would be cy="NaN", which no renderer reads.
+    let points: Vec<(f64, f64, usize)> = points.into_iter().filter(|p| p.0.is_finite() && p.1.is_finite()).collect();
     let mut color_of: Vec<Option<String>> = vec![None; hue_labels.len().max(1)];
     for (s, &j) in cols.iter().enumerate() {
         color_of[j] = Some(if grouped {
@@ -559,11 +643,15 @@ pub(crate) fn render_xy(
         });
     }
     let shown = || points.iter().filter(|p| color_of[p.2].is_some());
+    // scikit-learn draws the perfectly calibrated line from (0, 0) to (1, 1), so its axes
+    // always hold it (a slice of negative rows only had none in view).
+    let unit: &[f64] = if name == "CalibrationDisplay" { &[0.0, 1.0] } else { &[] };
     let (x_lo, x_hi): (f64, f64) = style.xlim.unwrap_or_else(|| {
         extent(
             shown()
                 .map(|p| p.0)
-                .chain(style.vlines.iter().map(|line| line.0)),
+                .chain(style.vlines.iter().map(|line| line.0))
+                .chain(unit.iter().copied()),
         )
     });
     let subtitle: String = sample_subtitle(style, &texts.subtitle, points.len(), rows);
@@ -584,12 +672,14 @@ pub(crate) fn render_xy(
         (name, None) if is_line(name) => extent(
             shown()
                 .map(|p| p.1)
-                .chain(style.hlines.iter().map(|line| line.0)),
+                .chain(style.hlines.iter().map(|line| line.0))
+                .chain(unit.iter().copied()),
         ),
         _ => range(style, shown().map(|p| p.1)),
     };
     let scale: YScale = YScale::new(y_lo, y_hi, l.top, l.plot_h);
     let xscale: XScale = XScale::new(x_lo, x_hi, l.left, l.plot_w);
+    let window: (f64, f64, f64, f64) = (x_lo, x_hi, y_lo, y_hi);
 
     let mut out: String = svg::card(&theme, &texts.title(style), subtitle, l.width, l.height);
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
@@ -597,15 +687,8 @@ pub(crate) fn render_xy(
     if is_line(name) {
         for (j, color) in color_of.iter().enumerate() {
             let Some(color) = color else { continue };
-            let d: String = points
-                .iter()
-                .filter(|p| p.2 == j)
-                .enumerate()
-                .map(|(k, p)| {
-                    let cmd: &str = if k == 0 { "M" } else { "L" };
-                    format!("{cmd} {:.2} {:.2} ", xscale.x(p.0), scale.y(p.1))
-                })
-                .collect();
+            let ends: Vec<(f64, f64)> = points.iter().filter(|p| p.2 == j).map(|p| (p.0, p.1)).collect();
+            let d: String = clipped_path(&ends, window, |(x, y)| (xscale.x(x), scale.y(y)));
             out.push_str(&format!(
                 r##"<path d="{d}" fill="none" stroke="{color}" stroke-width="2"/>"##
             ));
@@ -620,8 +703,19 @@ pub(crate) fn render_xy(
     } else {
         ("3.5", "0.6")
     };
+    // A line of one point draws nothing: its point shows instead (one calibration bin).
+    let mut per_group: Vec<usize> = vec![0; color_of.len()];
+    points.iter().for_each(|p| per_group[p.2] += 1);
     for &(px, py, j) in &points {
         let Some(color) = &color_of[j] else { continue };
+        let opacity: &str = match is_line(name) && per_group[j] == 1 {
+            true => "1",
+            false => opacity,
+        };
+        // A point outside `.xlim` / `.ylim` is not drawn, as in matplotlib (not stuck to the edge).
+        if !(x_lo..=x_hi).contains(&px) || !(y_lo..=y_hi).contains(&py) {
+            continue;
+        }
         let mut hover: String = format!(
             "{} = {}\n{} = {}",
             texts.x,
@@ -641,32 +735,32 @@ pub(crate) fn render_xy(
     }
     // The part of the line inside the plot, as `qqplot` draws its line: clamping each end to
     // `.ylim` would bend its slope. No line when none of it is inside.
-    let visible = |(a, b): (f64, f64)| -> Option<(f64, f64)> {
+    let visible = |(x0, c, b): (f64, f64, f64)| -> Option<(f64, f64)> {
         let (from, to): (f64, f64) = match b {
-            0.0 => ((y_lo..=y_hi).contains(&a)).then_some((x_lo, x_hi))?,
+            0.0 => ((y_lo..=y_hi).contains(&c)).then_some((x_lo, x_hi))?,
             _ => {
-                let (p, q): (f64, f64) = ((y_lo - a) / b, (y_hi - a) / b);
+                let (p, q): (f64, f64) = (x0 + (y_lo - c) / b, x0 + (y_hi - c) / b);
                 (x_lo.max(p.min(q)), x_hi.min(p.max(q)))
             }
         };
         (from <= to).then_some((from, to))
     };
-    if let Some(((a, b), (from, to))) = fit.and_then(|line| Some((line, visible(line)?))) {
+    if let Some(((x0, c, b), (from, to))) = fit.and_then(|line| Some((line, visible(line)?))) {
         out.push_str(&format!(
             r##"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-width="2.5"><title>{} = {} + {} × {}</title></line>"##,
             xscale.x(from),
-            scale.y(a + b * from),
+            scale.y(c + b * (from - x0)),
             xscale.x(to),
-            scale.y(a + b * to),
+            scale.y(c + b * (to - x0)),
             theme.fit,
             escape(&texts.y),
-            svg::format_value(a),
+            svg::format_value(c - b * x0),
             svg::format_value(b),
             escape(&texts.x)
         ));
     }
     hlines(&mut out, &theme, style, &scale, &l);
-    for (v, label) in &style.vlines {
+    for (v, label) in style.vlines.iter().filter(|(v, _)| xscale.holds(*v)) {
         let x: f64 = xscale.x(*v);
         svg::ref_line(&mut out, &theme, false, x, l.top, scale.bottom(), label, *v);
     }
@@ -686,5 +780,16 @@ mod tests {
         assert!(kept.len() <= MAX_LINE_POINTS);
         assert!(kept.contains(&(5_001.0, 100.0)));
         assert!(kept.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn thin_keeps_the_order_of_points_with_one_x() {
+        // Below the cap every point stays; above it the kept points are a subsequence.
+        let step: Vec<(f64, f64)> = (0..1_001).map(|i| (f64::from(i / 2), f64::from(1_001 - i))).collect();
+        assert_eq!(thin_line(&step), step);
+        let long: Vec<(f64, f64)> = (0..10_000).map(|i| (f64::from(i / 2), f64::from(10_000 - i))).collect();
+        let kept: Vec<(f64, f64)> = thin_line(&long);
+        let mut rest = long.iter();
+        assert!(kept.iter().all(|k| rest.any(|p| p == k)));
     }
 }

@@ -102,25 +102,66 @@ impl<M: Model> Pipeline<M> {
     }
 
     /// [`Model::try_load_run`] without the put-back: refits the preprocessing on `dataset`,
-    /// checks that it gives the run's rows, then loads the model.
+    /// checks that it gives the run's rows and learned what the run's fit did, then loads the
+    /// model.
     fn load_run_after_prep(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
         let record = models::find_run(dataset, run)?;
 
         let input: Dataset = self.fit_prep(dataset, &record.target)?;
-        // The fit hashed its data after leaving out identifier and constant columns: so here.
-        let reduced: Option<Dataset> = crate::models::trainable(&input, &record.target)?;
-        if models::data_hash(reduced.as_ref().unwrap_or(&input))? != record.data {
-            return Err(ModelError::RunMismatch {
-                run: run.into(),
-                reason: format!(
-                    "its preprocessing trained on other rows ({} rows; this dataset has {}): \
-                     pass the dataset that run trained on, such as the train split",
-                    record.rows,
-                    dataset.height()
-                ),
-            });
+        // The fit hashed its data after leaving out identifier and constant columns (unless the
+        // model picks its own, as an inner pipeline does): so here.
+        // A pipeline inside this one hashed its own preprocessed rows, and checks them itself.
+        if !self.model.checks_own_rows() {
+            let reduced: Option<Dataset> = crate::models::trainable_for(&self.model, &input, &record.target)?;
+            if models::data_hash(reduced.as_ref().unwrap_or(&input))? != record.data {
+                return Err(ModelError::RunMismatch {
+                    run: run.into(),
+                    reason: format!(
+                        "its preprocessing trained on other rows ({} rows; this dataset has {}): \
+                         pass the dataset that run trained on, such as the train split",
+                        record.rows,
+                        dataset.height()
+                    ),
+                });
+            }
+        }
+        // The same rows after the steps can come from other raw rows (x and x + 8 scale alike),
+        // whose refit scaler would read new rows otherwise.
+        let saved: Option<Vec<Value>> = (models::ModelCache::of(dataset).and_then(|cache| cache.prep_path(&record.id)))
+            .and_then(|path| saved_preps(&path));
+        let reason: Option<&str> = match saved {
+            None => Some("its fitted preprocessing was not saved (a run from before rusmlai saved it): fit the pipeline again"),
+            Some(saved) if !saved.contains(&serde_json::to_value(&self.prep)?) => {
+                Some("its preprocessing learned other values from its rows: pass the dataset that run trained on, or fit again")
+            }
+            Some(_) => None,
+        };
+        if let Some(reason) = reason {
+            return Err(ModelError::RunMismatch { run: run.into(), reason: reason.into() });
         }
         self.model.try_load_run(&input, run)
+    }
+
+    /// Adds the fitted preprocessing to those of the run the model's fit went to, for
+    /// [`Model::try_load_run`]: x and x + 8 scale to the same rows, so both fits are that run
+    /// and either loads. A failure is only a warning.
+    fn save_prep(&self) {
+        let Some(run) = self.model.run() else { return };
+        let Some(path) = run.cache.prep_path(&run.id) else { return };
+        let mut states: Vec<Value> = saved_preps(&path).unwrap_or_default();
+        let written = serde_json::to_value(&self.prep)
+            .map_err(std::io::Error::from)
+            .and_then(|state| match states.contains(&state) {
+                true => Ok(()),
+                false => {
+                    states.push(state);
+                    let bytes: Vec<u8> = serde_json::to_vec(&states)?;
+                    crate::metadata::utils::write_cache(&path, &bytes)
+                }
+            });
+        if let Err(e) = written {
+            crate::error::warn(format_args!("could not write {}, so load_run will refuse this run: {e}", path.display()));
+        }
     }
 
     fn fit_prep(&mut self, dataset: &Dataset, target: &str) -> Result<Dataset, ModelError> {
@@ -129,11 +170,24 @@ impl<M: Model> Pipeline<M> {
         let y: Series = dataset.column(target)?.as_materialized_series().clone();
         // A step that learns from the target (`TargetEncoder`) gives its own output for these
         // rows; every other step's is `transform`'s.
-        let features: Dataset = match self.prep.try_fit_with_target(&x, &y)? {
-            Some(features) => features,
-            None => self.prep.try_transform(&x)?,
+        let (features, crossfit): (Dataset, bool) = match self.prep.try_fit_with_target(&x, &y)? {
+            Some(features) => (features, true),
+            None => (self.prep.try_transform(&x)?, false),
         };
+        self.prep.set_crossfit(if crossfit { Some(models::data_hash(dataset)?) } else { None });
         Ok(features.try_with_column(dataset, target)?)
+    }
+
+    /// The data hash a score of `dataset` records when it is the rows the preprocessing
+    /// cross-fitted on (a `TargetEncoder`): the fit's, so the journal calls it a train score.
+    fn trained_as(&self, dataset: &Dataset, target: &str) -> Option<String> {
+        if self.model.target() != Some(target) {
+            return None; // these rows with another target are other rows
+        }
+        let crossfit: &str = self.prep.crossfit()?;
+        let run = self.model.run()?;
+        // The rows and their target: the same features with another target are other rows.
+        (models::data_hash(dataset).ok()? == crossfit).then(|| crate::metadata::models::fit_data(run)).flatten()
     }
 
     /// The model's input for `score`: the preprocessed rows and the target.
@@ -143,25 +197,73 @@ impl<M: Model> Pipeline<M> {
     }
 }
 
+/// The fitted preprocessings saved for a run: a list, or one (a file of 2026-12-09).
+fn saved_preps(path: &std::path::Path) -> Option<Vec<Value>> {
+    match serde_json::from_slice::<Value>(&std::fs::read(path).ok()?).ok()? {
+        Value::Array(states) => Some(states),
+        state => Some(vec![state]),
+    }
+}
+
 impl<M: Model> Model for Pipeline<M> {
     fn target(&self) -> Option<&str> {
         self.model.target()
     }
 
-    /// The fitted preprocessing, every step with its settings and learned values.
+    fn cant_save(&self) -> Option<ModelError> {
+        self.model.cant_save()
+    }
+
+    fn picks_columns(&self) -> bool {
+        true
+    }
+
+    fn checks_own_rows(&self) -> bool {
+        true
+    }
+
+    /// The fitted preprocessing, every step with its settings and learned values; with a
+    /// pipeline inside, both, this one's first (a `ColumnTransformer` is an object, so a list
+    /// is never one).
     fn prep_state(&self) -> Result<Option<Value>, ModelError> {
-        Ok(Some(serde_json::to_value(&self.prep)?))
+        let own: Value = serde_json::to_value(&self.prep)?;
+        Ok(Some(match self.model.prep_state()? {
+            Some(inner) => Value::Array(vec![own, inner]),
+            None => own,
+        }))
     }
 
     fn try_restore_prep(&mut self, state: Value) -> Result<(), ModelError> {
-        self.prep = serde_json::from_value(state)?;
+        let (own, inner): (Value, Option<Value>) = match state {
+            Value::Array(both) if both.len() == 2 => {
+                let [own, inner]: [Value; 2] = both.try_into().unwrap_or_default();
+                (own, Some(inner))
+            }
+            own => (own, None),
+        };
+        let prep: ColumnTransformer = serde_json::from_value(own)?;
+        // A file of one Pipeline loaded as two, or of two as one: the levels must agree, or a
+        // level's preprocessing is dropped or left unfitted.
+        if inner.is_some() != self.model.prep_state()?.is_some() {
+            return Err(crate::models::bad_learned(format!(
+                "its preprocessing has {} level(s) of Pipeline, this model has {}",
+                if inner.is_some() { "two or more" } else { "one" },
+                if inner.is_some() { "one" } else { "two or more" }
+            )));
+        }
+        if let Some(inner) = inner {
+            self.model.try_restore_prep(inner)?;
+        }
+        self.prep = prep;
         Ok(())
     }
 
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         self.keeping_prep(|pipe| {
             let input: Dataset = pipe.fit_prep(dataset, target)?;
-            pipe.model.try_train(&input, target)
+            // As `fit` does after the preprocessing: the folds and searches train through here.
+            let reduced: Option<Dataset> = crate::models::trainable_for(&pipe.model, &input, target)?;
+            pipe.model.try_train(reduced.as_ref().unwrap_or(&input), target)
         })
     }
 
@@ -170,14 +272,17 @@ impl<M: Model> Model for Pipeline<M> {
     fn try_fit(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         self.keeping_prep(|pipe| {
             let input: Dataset = pipe.fit_prep(dataset, target)?;
-            pipe.model.try_fit(&input, target)
+            pipe.model.try_fit(&input, target)?;
+            pipe.save_prep();
+            Ok(())
         })
     }
 
     /// Fits the preprocessing on `dataset` (from the cached stats, so it costs little), then
     /// loads the run's model, which trained on the preprocessed columns. `dataset` must be the
     /// rows the run trained on: on other rows the refit scaler or imputer would learn other
-    /// values than the weights expect, so that is a [`ModelError::RunMismatch`].
+    /// values than the weights expect, so that is a [`ModelError::RunMismatch`], and so is a
+    /// refit that learned other values than the run's fit saved.
     fn try_load_run(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
         self.keeping_prep(|pipe| pipe.load_run_after_prep(dataset, run))
     }
@@ -254,7 +359,8 @@ impl<M: Regressor> Regressor for Pipeline<M> {
     /// Scores the model on the preprocessed rows, so a score on the training rows is recorded
     /// as one.
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
-        self.model.try_score(&self.scored(dataset, target)?, target)
+        let scored: Dataset = self.scored(dataset, target)?;
+        crate::metadata::models::scoring_as(self.trained_as(dataset, target), || self.model.try_score(&scored, target))
     }
 }
 
@@ -271,7 +377,8 @@ impl<M: Classifier> Classifier for Pipeline<M> {
 
     /// Scores the model on the preprocessed rows, like the regressor's `score`.
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
-        self.model.try_score(&self.scored(dataset, target)?, target)
+        let scored: Dataset = self.scored(dataset, target)?;
+        crate::metadata::models::scoring_as(self.trained_as(dataset, target), || self.model.try_score(&scored, target))
     }
 }
 

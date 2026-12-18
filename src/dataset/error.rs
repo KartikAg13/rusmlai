@@ -24,7 +24,7 @@ pub enum DatasetError {
         available: String,
     },
 
-    #[error("no columns passed to Dataset::select")]
+    #[error("no columns left: Dataset::select got none, or Dataset::drop dropped them all")]
     EmptySelect,
 
     #[error("column '{column}' is not numeric (found {actual_dtype})")]

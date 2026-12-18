@@ -9,6 +9,8 @@ use crate::{
     error::OrFatal,
     metadata::dataset::stats::NumericStats,
     plot::{
+        xy::clipped_path,
+        own,
         BOUND, SAMPLE, VALUE,
         chart::{Body, Texts},
         check_columns, density,
@@ -409,7 +411,8 @@ impl Dataset {
 }
 
 /// The cached counts of `column` in fine bins (a multiple of `bins`, at least 1,000), split by
-/// `hue`. The edges come from the cached min and max, so every hue group shares them.
+/// `hue`. The edges come from the cached min and max (with a hue, from the rows that have one),
+/// so every hue group shares them.
 pub(crate) fn fine_bins(
     dataset: &Dataset,
     column: &str,
@@ -421,11 +424,13 @@ pub(crate) fn fine_bins(
         dataset.try_column_info(hue)?;
     }
     // The cached min and max keep ±inf (and values past BOUND); the bins need the drawn range.
-    let (lo, hi): (f64, f64) = if stats.min.abs() <= BOUND && stats.max.abs() <= BOUND {
+    // A row without a hue is not drawn: its outlier squeezed every drawn row into one bin.
+    let (lo, hi): (f64, f64) = if hue.is_none() && stats.min.abs() <= BOUND && stats.max.abs() <= BOUND {
         (stats.min, stats.max)
     } else {
         let v = || col(column).cast(DataType::Float64);
-        let edges: DataFrame = rows(dataset, &[column])
+        let needed: Vec<&str> = std::iter::once(column).chain(hue).collect();
+        let edges: DataFrame = rows(dataset, &needed)
             .select([v().min().alias("lo"), v().max().alias("hi")])
             .collect()?;
         (f64s(&edges, "lo")?[0], f64s(&edges, "hi")?[0])
@@ -433,6 +438,14 @@ pub(crate) fn fine_bins(
     if !lo.is_finite() {
         return Err(PlotError::EmptyResult(column.to_string()));
     }
+    // One value: numpy's range of it ± 0.5 (wider where 0.5 is below the value's precision).
+    let (lo, hi): (f64, f64) = match hi > lo {
+        true => (lo, hi),
+        false => {
+            let d: f64 = 0.5f64.max(lo.abs() * 1e-12);
+            (lo - d, hi + d)
+        }
+    };
     let spec: PlotSpec = PlotSpec::Histogram {
         column: column.to_string(),
         hue: hue.map(str::to_string),
@@ -504,21 +517,34 @@ pub(crate) fn spread_texts(kind: &str, x: Option<String>, y: &str, hue: Option<S
     }
 }
 
-/// `fine` bin counts over [`lo`, `hi`] regrouped into `bins` equal bins over `range`, by each fine
-/// bin's center. Returns the counts and how many rows fell outside `range`. Without `.xlim`
-/// the fine bins split evenly, so the counts are exact; with it an edge can be off by one fine
-/// bin (1/1,000 of the data range).
+/// `fine` bin counts over [`lo`, `hi`] regrouped into `bins` equal bins over `range`: a fine bin
+/// that overlaps `range` counts, at the middle of the overlap (by its center alone, a zoom
+/// inside one fine bin lost its rows). Returns the counts and how many rows fell outside
+/// `range`. Without `.xlim` the fine bins split evenly, so the counts are exact; with it an
+/// edge can be off by one fine bin (1/1,000 of the data range).
 fn regroup(fine: &[f64], (lo, hi): (f64, f64), range: (f64, f64), bins: usize) -> (Vec<f64>, f64) {
-    let width: f64 = (hi - lo).max(1e-9) / fine.len().max(1) as f64;
-    let span: f64 = (range.1 - range.0).max(1e-9);
+    // `lo < hi` (`try_hist` widens one value), so a narrow range keeps its own width. An edge
+    // is the share of the range first: a subnormal range / 1,000 rounded to 0, and every fine
+    // bin sat on `lo`.
+    let parts: f64 = fine.len().max(1) as f64;
+    let edge = |f: usize| lo + (hi - lo) * (f as f64 / parts);
+    // `.xlim(a, a)` has no span; a subnormal one is a span (a floor of 2e-308 put 1e-310 apart
+    // from nothing).
+    let span: f64 = if range.1 > range.0 { range.1 - range.0 } else { f64::MIN_POSITIVE };
     let mut counts: Vec<f64> = vec![0.0; bins];
     let mut outside: f64 = 0.0;
     for (f, &n) in fine.iter().enumerate() {
-        let center: f64 = lo + (f as f64 + 0.5) * width;
-        if center < range.0 || center > range.1 {
+        let (a, z): (f64, f64) = (edge(f), edge(f + 1));
+        // a + (z − a) / 2: half of 5e-324 rounds to 0, so a / 2 + z / 2 put the bin of 5e-324
+        // at 0; the halves only where z − a overflows.
+        let half = |a: f64, z: f64| if (z - a).is_finite() { a + (z - a) * 0.5 } else { a * 0.5 + z * 0.5 };
+        let center: f64 = half(a, z);
+        let overlaps: bool = a < range.1 && z > range.0;
+        if !overlaps && (center < range.0 || center > range.1) {
             outside += n;
         } else {
-            let b: usize = ((center - range.0) / span * bins as f64) as usize;
+            let middle: f64 = half(a.max(range.0), z.min(range.1)); // not (a + z) / 2: 1e308 + 1e308 is inf
+            let b: usize = ((middle - range.0) / span * bins as f64) as usize;
             counts[b.min(bins - 1)] += n;
         }
     }
@@ -533,22 +559,25 @@ fn compute_hist(
     lo: f64,
     hi: f64,
 ) -> Result<PlotResult, PlotError> {
-    let span: f64 = (hi - lo).max(1e-9);
+    let span: f64 = hi - lo; // above 0: `try_hist` widens one value
     let last: i64 = bins as i64 - 1;
-    let raw: Expr = ((col(column).cast(DataType::Float64) - lit(lo)) / lit(span)
+    let (bin_name, value): (String, String) = (own(dataset, BIN), own(dataset, VALUE));
+    // A subnormal span: both sides times 2^600 (exact), or the division loses every row.
+    let up: f64 = if span < 1e-250 { 2f64.powi(600) } else { 1.0 };
+    let raw: Expr = ((col(column).cast(DataType::Float64) - lit(lo)) * lit(up) / lit(span * up)
         * lit(bins as f64))
     .cast(DataType::Int64);
     let bin: Expr = when(raw.clone().gt(lit(last)))
         .then(lit(last))
         .otherwise(raw)
-        .alias(BIN);
-    let mut keys: Vec<Expr> = vec![col(BIN)];
+        .alias(bin_name.as_str());
+    let mut keys: Vec<Expr> = vec![col(bin_name.as_str())];
     keys.extend(hue.map(col));
     let columns: Vec<&str> = [Some(column), hue].into_iter().flatten().collect();
     let grouped: DataFrame = rows(dataset, &columns)
         .with_column(bin)
         .group_by(keys)
-        .agg([len().cast(DataType::Float64).alias(VALUE)])
+        .agg([len().cast(DataType::Float64).alias(value.as_str())])
         .collect()?;
 
     let names: Vec<String> = match hue {
@@ -556,10 +585,10 @@ fn compute_hist(
         None => vec![column.to_string()],
     };
     let mut counts: Vec<Vec<f64>> = vec![vec![0.0; bins]; names.len()];
-    let bins_column = grouped.column(BIN)?.i64()?.iter();
+    let bins_column = grouped.column(bin_name.as_str())?.i64()?.iter();
     for ((bin, s), n) in bins_column
         .zip(slots(&grouped, hue, &names)?)
-        .zip(f64s(&grouped, VALUE)?)
+        .zip(f64s(&grouped, &value)?)
     {
         // NaN values have no bin.
         if let (Some(bin), Some(s)) = (bin, s) {
@@ -574,20 +603,55 @@ fn compute_hist(
     })
 }
 
+/// The groups, their fine bins and the range those bins cover.
+pub(crate) type OwnRanges = (Vec<String>, Vec<Vec<f64>>, Vec<(f64, f64)>);
+
+/// [`compute_hist`] with each `hue` group binned over its own range, as seaborn's KDE
+/// (`common_grid=False`) puts each curve on its own support: the groups, their counts and
+/// their ranges (a group of one value has an empty range, so no spread).
+pub(crate) fn own_range_hist(dataset: &Dataset, column: &str, hue: &str, bins: usize) -> Result<OwnRanges, PlotError> {
+    let (bin_name, value, low, high): (String, String, String, String) = (own(dataset, BIN), own(dataset, VALUE), own(dataset, "lo"), own(dataset, "hi"));
+    let v: Expr = col(column).cast(DataType::Float64);
+    let (lo, hi): (Expr, Expr) = (v.clone().min().over([col(hue)])?, v.clone().max().over([col(hue)])?);
+    let span: Expr = when(hi.clone().gt(lo.clone())).then(hi.clone() - lo.clone()).otherwise(lit(1.0));
+    let raw: Expr = ((v - lo.clone()) / span * lit(bins as f64)).cast(DataType::Int64);
+    let last: i64 = bins as i64 - 1;
+    let bin: Expr = when(raw.clone().gt(lit(last))).then(lit(last)).otherwise(raw).alias(bin_name.as_str());
+    let grouped: DataFrame = rows(dataset, &[column, hue])
+        .with_columns([bin, lo.alias(low.as_str()), hi.alias(high.as_str())])
+        .group_by([col(bin_name.as_str()), col(hue)])
+        .agg([len().cast(DataType::Float64).alias(value.as_str()), col(low.as_str()).first(), col(high.as_str()).first()])
+        .collect()?;
+    let names: Vec<String> = labels(dataset, &grouped, hue)?;
+    let mut counts: Vec<Vec<f64>> = vec![vec![0.0; bins]; names.len()];
+    let mut ranges: Vec<(f64, f64)> = vec![(0.0, 0.0); names.len()];
+    let bins_column = grouped.column(bin_name.as_str())?.i64()?.iter();
+    let edges = f64s(&grouped, &low)?.into_iter().zip(f64s(&grouped, &high)?);
+    for (((bin, s), n), edge) in bins_column.zip(slots(&grouped, Some(hue), &names)?).zip(f64s(&grouped, &value)?).zip(edges) {
+        if let (Some(bin), Some(s)) = (bin, s) {
+            counts[s][bin as usize] = n;
+            ranges[s] = edge;
+        }
+    }
+    Ok((names, counts, ranges))
+}
+
 fn compute_boxes(
     dataset: &Dataset,
     x: Option<&str>,
     y: &str,
     hue: Option<&str>,
 ) -> Result<PlotResult, PlotError> {
-    let keys: Vec<Expr> = unique([Some(x.unwrap_or(ALL)), hue].into_iter().flatten())
+    let all: String = own(dataset, ALL);
+    let (five_names, outliers): (Vec<String>, String) = (FIVE.iter().map(|n| own(dataset, n)).collect(), own(dataset, OUTLIERS));
+    let keys: Vec<Expr> = unique([Some(x.unwrap_or(all.as_str())), hue].into_iter().flatten())
         .into_iter()
         .map(col)
         .collect();
     let columns: Vec<&str> = [Some(y), x, hue].into_iter().flatten().collect();
     let mut frame: LazyFrame = rows(dataset, &columns);
     if x.is_none() {
-        frame = frame.with_column(lit(y).alias(ALL));
+        frame = frame.with_column(lit(y).alias(all.as_str()));
     }
     let v = || col(y).cast(DataType::Float64);
     let q = |p: f64| v().quantile(lit(p), QuantileMethod::Linear);
@@ -598,12 +662,12 @@ fn compute_boxes(
     let grouped: DataFrame = frame
         .group_by(keys)
         .agg([
-            v().filter(inside.clone()).min().alias(FIVE[0]),
-            q(0.25).alias(FIVE[1]),
-            v().median().alias(FIVE[2]),
-            q(0.75).alias(FIVE[3]),
-            v().filter(inside.clone()).max().alias(FIVE[4]),
-            v().filter(inside.not()).alias(OUTLIERS),
+            v().filter(inside.clone()).min().alias(five_names[0].as_str()),
+            q(0.25).alias(five_names[1].as_str()),
+            v().median().alias(five_names[2].as_str()),
+            q(0.75).alias(five_names[3].as_str()),
+            v().filter(inside.clone()).max().alias(five_names[4].as_str()),
+            v().filter(inside.not()).alias(outliers.as_str()),
         ])
         .collect()?;
 
@@ -615,12 +679,18 @@ fn compute_boxes(
         Some(hue) => labels(dataset, &grouped, hue)?,
         None => Vec::new(),
     };
-    let five: Vec<Vec<f64>> = FIVE
+    let mut five: Vec<Vec<f64>> = five_names
         .iter()
         .map(|name| f64s(&grouped, name))
         .collect::<Result<_, _>>()?;
+    // matplotlib's `boxplot_stats`: a whisker with no value between its fence and the box ends
+    // at the box ([0, 0, 0, 100]: q75 25, upper whisker 25, not 0).
+    for i in 0..grouped.height() {
+        five[0][i] = five[0][i].min(five[1][i]);
+        five[4][i] = five[4][i].max(five[3][i]);
+    }
     let mut past: Vec<Vec<f64>> = Vec::with_capacity(grouped.height());
-    for group in grouped.column(OUTLIERS)?.list()?.series_iter() {
+    for group in grouped.column(outliers.as_str())?.list()?.series_iter() {
         let mut values: Vec<f64> = match group {
             Some(values) => values
                 .f64()?
@@ -698,7 +768,8 @@ pub(crate) fn render_hist(
             counts
         })
         .collect();
-    let factor: f64 = percent_factor(style, counts.iter().flatten().copied());
+    // Of the groups shown: a hue left out of `.hue_order` is not in the 100%.
+    let factor: f64 = percent_factor(style, cols.iter().flat_map(|j| counts[*j].iter().copied()));
     let counts: Vec<Vec<f64>> = counts
         .iter()
         .map(|c| c.iter().map(|v| v * factor).collect())
@@ -738,14 +809,17 @@ pub(crate) fn render_hist(
             .enumerate()
             .filter_map(|(s, &j)| {
                 let h: f64 = density::scott(&fine[j], (*data_lo, *data_hi))?;
-                let per_bin: f64 = fine[j].iter().sum::<f64>() * (hi - lo) / bins as f64 * factor;
+                // The density times the bin width first: rows × a width of 1e307 alone is inf,
+                // and 0 · inf wrote NaN into the path.
+                let (rows, width): (f64, f64) = (fine[j].iter().sum::<f64>() * factor, (hi - lo) / bins as f64);
                 let xs: Vec<f64> = density::linspace(lo, hi);
                 let ys: Vec<f64> = density::kde(&fine[j], (*data_lo, *data_hi), h, &xs);
                 Some((
                     s,
                     j,
                     xs.into_iter()
-                        .zip(ys.into_iter().map(|d| d * per_bin))
+                        .zip(ys.into_iter().map(|d| d * width * rows))
+                        .filter(|(_, y)| y.is_finite())
                         .collect(),
                 ))
             })
@@ -756,11 +830,10 @@ pub(crate) fn render_hist(
     let curve_tops = curves.iter().flat_map(|c| c.2.iter().map(|p| p.1));
     let (y_lo, y_hi): (f64, f64) = range(style, heights.into_iter().chain(curve_tops));
     let scale: YScale = YScale::new(y_lo, y_hi, l.top, l.plot_h);
-    let (slot, span): (f64, f64) = (l.plot_w / bins as f64, (hi - lo).max(1e-9));
+    let (slot, span): (f64, f64) = (l.plot_w / bins as f64, if hi > lo { hi - lo } else { f64::MIN_POSITIVE });
     let (inner, base): (f64, f64) = (slot * fill, scale.bottom());
-    let bar_w: f64 = inner / k as f64;
     let show_values: bool = style.values.unwrap_or(false);
-    let edge = |b: usize| lo + span * b as f64 / bins as f64;
+    let edge = |b: usize| lo + span * (b as f64 / bins as f64); // the share first: span · 10 may be inf
     let hover = |b: usize, j: usize, v: f64| {
         let mut text: String = format!(
             "{} = {} to {}",
@@ -816,10 +889,16 @@ pub(crate) fn render_hist(
             }
         }
     } else {
+        // seaborn's `multiple="layer"`: every group over the whole bin, half see-through where
+        // they overlap. The labels come after, solid.
+        let mut labels: String = String::new();
+        if grouped {
+            out.push_str(r#"<g fill-opacity="0.5">"#);
+        }
         for (s, &j) in cols.iter().enumerate() {
             for (b, &value) in counts[j].iter().enumerate() {
-                let x: f64 = l.left + b as f64 * slot + (slot - inner) / 2.0 + s as f64 * bar_w;
-                let w: f64 = (bar_w - 1.2).max(1.0);
+                let x: f64 = l.left + b as f64 * slot + (slot - inner) / 2.0;
+                let w: f64 = (inner - 1.2).max(1.0);
                 out.push_str(&svg::bar(
                     &scale,
                     x,
@@ -830,17 +909,17 @@ pub(crate) fn render_hist(
                 ));
                 if show_values && value > 0.0 {
                     let text: String = unit(style, value);
-                    value_label(&mut out, &theme, x + w / 2.0, scale.y(value) - 8.0, &text);
+                    value_label(&mut labels, &theme, x + w / 2.0, scale.y(value) - 8.0, &text);
                 }
             }
         }
+        if grouped {
+            out.push_str("</g>");
+        }
+        out.push_str(&labels);
     }
     for (s, j, points) in &curves {
-        let d: String = svg::polyline(
-            points
-                .iter()
-                .map(|&(x, y)| (l.left + (x - lo) / span * l.plot_w, scale.y(y))),
-        );
+        let d: String = clipped_path(points, (lo, hi, y_lo, y_hi), |(x, y)| (l.left + (x - lo) / span * l.plot_w, scale.y(y)));
         let mut hover: String = format!("density of {}", texts.x);
         if grouped {
             hover += &format!("\n{} = {}", texts.hue, groups[*j]);
@@ -855,7 +934,7 @@ pub(crate) fn render_hist(
             l.left + b as f64 * slot,
             base + 22.0,
             theme.tick,
-            svg::format_value(edge(b))
+            svg::format_tick(edge(b), span / 4.0) // [100, 100.001]: five "100"s with format_value
         ));
     }
     hlines(&mut out, &theme, style, &scale, &l);
@@ -896,16 +975,17 @@ pub(crate) fn box_groups<'a>(
     style: &Style,
 ) -> BoxGroups<'a> {
     let grouped: bool = !hue_labels.is_empty();
-    let medians: Vec<f64> = boxes
-        .iter()
-        .map(|row| mean(row.iter().map(|five| five[2])))
-        .collect();
-    let rows: Vec<usize> = pick(x_labels, style, &medians, style.top.unwrap_or(TOP));
     let cols: Vec<usize> = if grouped {
         ordered(hue_labels, style.hue_order.as_deref())
     } else {
         vec![0]
     };
+    // Of the shown groups only: one `.hue_order` leaves out does not sort or pick.
+    let medians: Vec<f64> = boxes
+        .iter()
+        .map(|row| mean(cols.iter().map(|&j| row[j][2])))
+        .collect();
+    let rows: Vec<usize> = pick(x_labels, style, &medians, style.top.unwrap_or(TOP));
     let k: usize = cols.len().max(1);
     let shown: Vec<&String> = rows.iter().map(|&i| &x_labels[i]).collect();
     let min_slot: f64 = if grouped {
@@ -995,8 +1075,12 @@ pub(crate) fn render_box(texts: &Texts, result: &PlotResult, style: &Style) -> S
             );
             let w: f64 = if grouped { box_w * 0.8 } else { box_w };
             let cx: f64 = start + (s as f64 + 0.5) * box_w;
-            out.push_str(&box_svg(&scale, cx, w, five, &color, theme.value, &hover));
-            for &v in &outliers[i][j] {
+            // Wholly outside `.ylim`, as matplotlib clips it; its outliers inside still show.
+            if !scale.misses(five[0], five[4]) {
+                out.push_str(&box_svg(&scale, cx, w, five, &color, theme.value, &hover));
+            }
+            // An outlier outside `.ylim` is not drawn, as in matplotlib (not stuck to the edge).
+            for &v in outliers[i][j].iter().filter(|v| scale.holds(**v)) {
                 out.push_str(&format!(
                     r##"<circle cx="{cx}" cy="{:.2}" r="2.5" fill="none" stroke="{color}" stroke-width="1.2"><title>{} = {}</title></circle>"##,
                     scale.y(v),
@@ -1051,20 +1135,25 @@ pub(crate) fn render_strip(
 ) -> String {
     let theme: Theme = style.theme();
     let grouped: bool = !hue_labels.is_empty();
-    let points: Vec<(usize, usize, f64)> = thin(points, style.sample.unwrap_or(SAMPLE));
+    let cols: Vec<usize> = if grouped {
+        ordered(hue_labels, style.hue_order.as_deref())
+    } else {
+        Vec::new()
+    };
+    // The groups `.hue_order` leaves out are not drawn, so they take no place in the sample.
+    let visible: Vec<(usize, usize, f64)> = points.iter().filter(|p| !grouped || cols.contains(&p.1)).copied().collect();
+    // The rows with values are the shown ones too: a hidden group is no part of "sampled from".
+    let rows_with_values: usize = rows_with_values - (points.len() - visible.len());
+    let points: Vec<(usize, usize, f64)> = thin(&visible, style.sample.unwrap_or(SAMPLE));
+    // Of the shown groups only: one `.hue_order` leaves out does not sort or pick.
     let means: Vec<f64> = (0..x_labels.len())
-        .map(|i| mean(points.iter().filter(|p| p.0 == i).map(|p| p.2)))
+        .map(|i| mean(points.iter().filter(|p| p.0 == i && (!grouped || cols.contains(&p.1))).map(|p| p.2)))
         .collect();
     let rows: Vec<usize> = pick(x_labels, style, &means, style.top.unwrap_or(TOP));
     let mut slot_of: Vec<Option<usize>> = vec![None; x_labels.len()];
     for (n, &i) in rows.iter().enumerate() {
         slot_of[i] = Some(n);
     }
-    let cols: Vec<usize> = if grouped {
-        ordered(hue_labels, style.hue_order.as_deref())
-    } else {
-        Vec::new()
-    };
     let mut hue_color: Vec<Option<String>> = vec![None; hue_labels.len()];
     for (s, &j) in cols.iter().enumerate() {
         hue_color[j] = Some(style.group_color(s, &hue_labels[j]));
@@ -1092,7 +1181,7 @@ pub(crate) fn render_strip(
         style,
         points
             .iter()
-            .filter(|p| slot_of[p.0].is_some())
+            .filter(|p| slot_of[p.0].is_some() && (!grouped || hue_color[p.1].is_some()))
             .map(|p| p.2),
     );
     let scale: YScale = YScale::new(lo, hi, l.top, l.plot_h);
@@ -1105,6 +1194,9 @@ pub(crate) fn render_strip(
         let Some(n) = slot_of[i] else {
             continue;
         };
+        if !scale.holds(y) {
+            continue; // outside `.ylim`: not drawn, as in matplotlib
+        }
         let color: &str = if grouped {
             match &hue_color[j] {
                 Some(color) => color,

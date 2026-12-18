@@ -18,7 +18,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use polars::prelude::{DataType, NamedFrom, Series};
+use polars::prelude::{ChunkApply, DataType, IntoSeries, NamedFrom, Series};
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,10 @@ impl Step {
             return -self.cost(g, h);
         }
         let g: f64 = shrunk(g, self.l1);
+        // No hessian, no gain (XGBoost's `CalcGain` for Σh ≤ 0), not g² / 0.
+        if h + self.l2 <= 0.0 {
+            return 0.0;
+        }
         g * g / (h + self.l2)
     }
 }
@@ -132,6 +136,26 @@ pub(crate) fn feature(dataset: &Dataset, name: &str) -> Result<Series, ModelErro
         .map(|value| value.unwrap_or(f64::NAN))
         .collect();
     Ok(Series::new(name.into(), filled))
+}
+
+/// `series` as XGBoost and CatBoost read a feature with `float32`: each value rounded to
+/// float32, so two values one float32 holds are one value in the buckets and at predict time
+/// alike (a split between them could not be exported, nor made by those libraries).
+pub(crate) fn rounded(series: Series, float32: bool) -> Result<Series, ModelError> {
+    if !float32 {
+        return Ok(series);
+    }
+    // A value past float32's range takes the largest float32, past every border as CatBoost's
+    // inf is. ponytail: XGBoost refuses such a value; refuse it here too if that matters.
+    let max: f64 = f64::from(f32::MAX);
+    let round = |v: f64| if v.is_finite() { v.clamp(-max, max) as f32 as f64 } else { v };
+    Ok(series.f64()?.apply_values(round).into_series())
+}
+
+/// scikit-learn's and LightGBM's bucket boundary: the mean of two neighbouring values.
+fn boundary(below: f64, above: f64) -> f64 {
+    let mean: f64 = (below + above) / 2.0;
+    if mean.is_finite() { mean } else { below / 2.0 + above / 2.0 }
 }
 
 /// Whether a column holds text (or Polars categories): such a feature can only be
@@ -153,7 +177,7 @@ pub(crate) enum Categories {
 impl Categories {
     /// The code of each row of column `name`: the place of its category, NaN for a missing
     /// value or a category `fit` never saw (scikit-learn takes those as missing too).
-    pub(crate) fn codes(&self, dataset: &Dataset, name: &str) -> Result<Vec<f64>, ModelError> {
+    pub(crate) fn codes(&self, dataset: &Dataset, name: &str, float32: bool) -> Result<Vec<f64>, ModelError> {
         let dtype: DataType = dataset.column(name)?.dtype().clone();
         let mistyped = |was: &'static str| ModelError::CategoryType {
             column: name.into(),
@@ -165,7 +189,8 @@ impl Categories {
                 if is_text(&dtype) {
                     return Err(mistyped("numbers"));
                 }
-                let series: Series = feature(dataset, name)?;
+                // The categories were learned from the float32 values of a float32 booster.
+                let series: Series = rounded(feature(dataset, name)?, float32)?;
                 let code = |value: &f64| {
                     let value: f64 = value + 0.0; // -0.0 is 0.0
                     known.binary_search_by(|k| k.total_cmp(&value)).map_or(f64::NAN, |at| at as f64)
@@ -305,7 +330,14 @@ fn bin_text(series: &Series, max_bins: usize) -> Result<Binned, usize> {
 }
 
 /// `values` in at most `max_bins` buckets; `None` when a value is infinite.
+#[cfg(test)]
 fn bin(values: &[f64], max_bins: usize) -> Option<Binned> {
+    bin_weighted(values, max_bins, None)
+}
+
+/// [`bin`] with a weight per row: quantile buckets hold the same weight each, so a row of
+/// weight n shapes them as n copies of it do. Buckets of one value each are the same.
+fn bin_weighted(values: &[f64], max_bins: usize, weights: Option<&[f32]>) -> Option<Binned> {
     if values.iter().any(|value| value.is_infinite()) {
         return None;
     }
@@ -344,7 +376,7 @@ fn bin(values: &[f64], max_bins: usize) -> Option<Binned> {
                     }
                     place = distinct.len() as Code;
                     (keys[slot], places[slot]) = (bits, place);
-                    distinct.push(value);
+                    distinct.push(value + 0.0); // as hashed, so a category of -0.0 is found by 0.0
                     break;
                 }
                 slot = (slot + 1) % slots;
@@ -377,30 +409,65 @@ fn bin(values: &[f64], max_bins: usize) -> Option<Binned> {
     // More distinct values than buckets: quantiles of every k-th value, so each bucket holds
     // about the same number of rows, and the last one is everything above the last top.
     let step: usize = values.len().div_ceil(SAMPLE);
-    let mut sample: Vec<f64> = values
-        .iter()
-        .copied()
-        .filter(|value| !value.is_nan())
-        .step_by(step)
-        .collect();
-    sample.sort_unstable_by(f64::total_cmp);
-    let mut tops: Vec<f64> = (1..max_bins)
-        .map(|i| sample[i * sample.len() / max_bins])
-        .collect();
+    let mut tops: Vec<f64> = match weights {
+        None => {
+            let mut sample: Vec<f64> = values
+                .iter()
+                .copied()
+                .filter(|value| !value.is_nan())
+                .step_by(step)
+                .collect();
+            sample.sort_unstable_by(f64::total_cmp);
+            (1..max_bins).map(|i| sample[i * sample.len() / max_bins]).collect()
+        }
+        Some(w) => {
+            // The value at the weighted place i / max_bins of the sorted rows: the place a
+            // row repeated w times would put it.
+            let mut pairs: Vec<(f64, f64)> = values.iter().zip(w).filter(|(v, w)| !v.is_nan() && **w > 0.0).map(|(v, w)| (*v, f64::from(*w))).collect();
+            pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            // In units of the least weight: class weights of 0.001 and 0.002 then bucket as 1
+            // and 2 do (running sums of 0.001 rounded away from the places), and whole counts
+            // (a bootstrap, least weight 1) are unchanged.
+            let least: f64 = pairs.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+            pairs.iter_mut().for_each(|p| p.1 /= least);
+            let mut cumulative: Vec<f64> = Vec::with_capacity(pairs.len());
+            let mut total: f64 = 0.0;
+            for (_, w) in &pairs {
+                total += w;
+                cumulative.push(total);
+            }
+            (1..max_bins)
+                .map(|i| {
+                    // Not floored, which only weights that add up below 1 (or sums that are
+                    // not whole) feel: whole running sums are at most a place exactly when
+                    // they are at most its floor, so whole counts give the same buckets.
+                    let place: f64 = i as f64 * total / max_bins as f64;
+                    pairs[cumulative.partition_point(|c| *c <= place).min(pairs.len() - 1)].0
+                })
+                .collect()
+        }
+    };
     tops.dedup();
+    // A top at the largest value would leave the last bucket empty, with no edges.
+    let largest: f64 = values.iter().copied().filter(|v| !v.is_nan()).fold(f64::NEG_INFINITY, f64::max);
+    tops.retain(|top| *top < largest);
     let bins: usize = tops.len() + 1;
     let mut edges: Vec<(f64, f64)> = vec![(f64::INFINITY, f64::NEG_INFINITY); bins];
     let mut missing: bool = false;
     let codes: Vec<Code> = values
         .iter()
-        .map(|&value| {
+        .enumerate()
+        .map(|(row, &value)| {
             if value.is_nan() {
                 missing = true;
                 return bins as Code;
             }
             let at: usize = tops.partition_point(|top| *top < value);
-            let edge: &mut (f64, f64) = &mut edges[at];
-            *edge = (edge.0.min(value), edge.1.max(value));
+            // A row of weight 0 is in no node: it must not widen its bucket.
+            if weights.is_none_or(|w| w[row] > 0.0) {
+                let edge: &mut (f64, f64) = &mut edges[at];
+                *edge = (edge.0.min(value), edge.1.max(value));
+            }
             at as Code
         })
         .collect();
@@ -425,6 +492,8 @@ pub(crate) struct Bins {
     offsets: Vec<usize>,
     /// The most buckets of one feature.
     widest: usize,
+    /// The values were rounded to float32 ([`rounded`]): predict reads them so too.
+    pub(crate) float32: bool,
 }
 
 impl Bins {
@@ -432,7 +501,7 @@ impl Bins {
     /// keeps its buckets (`ColumnInfo::bins`), so the next tree model on the same dataset, or
     /// on a `select` of it, makes none: a bag's copies, the candidates of a search, a refit.
     pub fn try_new(dataset: &Dataset, target: &str, max_bins: usize) -> Result<Self, ModelError> {
-        Self::try_with(dataset, target, max_bins, &[])
+        Self::try_with(dataset, target, max_bins, &[], false)
     }
 
     /// [`Bins::try_new`] where the features named in `categorical` are categorical: a bucket
@@ -442,6 +511,20 @@ impl Bins {
         target: &str,
         max_bins: usize,
         categorical: &[String],
+        float32: bool,
+    ) -> Result<Self, ModelError> {
+        Self::try_weighted(dataset, target, max_bins, categorical, float32, None)
+    }
+
+    /// [`Bins::try_with`] where quantile buckets hold equal weight (`weights`, one per row), as
+    /// a row of weight n shapes them when it is repeated n times. These buckets are not cached.
+    pub fn try_weighted(
+        dataset: &Dataset,
+        target: &str,
+        max_bins: usize,
+        categorical: &[String],
+        float32: bool,
+        weights: Option<&[f32]>,
     ) -> Result<Self, ModelError> {
         let names: Vec<String> = dataset
             .columns()
@@ -469,19 +552,25 @@ impl Bins {
                         let _ = feature(dataset, name)?; // text is not a number: that error
                     }
                     let cache = &dataset.try_column_info(name)?.bins;
-                    let binned: Arc<Binned> = match cache.get(max_bins, rows) {
+                    // float32 buckets are other buckets: kept under another key.
+                    let key: usize = max_bins | usize::from(float32) << (usize::BITS - 1);
+                    let cached = if weights.is_some() && !is_categorical { None } else { cache.get(key, rows) };
+                    let binned: Arc<Binned> = match cached {
                         Some(binned) => binned,
                         // A category split is a set of 256 bits: at most 255 categories.
                         None if text && is_categorical => {
                             let binned: Binned = bin_text(&self::text(dataset, name)?, max_bins)
                                 .map_err(too_many)?;
-                            cache.set(max_bins, binned)
+                            cache.set(key, binned)
                         }
                         None => {
-                            let series: Series = feature(dataset, name)?;
-                            let binned: Binned = bin(column(&series), max_bins)
+                            let series: Series = rounded(feature(dataset, name)?, float32)?;
+                            let binned: Binned = bin_weighted(column(&series), max_bins, weights)
                                 .ok_or_else(|| ModelError::NotFinite { column: name.clone() })?;
-                            cache.set(max_bins, binned)
+                            match weights {
+                                Some(_) => Arc::new(binned),
+                                None => cache.set(key, binned),
+                            }
                         }
                     };
                     // Numbers as categories: a bucket per distinct value, or there are more
@@ -507,20 +596,33 @@ impl Bins {
             categorical,
             offsets,
             widest,
+            float32,
         })
+    }
+
+    /// Whether every bucket of every feature holds one value: then a row that is in no node
+    /// (weight 0) changes no split, as its bucket stays empty.
+    pub(crate) fn one_value_each(&self) -> bool {
+        self.features.iter().all(|b| b.edges.iter().all(|(low, high)| low == high))
     }
 
     /// LightGBM's `min_data_in_bin`: in a feature with a bucket per value, neighbouring values
     /// share a bucket until it holds `min_rows` rows, and the last bucket takes the rest
     /// (LightGBM's `GreedyFindBin`). Categories and quantile buckets stay as they are.
+    ///
+    /// Also joins two neighbouring buckets whose [`boundary`] rounds up to the right one's
+    /// value, as scikit-learn and LightGBM bin them (`x <= boundary` sends both left): only two
+    /// neighbouring float64 values can, never two float32 values (XGBoost, CatBoost).
     pub(crate) fn merged(mut self, min_rows: usize) -> Self {
-        if min_rows <= 1 {
-            return self;
-        }
         for f in 0..self.names.len() {
             let b: &Binned = &self.features[f];
             let n: usize = b.edges.len();
-            if self.categorical[f] || n < 2 || b.edges.iter().any(|(low, high)| low != high) {
+            if self.categorical[f] || n < 2 {
+                continue;
+            }
+            let min_rows: usize = if b.edges.iter().all(|(low, high)| low == high) { min_rows } else { 1 };
+            let apart = |i: usize| boundary(b.edges[i].1, b.edges[i + 1].0) < b.edges[i + 1].0;
+            if min_rows <= 1 && (0..n - 1).all(apart) {
                 continue;
             }
             let mut counts: Vec<usize> = vec![0; n + 1];
@@ -531,7 +633,7 @@ impl Bins {
             for i in 0..n {
                 group[i] = edges.len() as Code;
                 run += counts[i];
-                if i + 1 < n && run >= min_rows {
+                if i + 1 < n && run >= min_rows && apart(i) {
                     edges.push((low, b.edges[i].1));
                     (low, run) = (b.edges[i + 1].0, 0);
                 }
@@ -593,8 +695,10 @@ pub(crate) enum Target {
         /// `true` for entropy (log loss), `false` for gini.
         entropy: bool,
     },
-    /// The target of each row. A bucket holds Σw, Σwy and Σwy².
-    Regression { y: Vec<f64> },
+    /// The target of each row less `offset`, a whole number near its mean: a bucket holds Σw,
+    /// Σwy and Σwy². Uncentered, values near 1e8 with a spread of 10 fell under the rounding of
+    /// Σwy²/Σw − mean², so the tree never split. A node's value adds `offset` back.
+    Regression { y: Vec<f64>, offset: f64 },
     /// A round of boosting: the gradient and the hessian of the loss at each row. A bucket
     /// holds its rows, Σg and Σh, and a leaf's value is one Newton step, −Σg / (Σh + `l2`),
     /// times `rate`. An empty `h` means that every hessian is 1 (squared error): a bucket then
@@ -637,7 +741,7 @@ impl Target {
     pub fn rows(&self) -> usize {
         match self {
             Target::Classes { y, .. } => y.len(),
-            Target::Regression { y } => y.len(),
+            Target::Regression { y, .. } => y.len(),
             Target::Gradients { g, .. } => g.len(),
         }
     }
@@ -750,7 +854,7 @@ impl Target {
     fn value(&self, sums: &[f64], out: &mut Vec<f64>) {
         match self {
             Target::Classes { .. } => out.extend_from_slice(sums),
-            Target::Regression { .. } => out.push(sums[1] / sums[0]),
+            Target::Regression { offset, .. } => out.push(offset + sums[1] / sums[0]),
             Target::Gradients { step, .. } => out.push(step.rate * step.weight(sums[1], self.hessian(sums))),
         }
     }
@@ -771,6 +875,9 @@ pub(crate) struct Growth {
     /// The most leaves. The tree then grows leaf by leaf: the leaf whose split takes most off
     /// is split first. `None` is no limit, and the tree grows subtree by subtree.
     pub max_leaf_nodes: Option<usize>,
+    /// With `max_leaf_nodes`: split the shallowest open leaf first, the older of two (XGBoost's
+    /// `grow_policy="depthwise"` with `max_leaves`), not the one with the largest gain.
+    pub depth_wise: bool,
     /// The features this tree may split on, ascending (XGBoost's `colsample_bytree`,
     /// LightGBM's `feature_fraction`); `None` is every feature.
     pub features: Option<Vec<u32>>,
@@ -1144,7 +1251,7 @@ impl Grower<'_> {
         let w: f64 = self.weights.map_or(1.0, |w| f64::from(w[row]));
         match self.target {
             Target::Classes { y, .. } => cell[y[row] as usize] += w,
-            Target::Regression { y } => {
+            Target::Regression { y, .. } => {
                 cell[0] += w;
                 cell[1] += w * y[row];
                 cell[2] += w * y[row] * y[row];
@@ -1199,7 +1306,7 @@ impl Grower<'_> {
         let blocks: bool = rows.len() >= BLOCK;
         match self.target {
             Target::Classes { y, .. } => copy(&mut along.class, y, rows, blocks),
-            Target::Regression { y } => copy(&mut along.value, y, rows, blocks),
+            Target::Regression { y, .. } => copy(&mut along.value, y, rows, blocks),
             Target::Gradients { g, h, .. } => {
                 copy(&mut along.gradient, g, rows, blocks);
                 if !h.is_empty() {
@@ -1240,7 +1347,7 @@ impl Grower<'_> {
                     h[bin * classes + *class as usize] += 1.0;
                 }
             }
-            (Target::Regression { y }, false) if whole => {
+            (Target::Regression { y, .. }, false) if whole => {
                 for (code, value) in codes.iter().zip(y) {
                     let bin: usize = (*code).into();
                     mark(bin);
@@ -1503,6 +1610,10 @@ impl Grower<'_> {
         // and the left side the node's rows minus the right side's buckets.
         let lightgbm: bool = self.growth.rules == Rules::Lightgbm;
         let factor: f64 = rows / self.target.hessian(total);
+        // A node of no hessian can't split (XGBoost's gain is 0 when Σh ≤ 0); its factor is inf.
+        if !factor.is_finite() {
+            return;
+        }
         let rounded = |cell: &[f64]| (self.target.hessian(cell) * factor + 0.5).floor();
         let all_rounded: f64 = if lightgbm { h.chunks(w).map(rounded).sum() } else { 0.0 };
         let mut left_rounded: f64 = 0.0;
@@ -1576,6 +1687,9 @@ impl Grower<'_> {
         let missing: usize = self.bins.features[f].edges.len();
         // scikit-learn's `support_factor`: 1 when every hessian is 1.
         let factor: f64 = rows / self.target.hessian(total);
+        if !factor.is_finite() {
+            return;
+        }
         let mut order: Vec<(f64, usize)> = Vec::new();
         for bin in bins {
             let cell: &[f64] = &h[bin * w..(bin + 1) * w];
@@ -1716,7 +1830,8 @@ impl Grower<'_> {
         let present: &mut Vec<usize> = &mut sums.present;
         present.clear();
         present.extend(bins.take_while(|b| *b < real).filter(|b| self.rows_of(&h[b * w..(b + 1) * w]) > 0.0));
-        if present.len() < 2 {
+        let missing: Option<&[f64]> = h.get(real * w..(real + 1) * w).filter(|cell| self.rows_of(cell) > 0.0);
+        if present.is_empty() || (present.len() == 1 && missing.is_none()) {
             return;
         }
         let mut key: u64 = self.growth.seed ^ (f as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -1724,9 +1839,23 @@ impl Grower<'_> {
             key = (key ^ value.to_bits()).wrapping_mul(0x0100_0000_01B3).rotate_left(29);
         }
         let mut rng: Rng = Rng::new(key);
+        if let [only] = present[..] {
+            // One value and missing ones: scikit-learn draws the missing side, and on the left
+            // it would join every row there, so half the draws make no split.
+            if rng.next_u64() & 1 == 1 {
+                return;
+            }
+            let cell: &[f64] = &h[only * w..(only + 1) * w];
+            sums.left.copy_from_slice(cell);
+            let rows_left: f64 = self.rows_of(cell);
+            return self.consider((f, only, NONE), false, &sums.left, rows_left, total, rows, best, f64::NAN);
+        }
         let (low, high): (f64, f64) = (edges[present[0]].0, edges[present[present.len() - 1]].1);
         let unit: f64 = (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
-        let mut t: f64 = low + unit * (high - low);
+        // Half the span each side: `high - low` overflows near the largest floats.
+        let span: f64 = high - low;
+        // Not unit · 2 · half, which overflows for 40% of the draws on ±1.5e308.
+        let mut t: f64 = if span.is_finite() { low + unit * span } else { let half: f64 = unit * (high * 0.5 - low * 0.5); low + half + half };
         if t >= high {
             t = low;
         }
@@ -1743,7 +1872,6 @@ impl Grower<'_> {
                 *sum += value;
             }
         }
-        let missing: Option<&[f64]> = h.get(real * w..(real + 1) * w).filter(|cell| self.rows_of(cell) > 0.0);
         let missing_left: bool = match missing {
             Some(cell) if rng.next_u64() & 1 == 1 => {
                 rows_left += self.rows_of(cell);
@@ -1775,7 +1903,8 @@ impl Grower<'_> {
     ) {
         let w: usize = self.width;
         let slots: usize = self.bins.offsets[f + 1] - self.bins.offsets[f];
-        if let ([a, b], false) = (rows, self.bins.categorical[f]) {
+        let plain: bool = self.two_rows_alone();
+        if let ([a, b], false, true) = (rows, self.bins.categorical[f], plain) {
             // Two rows, as in half of the nodes of a full tree: no histogram. The one split
             // is between them, with the row of the lower bucket on the left (a missing value
             // has the highest), and it scores the same on every feature.
@@ -1819,6 +1948,15 @@ impl Grower<'_> {
         }
     }
 
+    /// Whether a node of two rows splits without a histogram, between its two rows
+    /// (`search_rows`). Not for random splits, which draw a threshold and a missing side. XGBoost's
+    /// boosting keeps it (its trees match node for node, `regressors_match_xgboost`);
+    /// scikit-learn's and LightGBM's put the threshold next to one row's bucket, as their scan
+    /// does (rows at x = 0 and 2, bucket 1 empty: 0.5 and 1.5, not 1).
+    fn two_rows_alone(&self) -> bool {
+        !self.growth.random_splits && !(matches!(self.target, Target::Gradients { .. }) && self.growth.rules != Rules::Xgboost)
+    }
+
     /// The threshold of a split: halfway between the largest value on the left and the
     /// smallest on the right, as scikit-learn computes it.
     fn threshold(&self, best: &Best) -> f64 {
@@ -1836,9 +1974,10 @@ impl Grower<'_> {
             return above.next_down();
         }
         if matches!(self.target, Target::Gradients { .. }) {
-            // scikit-learn's bucket boundary: the mean of the two neighbouring values.
-            let mean: f64 = (below + above) / 2.0;
-            return if mean.is_finite() { mean } else { below / 2.0 + above / 2.0 };
+            // scikit-learn's bucket boundary. `Bins::merged` joined the buckets whose mean
+            // rounds up to the right value (predict would send it left); a guard all the same.
+            let mean: f64 = boundary(below, above);
+            return if mean >= above { below } else { mean };
         }
         // scikit-learn's tree reads float32 values, so its threshold is the middle of the two
         // values as float32. Kept when it still parts the two values (they can round to one
@@ -1910,8 +2049,11 @@ impl Grower<'_> {
             ..
         } = s;
         (best.tried, best.proxy) = (false, f64::NEG_INFINITY);
-        // Two rows need no histogram, so none of this.
-        if hist.is_none() && rows.len() > 2 {
+        // Two rows need no histogram, so none of this, when the two-row path in `search_rows`
+        // takes every feature: not with a categorical feature, which reads the rows' targets
+        // from `along`.
+        let two: bool = rows.len() <= 2 && self.two_rows_alone() && !self.bins.categorical.contains(&true);
+        if hist.is_none() && !two {
             self.gather(rows, along);
         }
         let along: &Along = along;
@@ -2188,7 +2330,8 @@ impl Grower<'_> {
         });
         match self.search(&rows[lo..hi], (lo, hi), depth, sums, hist.as_deref(), s) {
             Some((decrease, gain)) => {
-                tree.queue.push((gain, at));
+                // Depth order: the shallower leaf first, of two alike the older.
+                tree.queue.push((if self.growth.depth_wise { -(depth as f64) } else { gain }, at));
                 tree.open[at] = Some(Open {
                     lo,
                     hi,
@@ -2212,7 +2355,7 @@ impl Grower<'_> {
         let mut tree: Loose = Loose::default();
         self.open(rows, (0, rows.len()), 0, sums, None, &mut tree, &mut s);
         let mut count: usize = 1;
-        tree.queue.python = matches!(self.target, Target::Gradients { .. });
+        tree.queue.python = matches!(self.target, Target::Gradients { .. }) && !self.growth.depth_wise;
         while count < leaves
             && let Some((_, at)) = tree.queue.pop()
         {
@@ -2556,6 +2699,7 @@ mod tests {
                 max_features,
                 seed: 11,
                 max_leaf_nodes: None,
+                depth_wise: false,
                 features: None,
                 by_level: 1.0,
                 by_node: 1.0,
@@ -2594,6 +2738,7 @@ mod tests {
         let bins: Bins = Bins::try_new(&ds, "", 255).unwrap();
         let target: Target = Target::Regression {
             y: vec![1.0, 2.0, 99.0, 7.0, 8.0],
+            offset: 0.0,
         };
         let growth: Growth = Growth {
             max_depth: Some(1),
@@ -2603,6 +2748,7 @@ mod tests {
             max_features: 1,
             seed: 0,
             max_leaf_nodes: None,
+            depth_wise: false,
             features: None,
             by_level: 1.0,
             by_node: 1.0,
@@ -2640,6 +2786,7 @@ mod tests {
                 max_features: features,
                 seed: 0,
                 max_leaf_nodes: Some(31),
+                depth_wise: false,
                 features: None,
                 by_level: 1.0,
                 by_node: 1.0,
@@ -2688,7 +2835,7 @@ mod tests {
         let x: Vec<f64> = (0..n).map(|i| ((i * 7919) % 10) as f64).collect();
         let ds: Dataset = Dataset::new(df!("x" => x.clone()).unwrap(), "");
         let bins: Bins = Bins::try_new(&ds, "", 255).unwrap();
-        let target: Target = Target::Regression { y: x.clone() };
+        let target: Target = Target::Regression { y: x.clone(), offset: 0.0 };
         for max_leaf_nodes in [None, Some(2)] {
             let growth: Growth = Growth {
                 max_depth: Some(1),
@@ -2698,6 +2845,7 @@ mod tests {
                 max_features: 1,
                 seed: 0,
                 max_leaf_nodes,
+                depth_wise: false,
                 features: None,
                 by_level: 1.0,
                 by_node: 1.0,

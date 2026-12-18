@@ -13,7 +13,7 @@
 //!   updates"), the same steps and the same stopping rule (duality gap) as scikit-learn's
 //!   `enet_coordinate_descent_gram`. Each step costs O(p), not O(rows).
 
-use faer::{Accum, Mat, Par, Side, linalg::matmul::matmul};
+use faer::{Accum, Mat, MatRef, Par, Side, linalg::matmul::matmul};
 use indexmap::IndexMap;
 use polars::prelude::{Column, DataFrame, DataType, IdxCa, IdxSize, NamedFrom, Series};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -31,16 +31,29 @@ use crate::{
     },
 };
 
-/// Eigenvalues of XᵀX + αI at most this share of the largest one count as zero. Forming XᵀX
-/// rounds its entries by about the number of rows times f64's epsilon, so smaller eigenvalues
-/// are noise. `tol` drops more: a singular value of X at most `tol` times the largest, which
-/// is scikit-learn's `lstsq(X, y, cond=tol)` (an eigenvalue is a singular value squared).
+/// The directions of the eigendecomposition of a Gram matrix `g` (eigenvectors `u`,
+/// eigenvalues `s`) that are more than rounding. Forming XᵀX rounds its entry (i, j) by about
+/// the number of rows times f64's epsilon times √(G_ii · G_jj), so a direction's noise is that
+/// share of uᵀ·diag(G)·u, the scale of the features it mixes: not of the largest eigenvalue, or
+/// a 0/1 flag beside an income in dollars (eigenvalues 7.5e-11 apart, 630,000 rows) is lost. The
+/// eigensolver's own error, a few ε of the largest, is the floor. `tol` drops more: a singular
+/// value of X at most `tol` times the largest, which is scikit-learn's `lstsq(X, y, cond=tol)`
+/// (an eigenvalue is a singular value squared).
 // ponytail: the solve works on XᵀX, which squares the condition number. Features that are
 // nearly collinear (condition above about 1e5 at 630,000 rows) lose those directions, and a
 // `tol` below about √(rows · ε), 1e-7 at a few rows, can't keep what lstsq keeps; a QR of X
 // itself (faer) keeps them, add it when a dataset needs it.
-fn cutoff(rows: usize, largest: f64, tol: f64) -> f64 {
-    largest * (rows.max(1) as f64 * f64::EPSILON).max(tol * tol)
+pub(crate) fn kept(g: &Mat<f64>, u: MatRef<'_, f64>, s: &[f64], rows: usize, tol: f64) -> Vec<usize> {
+    let p: usize = s.len();
+    let largest: f64 = s.iter().fold(0.0, |a, b| a.max(b.abs()));
+    let floor: f64 = largest * (4 * p) as f64 * f64::EPSILON;
+    let noise: f64 = rows.max(1) as f64 * f64::EPSILON;
+    (0..p)
+        .filter(|&k| {
+            let scale: f64 = (0..p).map(|i| u[(i, k)] * u[(i, k)] * g[(i, i)].abs()).sum();
+            s[k] > (noise * scale).max(floor).max(tol * tol * largest)
+        })
+        .collect()
 }
 
 /// What one solve gives, besides the intercept.
@@ -54,39 +67,55 @@ pub(crate) struct Solved {
     losses: Option<Vec<f64>>,
 }
 
-/// The minimum-norm solution w of (G + l2·I) w = v, without the directions [`cutoff`] drops.
+/// The minimum-norm solution w of (G + l2·I) w = v, without the directions [`kept`] drops.
 /// With `l2 = 0` it also gives the rank and the singular values of the centered X, like
 /// scikit-learn's `rank_` and `singular_`. `LogisticRegression` solves its Newton steps with
 /// it too.
-pub(crate) fn solve(
+pub(crate) fn solve(g: Mat<f64>, v: &Mat<f64>, l2: f64, rows: usize, tol: f64) -> Result<Solved, ModelError> {
+    solve_with(g, v, l2, rows, tol, l2 > 0.0)
+}
+
+/// [`solve`], with `scaled` to solve the unit-diagonal form D⁻¹(G + l2·I)D⁻¹ (D the square
+/// roots of its diagonal): a feature of 1e-1 beside one of 1e9 keeps its direction, where
+/// the eigensolver's error, ε times the largest eigenvalue, would drop it. The rank and the
+/// singular values are those of G itself, so only a penalised or Newton solve takes it.
+pub(crate) fn solve_with(
     mut g: Mat<f64>,
     v: &Mat<f64>,
     l2: f64,
     rows: usize,
     tol: f64,
+    scaled: bool,
 ) -> Result<Solved, ModelError> {
     let p: usize = g.nrows();
     for i in 0..p {
         g[(i, i)] += l2;
     }
+    let d: Vec<f64> = (0..p).map(|i| if scaled && g[(i, i)] > 0.0 && g[(i, i)].is_finite() { g[(i, i)].sqrt() } else { 1.0 }).collect();
+    if scaled {
+        g = Mat::from_fn(p, p, |i, j| g[(i, j)] / (d[i] * d[j]));
+    }
+    let v: &Mat<f64> = &Mat::from_fn(p, 1, |i, _| v[(i, 0)] / d[i]);
     let eigen = g
         .self_adjoint_eigen(Side::Lower)
         .map_err(|_| ModelError::Solve)?;
     let (u, s) = (eigen.U(), eigen.S().column_vector());
-    let small: f64 = cutoff(rows, s[p - 1].abs(), tol); // eigenvalues come in increasing order
     let mut coef: Vec<f64> = vec![0.0; p];
-    let kept: Vec<usize> = (0..p).filter(|&k| s[k] > small).collect();
+    let kept: Vec<usize> = kept(&g, u, &(0..p).map(|k| s[k]).collect::<Vec<f64>>(), rows, tol);
     for &k in &kept {
         let projection: f64 = (0..p).map(|i| u[(i, k)] * v[(i, 0)]).sum::<f64>() / s[k];
         for (i, wi) in coef.iter_mut().enumerate() {
             *wi += projection * u[(i, k)];
         }
     }
-    let plain: bool = l2 == 0.0;
+    coef.iter_mut().zip(&d).for_each(|(w, d)| *w /= d);
+    let plain: bool = l2 == 0.0 && !scaled;
     Ok(Solved {
         coef,
         rank: plain.then_some(kept.len()),
-        singular: plain.then(|| (0..p).rev().map(|k| s[k].max(0.0).sqrt()).collect()),
+        // scikit-learn's lstsq gives min(rows, features) of them; a direction the rank left
+        // out is 0 here, not the square root of its rounding (2e-8 for a rounding of 4e-16).
+        singular: plain.then(|| (0..p).rev().take(rows.min(p)).map(|k| if kept.contains(&k) { s[k].max(0.0).sqrt() } else { 0.0 }).collect()),
         ..Solved::default()
     })
 }
@@ -187,12 +216,10 @@ fn coordinate_descent(
                 f
             };
             let gjj: f64 = g[(j, j)];
-            if gjj == 0.0 {
-                continue;
-            }
             let old: f64 = w[j];
             let tmp: f64 = v[(j, 0)] - gw[j] + old * gjj;
-            w[j] = if penalty.positive && tmp < 0.0 {
+            // A column with no spread weighs 0, as in scikit-learn: a warm start's old weight too.
+            w[j] = if gjj == 0.0 || (penalty.positive && tmp < 0.0) {
                 0.0
             } else {
                 tmp.signum() * (tmp.abs() - penalty.l1).max(0.0) / (gjj + penalty.l2)
@@ -243,7 +270,7 @@ struct Engine {
     selection: String,
     random_state: u64,
     warm_start: bool,
-    /// [`cutoff`]'s `tol`: `LinearRegression`'s; 0 elsewhere.
+    /// [`kept`]'s `tol`: `LinearRegression`'s; 0 elsewhere.
     rank_tol: f64,
 }
 
@@ -414,8 +441,10 @@ struct Learned {
     n_iter_: Option<usize>,
     dual_gap_: Option<f64>,
     rank_: Option<usize>,
+    #[serde(deserialize_with = "crate::metadata::models::nan_curve")]
     singular_: Option<Vec<f64>>,
-    #[serde(default)]
+    // ‖y − ȳ‖² of [0, 1e200] is inf, written as null.
+    #[serde(default, deserialize_with = "crate::metadata::models::nan_curve")]
     loss_curve_: Option<Vec<f64>>,
 }
 
@@ -565,6 +594,16 @@ macro_rules! linear_model {
             fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
                 let params: $params = serde_json::from_value(params)?;
                 params.check()?;
+                // Lasso and ElasticNet share one settings struct: `l1_ratio` tells them apart, so
+                // Lasso refuses it and ElasticNet needs it.
+                let (got, model): (&str, &str) = (params.engine().model, self.params.engine().model);
+                if got != model {
+                    return Err(ModelError::InvalidSetting {
+                        setting: "params",
+                        value: format!("the settings of {got}"),
+                        expected: "the model's own settings: l1_ratio is ElasticNet's only",
+                    });
+                }
                 self.params = params;
                 Ok(())
             }
@@ -583,7 +622,8 @@ macro_rules! linear_model {
 
             fn try_load(&mut self, learned: Value, _: &[u8], target: &str) -> Result<(), ModelError> {
                 let l: Learned = serde_json::from_value(learned)?;
-                if l.coef_.len() != l.feature_names_in_.len() {
+                // A fit has at least one feature: two empty arrays agree, and predict a constant.
+                if l.coef_.len() != l.feature_names_in_.len() || l.feature_names_in_.is_empty() {
                     return Err(bad_learned(format!(
                         "{} coefficients for {} features",
                         l.coef_.len(),
@@ -766,6 +806,11 @@ impl LinearRegression {
     /// Whether the model fits an intercept (for `summary`).
     pub(crate) fn fits_intercept(&self) -> bool {
         self.params.fit_intercept
+    }
+
+    /// The rank cutoff the fit used, for the summary.
+    pub(crate) fn rank_tol(&self) -> f64 {
+        self.params.tol
     }
 
     /// Least squares with an intercept.
@@ -998,6 +1043,9 @@ fn gcv_errors(dataset: &Dataset, target: &str, alphas: &[f64], fit_intercept: bo
     } else {
         (vec![0.0; p], 0.0)
     };
+    if matrix.rows() <= p {
+        return gram_gcv_errors(&matrix, &x_means, y_mean, alphas, fit_intercept);
+    }
     let (g, v) = matrix.gram(&x_means, y_mean);
     let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
     let u: Mat<f64> = eigen.U().to_owned();
@@ -1037,6 +1085,51 @@ fn gcv_errors(dataset: &Dataset, target: &str, alphas: &[f64], fit_intercept: bo
         total.iter_mut().zip(errors).for_each(|(t, e)| *t += e);
     }
     Ok(total.into_iter().map(|t| t / n as f64).collect())
+}
+
+/// [`gcv_errors`] with no more rows than features, scikit-learn's "gram" mode: with
+/// K = Xc Xcᵀ = Q Λ Qᵀ, row i's leave-one-out error is cᵢ / dᵢ, where c = (K + α)⁻¹ y and
+/// d = diag((K + α)⁻¹), without the direction of the ones. The features' 1 − h was all rounding there
+/// (every hat value 1), and each error 0 / 0.
+fn gram_gcv_errors(matrix: &DesignMatrix, x_means: &[f64], y_mean: f64, alphas: &[f64], fit_intercept: bool) -> Result<Vec<f64>, ModelError> {
+    let (n, p): (usize, usize) = (matrix.rows(), matrix.names.len());
+    let mut x: Mat<f64> = Mat::zeros(n, p);
+    for parts in matrix.fold(x_means, false, Vec::new, |rows: &mut Vec<(usize, Mat<f64>)>, start, part| rows.push((start, part.to_owned()))) {
+        for (start, part) in parts {
+            for i in 0..part.nrows() {
+                (0..p).for_each(|j| x[(start + i, j)] = part[(i, j)]);
+            }
+        }
+    }
+    // scikit-learn's `_eigen_decompose_gram`: with an intercept, K + 11ᵀ, whose eigenvector
+    // of the ones (eigenvalue n) stands apart from the null space of the centered rows. Picked
+    // from that null space (rank below n − 1, repeated columns), it took some of the ones'
+    // direction with it.
+    let mut k: Mat<f64> = Mat::from_fn(n, n, |_, _| if fit_intercept { 1.0 } else { 0.0 });
+    faer::linalg::matmul::matmul(k.as_mut(), faer::Accum::Add, x.as_ref(), x.transpose(), 1.0, faer::Par::Seq);
+    let eigen = k.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+    let (q, lambda) = (eigen.U(), eigen.S().column_vector());
+    let y: Vec<f64> = matrix.y().iter().map(|v| v - y_mean).collect();
+    let qty: Vec<f64> = (0..n).map(|m| (0..n).map(|i| q[(i, m)] * y[i]).sum()).collect();
+    // The ones' direction is the intercept's, which no alpha shrinks (scikit-learn's
+    // `_find_smallest_angle`, then w = 0 there).
+    let ones: Option<usize> = fit_intercept
+        .then(|| (0..n).map(|m| ((0..n).map(|i| q[(i, m)]).sum::<f64>().abs(), m)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, m)| m))
+        .flatten();
+    Ok(alphas
+        .iter()
+        .map(|a| {
+            let d: Vec<f64> = (0..n).map(|m| if Some(m) == ones { 0.0 } else { 1.0 / (lambda[m] + a) }).collect();
+            let errors: f64 = (0..n)
+                .map(|i| {
+                    let c: f64 = (0..n).map(|m| q[(i, m)] * d[m] * qty[m]).sum();
+                    let g: f64 = (0..n).map(|m| q[(i, m)] * q[(i, m)] * d[m]).sum();
+                    (c / g).powi(2)
+                })
+                .sum();
+            errors / n as f64
+        })
+        .collect())
 }
 
 /// `RidgeCV`'s settings.
@@ -1114,6 +1207,8 @@ impl Default for RidgeCV {
 #[derive(Serialize, Deserialize)]
 struct RidgeCvLearned {
     alpha_: f64,
+    /// NaN with one row (no leave-one-out error), written as `null`.
+    #[serde(deserialize_with = "crate::metadata::dataset::stats::nan_if_null")]
     best_score_: f64,
     ridge: Value,
 }
@@ -1189,6 +1284,9 @@ impl Model for RidgeCV {
 
     fn try_load(&mut self, learned: Value, weights: &[u8], target: &str) -> Result<(), ModelError> {
         let l: RidgeCvLearned = serde_json::from_value(learned)?;
+        if !(l.alpha_.is_finite() && l.alpha_ > 0.0) {
+            return Err(crate::models::bad_learned(format!("alpha_ {} is not a number above 0", l.alpha_)));
+        }
         let mut ridge: Ridge = Ridge::new().fit_intercept(self.params.fit_intercept);
         ridge.params.alpha = l.alpha_;
         ridge.try_load(l.ridge, weights, target)?;
@@ -1262,7 +1360,7 @@ struct RidgeClassifierLearned {
     dtype: DataType,
 }
 
-/// The weighted sums of one pass over the rows, each feature minus its plain mean: Σw, Σw·x,
+/// The weighted sums of one pass over the rows, each feature minus its weighted mean: Σw, Σw·x,
 /// Σw·xxᵀ, and for each class Σw and Σw·x.
 struct ClassSums {
     total: f64,
@@ -1290,7 +1388,36 @@ fn fit_ridge_classifier(
     };
     let weight = |i: usize| of_class[y[i] as usize] * sample_weight.map_or(1.0, |w| f64::from(w[i]));
     let (p, k): (usize, usize) = (matrix.names.len(), classes.len());
-    let offset: Vec<f64> = if params.fit_intercept { matrix.means().0 } else { vec![0.0; p] };
+    let weighted: bool = params.class_weight.is_some() || sample_weight.is_some();
+    let offset: Vec<f64> = match (params.fit_intercept, weighted) {
+        (false, _) => vec![0.0; p],
+        (true, false) => matrix.means().0,
+        // The weighted means: centered on the plain ones, rows of weight 0 far away (1e10)
+        // left Σw·xxᵀ − (Σw·x)(Σw·x)ᵀ / Σw to cancel to 0. One more pass.
+        // Twice: a row of weight 0 at 1e27 puts the plain mean at 2.5e26, where the rows near
+        // 1e10 lose their digits, so the first pass only lands near the weighted rows.
+        (true, true) => {
+            let mut center: Vec<f64> = matrix.means().0;
+            for _ in 0..2 {
+                let parts = matrix.fold(&center, false, || (0.0, vec![0.0; p]), |(total, x), start, part| {
+                    for i in 0..part.nrows() {
+                        *total += weight(start + i);
+                    }
+                    for (j, sum) in x.iter_mut().enumerate() {
+                        *sum += col(part, j).iter().enumerate().map(|(i, v)| weight(start + i) * v).sum::<f64>();
+                    }
+                });
+                let (mut total, mut x): (f64, Vec<f64>) = (0.0, vec![0.0; p]);
+                for (t, part) in parts {
+                    total += t;
+                    x.iter_mut().zip(part).for_each(|(a, b)| *a += b);
+                }
+                let shift = |j: usize| if total > 0.0 { x[j] / total } else { 0.0 };
+                center = (0..p).map(|j| center[j] + shift(j)).collect();
+            }
+            center
+        }
+    };
     let size: usize = crate::models::design::CHUNK.min(matrix.rows().max(1));
     let zero = || {
         let sums = ClassSums {
@@ -1515,7 +1642,8 @@ impl RidgeClassifier {
     /// [`ModelError::NotFitted`] before `fit`, and a missing or non-number feature column.
     pub fn try_decision_function(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
         let z: Vec<Vec<f64>> = self.decision(dataset)?;
-        let names: &[String] = if z.len() == 1 { &self.classes_[1..] } else { &self.classes_ };
+        // One column: the last class (`classes_[1]`, or the only class of a one-class fit).
+        let names: &[String] = if z.len() == 1 { &self.classes_[self.classes_.len().saturating_sub(1)..] } else { &self.classes_ };
         let columns: Vec<Column> =
             names.iter().zip(z).map(|(class, scores)| Series::new(class.into(), scores).into()).collect();
         Ok(dataset.reshaped(DataFrame::new_infer_height(columns)?, |_| false))
@@ -1576,6 +1704,7 @@ impl Model for RidgeClassifier {
         let outputs: usize = if l.classes_.len() <= 2 { 1 } else { l.classes_.len() };
         let features: usize = l.feature_names_in_.len();
         if l.classes_.is_empty()
+            || features == 0
             || l.coef_.len() != outputs
             || l.intercept_.len() != outputs
             || l.coef_.iter().any(|row| row.len() != features)
@@ -1631,9 +1760,11 @@ impl Classifier for RidgeClassifier {
     /// highest score (the first one on a tie), like scikit-learn.
     fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError> {
         let z: Vec<Vec<f64>> = self.decision(dataset)?;
+        // A one-class fit predicts its class, as scikit-learn does.
+        let last: IdxSize = self.classes_.len().saturating_sub(1) as IdxSize;
         let picks: Vec<IdxSize> = (0..dataset.height())
             .map(|i| match z.as_slice() {
-                [only] => IdxSize::from(only[i] > 0.0),
+                [only] => IdxSize::from(only[i] > 0.0).min(last),
                 _ => (1..z.len()).fold(0, |best, k| if z[k][i] > z[best][i] { k } else { best }) as IdxSize,
             })
             .collect();
@@ -1650,7 +1781,7 @@ impl Classifier for RidgeClassifier {
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
         let y: &Series = dataset.column(target)?.as_materialized_series();
         let accuracy: f64 = crate::metrics::try_accuracy_score(y, &self.try_predict(dataset)?)?;
-        crate::metadata::models::score(self, dataset, IndexMap::from([("accuracy".to_string(), accuracy)]));
+        crate::metadata::models::score(self, dataset, target, IndexMap::from([("accuracy".to_string(), accuracy)]));
         Ok(accuracy)
     }
 }

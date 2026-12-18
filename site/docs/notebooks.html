@@ -4,7 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jupyter notebooks | rusmlai</title>
-  <meta name="description" content="Use rusmlai in Jupyter through the evcxr Rust kernel: HTML tables, interactive hoverable SVG charts, shared settings, and build tips.">
+  <meta name="description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/notebooks.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Jupyter notebooks | rusmlai">
+  <meta property="og:description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/notebooks.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/notebooks.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Jupyter notebooks, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Jupyter notebooks | rusmlai">
+  <meta name="twitter:description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/notebooks.png">
+  <meta name="twitter:image:alt" content="Jupyter notebooks, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -38,10 +54,13 @@
         <nav class="site-nav" aria-label="Primary">
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
-            <li><a href="index.html" aria-current="true">Guide</a></li>
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html" aria-current="page">Notebooks</a></li>
             <li><a href="data.html">Data</a></li>
             <li><a href="charts.html">Charts</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
             <li><a href="models.html">Models</a></li>
+            <li><a href="selection.html">Model selection</a></li>
             <li><a href="names.html">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
@@ -64,15 +83,9 @@
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
         <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html">Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
@@ -81,7 +94,7 @@
       <div class="axis" aria-hidden="true"></div>
       <p id="chapter-lead" class="intro">The <a href="https://github.com/evcxr/evcxr">evcxr</a> kernel compiles and runs Rust in JupyterLab one cell at a time. rusmlai detects the notebook runtime automatically: tables render as styled HTML and charts appear inline as hoverable SVGs.</p>
 
-      <section class="doc-section" aria-labelledby="install">
+<section class="doc-section" aria-labelledby="install">
         <h2 id="install">Install the kernel</h2>
 
         <h3 id="install-jupyter">Installing JupyterLab and evcxr</h3>
@@ -121,6 +134,10 @@ evcxr_jupyter --install</code></pre>
 
 let ds: Dataset = read_csv("train.csv");
 ds.describe();</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_csv("train.csv")
+df.describe()</code></pre>
 
         <h3 id="tables-methods">Inspection and OLS summaries</h3>
         <p><code>ds.head(n)</code>, <code>ds.tail(n)</code>, <code>ds.info()</code>, <code>ds.describe()</code>, <code>ds.metadata(&amp;[])</code>, and <code>OlsSummary</code> (from <code>linear_model.summary(&amp;train, target)</code>) all print plain text in terminals and styled HTML tables in Jupyter with identical Rust code.</p>
@@ -133,6 +150,9 @@ ds.describe();</code></pre>
         <p>Every <code>Figure</code> implements evcxr’s display protocol plus <code>Drop</code>: when a chart expression goes out of scope at the end of a cell—even when terminated by a semicolon—it emits inline SVG HTML so <code>&lt;title&gt;</code> tooltips appear when you hover any bar, violin, heatmap cell, or scatter point.</p>
         <pre><code class="rust">ds.boxplot("course", "exam_score", "")
     .title("Scores per course");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.boxplot(df, x="course", y="exam_score").set_title("Scores per course")</code></pre>
 
         <h3 id="charts-cells">One chart per cell and saving</h3>
         <p>Put each chart in its own cell so tweaking <code>.title()</code> or <code>.palette()</code> only re-evaluates that single cell. Unlike CLI binaries, notebook charts display inline rather than auto-saving to <code>metadata/plots/</code> unless you explicitly call <code>.save("chart.png")</code> or <code>.save("chart.svg")</code>.</p>
@@ -142,9 +162,12 @@ ds.describe();</code></pre>
         <h2 id="defaults">Defaults for the whole notebook</h2>
 
         <h3 id="defaults-global">Notebook-wide <code>set_theme</code>, <code>set_palette</code>, and <code>set_cache</code></h3>
-        <p>Because evcxr compiles each cell as a separate shared library, process-wide defaults use environment variables inside notebooks (<code>RUSMLAI_THEME</code>, <code>RUSMLAI_PALETTE</code>, <code>RUSMLAI_CACHE</code>). Call these once near the top of your notebook:</p>
+        <p>Because evcxr compiles each cell as a separate shared library, these defaults are kept in a small settings file of the kernel process, which every cell reads. The environment variables <code>RUSMLAI_THEME</code>, <code>RUSMLAI_PALETTE</code> and <code>RUSMLAI_CACHE</code> set them from a shell. Call these once near the top of your notebook:</p>
         <pre><code class="rust">set_theme("light");
 set_palette("colorblind");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.set_theme(style="whitegrid", palette="colorblind")</code></pre>
 
         <h3 id="defaults-override">Per-chart overrides</h3>
         <p>Settings chained onto an individual chart—such as <code>.theme("dark")</code> or <code>.palette("viridis")</code>—always override the notebook defaults for that figure alone.</p>
@@ -161,8 +184,7 @@ set_palette("colorblind");</code></pre>
       </section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="index.html"><small>Previous</small><span>Getting started</span></a>
-        <a class="next" href="data.html"><small>Next</small><span>Loading data</span></a>
+        <a href="index.html"><small>Previous</small><span>Getting started</span></a><a class="next" href="data.html"><small>Next</small><span>Loading data</span></a>
       </nav>
     </main>
   </div>
@@ -174,6 +196,7 @@ set_palette("colorblind");</code></pre>
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

@@ -14,7 +14,7 @@ use crate::{
     dataset::Dataset,
     error::{OrFatal, warn},
     models::{check, folds::Mt19937},
-    preprocess::{Exprs, PreprocessError, Transform, finite, one_of, scaler::normal_ppf},
+    preprocess::{Exprs, PreprocessError, Transform, numbers_finite, one_of, scaler::normal_ppf},
 };
 
 /// numpy's seed range, checked again in `try_fit`: a transformer read from a file ran no setter.
@@ -32,7 +32,11 @@ fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
         return vec![start];
     }
     let step: f64 = (stop - start) / (num - 1) as f64;
-    let mut out: Vec<f64> = (0..num).map(|i| i as f64 * step + start).collect();
+    let mut out: Vec<f64> = match step.is_finite() {
+        true => (0..num).map(|i| i as f64 * step + start).collect(),
+        // `stop - start` past the largest float: each point as a mix of the two ends.
+        false => (0..num).map(|i| lerp(start, stop, i as f64 / (num - 1) as f64)).collect(),
+    };
     out[num - 1] = stop;
     out
 }
@@ -40,6 +44,9 @@ fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
 /// numpy's `_lerp`: from the nearer end, so `t` of 0 or 1 gives an end exactly.
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
     let diff: f64 = b - a;
+    if !diff.is_finite() {
+        return a * (1.0 - t) + b * t; // b - a past the largest float
+    }
     if t >= 0.5 { b - diff * (1.0 - t) } else { a + diff * t }
 }
 
@@ -68,17 +75,14 @@ pub(crate) fn percentile(sorted: &[f64], q: f64, method: &str) -> f64 {
     lerp(at(index), at(index + 1.0), gamma)
 }
 
-/// A column's finite values, as `f64`, nulls and NaN left out.
-fn values(dataset: &Dataset, name: &str) -> Result<Vec<f64>, PreprocessError> {
+/// A column's values as `f64` (at `rows`, else all), nulls and NaN left out.
+fn values(dataset: &Dataset, name: &str, rows: Option<&[usize]>) -> Result<Vec<f64>, PreprocessError> {
     let column = dataset.column(name)?.strict_cast(&DataType::Float64)?; // "abc" fails, "1" reads as 1, as in scikit-learn
-    Ok(column.f64()?.iter().flatten().filter(|v| !v.is_nan()).collect())
-}
-
-/// `values` at the rows `rows`.
-fn take(dataset: &Dataset, name: &str, rows: &[usize]) -> Result<Vec<f64>, PreprocessError> {
-    let column = dataset.column(name)?.strict_cast(&DataType::Float64)?;
     let column = column.f64()?;
-    Ok(rows.iter().filter_map(|r| column.get(*r)).filter(|v| !v.is_nan()).collect())
+    Ok(match rows {
+        Some(rows) => rows.iter().filter_map(|r| column.get(*r)).filter(|v| !v.is_nan()).collect(),
+        None => column.iter().flatten().filter(|v| !v.is_nan()).collect(),
+    })
 }
 
 fn sorted(mut values: Vec<f64>) -> Vec<f64> {
@@ -144,6 +148,7 @@ pub struct KBinsDiscretizer {
     subsample: Option<usize>,
     random_state: u64,
     /// Each column's bin edges, from its smallest to its largest value, learned by `fit`.
+    #[serde(deserialize_with = "infinite_ends")]
     pub bin_edges_: IndexMap<String, Vec<f64>>,
     /// Each column's number of bins, learned by `fit` (fewer than `n_bins` when bins merged).
     pub n_bins_: IndexMap<String, usize>,
@@ -219,27 +224,35 @@ impl KBinsDiscretizer {
     }
 
     /// The edges of one column.
-    fn edges(&self, name: &str, values: Vec<f64>) -> Vec<f64> {
+    fn edges(&self, name: &str, values: Vec<f64>) -> Result<Vec<f64>, PreprocessError> {
         // k-means sums in row order, like scikit-learn; the quantiles need the sorted values.
         let unsorted: Vec<f64> = if self.strategy == "kmeans" { values.clone() } else { Vec::new() };
         let sorted: Vec<f64> = sorted(values);
         let (Some(&min), Some(&max)) = (sorted.first(), sorted.last()) else {
-            return vec![f64::NEG_INFINITY, f64::INFINITY];
+            return Ok(vec![f64::NEG_INFINITY, f64::INFINITY]);
         };
         if min == max {
             warn(format_args!("column '{name}' is constant and is replaced with 0"));
-            return vec![f64::NEG_INFINITY, f64::INFINITY];
+            return Ok(vec![f64::NEG_INFINITY, f64::INFINITY]);
         }
         let k: usize = self.n_bins;
+        // scikit-learn's KMeans: "n_samples=2 should be >= n_clusters=3".
+        if self.strategy == "kmeans" && sorted.len() < k {
+            return Err(PreprocessError::InvalidOption {
+                option: "n_bins",
+                value: k.to_string(),
+                expected: format!("at most the {} rows of column '{name}' with strategy \"kmeans\"", sorted.len()),
+            });
+        }
         let edges: Vec<f64> = match self.strategy.as_str() {
-            "uniform" => return linspace(min, max, k + 1),
+            "uniform" => return Ok(linspace(min, max, k + 1)),
             "quantile" => (linspace(0.0, 100.0, k + 1).into_iter())
                 .map(|q| percentile(&sorted, q, &self.quantile_method))
                 .collect(),
             _ => {
                 let centers: Vec<f64> = kmeans_1d(&unsorted, k);
                 let mut edges: Vec<f64> = vec![min];
-                edges.extend(centers.windows(2).map(|w| (w[0] + w[1]) * 0.5));
+                edges.extend(centers.windows(2).map(|w| w[0] * 0.5 + w[1] * 0.5)); // not (a + b) / 2: 1e308 + 1e308 is inf
                 edges.push(max);
                 edges
             }
@@ -255,7 +268,7 @@ impl KBinsDiscretizer {
                 "bins narrower than 1e-8 in column '{name}' are removed; consider fewer bins"
             ));
         }
-        kept
+        Ok(kept)
     }
 }
 
@@ -291,7 +304,23 @@ fn pairwise_sum(x: &[f64]) -> f64 {
 /// on the values minus their mean, each value to the center with the smallest ‖c‖² − 2·x·c
 /// (the first on a tie, so ties break as in scikit-learn), until the labels stop changing or
 /// the centers move less than 1e-4 of the variance. Returns the sorted centers.
+/// Bin edges read back from JSON, where serde_json wrote the -inf and inf of a constant
+/// column as `null`: a first `null` is -inf, any other inf (edges sort, so NaN never is one).
+fn infinite_ends<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, Vec<f64>>, D::Error> {
+    let map: IndexMap<String, Vec<Option<f64>>> = serde::Deserialize::deserialize(d)?;
+    let end = |(i, v): (usize, Option<f64>)| v.unwrap_or(if i == 0 { f64::NEG_INFINITY } else { f64::INFINITY });
+    Ok(map.into_iter().map(|(k, edges)| (k, edges.into_iter().enumerate().map(end).collect())).collect())
+}
+
 fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
+    // Squares of values past 1e154 (or below 1e-154) leave f64's range. The clusters are the
+    // same in any unit: in a power of two near the largest value, the arithmetic is as exact.
+    let largest: f64 = values.iter().fold(0.0, |m, v| f64::max(m, v.abs()));
+    if largest.is_finite() && (largest > 1e100 || (largest > 0.0 && largest < 1e-100)) {
+        let unit: f64 = 2f64.powi(largest.log2().floor() as i32);
+        let scaled: Vec<f64> = values.iter().map(|v| v / unit).collect();
+        return kmeans_1d(&scaled, k).into_iter().map(|c| c * unit).collect();
+    }
     let n: usize = values.len();
     let (min, max) = values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
     let mean: f64 = pairwise_sum(values) / n as f64;
@@ -318,9 +347,23 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
             sums[*label] += xi;
             counts[*label] += 1;
         }
+        // scikit-learn's `_relocate_empty_clusters`: each empty cluster takes the point farthest
+        // from its center, out of that point's cluster (the labels stay as they are).
+        let empty: Vec<usize> = (0..k).filter(|j| counts[*j] == 0).collect();
+        if !empty.is_empty() {
+            let far = |i: &usize| (x[*i] - centers[labels[*i]]).powi(2);
+            let mut order: Vec<usize> = (0..n).collect();
+            // ponytail: ties go to the last row. numpy's argpartition breaks them its own way:
+            // the last row agreed with numpy 2.5.4 about half the time on random ties (the
+            // first row 3%), and on [2, 1, 9, 0, 3]; an exact copy of its select would match all.
+            order.sort_by(|a, b| far(b).total_cmp(&far(a)).then(b.cmp(a)));
+            for (&j, &i) in empty.iter().zip(&order) {
+                (sums[labels[i]], counts[labels[i]]) = (sums[labels[i]] - x[i], counts[labels[i]] - 1);
+                (sums[j], counts[j]) = (x[i], 1);
+            }
+        }
         let mut shift: f64 = 0.0;
         for j in 0..k {
-            // ponytail: an empty cluster keeps its center; scikit-learn moves it to a far point.
             if counts[j] > 0 {
                 let new: f64 = sums[j] / counts[j] as f64;
                 shift += (new - centers[j]) * (new - centers[j]);
@@ -338,31 +381,43 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
 }
 
 impl Transform for KBinsDiscretizer {
+    fn reads_numbers(&self) -> bool {
+        true
+    }
+
     fn fitted_columns(&self) -> Vec<String> {
         self.bin_edges_.keys().cloned().collect()
     }
 
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        seed(self.random_state)?;
-        finite(dataset, "KBinsDiscretizer")?;
-        let n: usize = dataset.height();
-        // One draw of rows for every column, with replacement, as `resample` makes it.
-        let rows: Option<Vec<usize>> = self.subsample.filter(|s| n > *s).map(|s| {
-            let mut rng: Mt19937 = Mt19937::new(self.random_state);
-            (0..s).map(|_| rng.interval((n - 1) as u64) as usize).collect()
-        });
-        self.bin_edges_.clear();
-        self.n_bins_.clear();
-        for name in dataset.columns() {
-            let values: Vec<f64> = match &rows {
-                Some(rows) => take(dataset, &name, rows)?,
-                None => values(dataset, &name)?,
-            };
-            let edges: Vec<f64> = self.edges(&name, values);
-            self.n_bins_.insert(name.clone(), edges.len() - 1);
-            self.bin_edges_.insert(name, edges);
-        }
-        Ok(())
+        crate::preprocess::all_or_nothing(self, |this| {
+            seed(this.random_state)?;
+            numbers_finite(dataset, "KBinsDiscretizer")?;
+            let n: usize = dataset.height();
+            // One draw of rows for every column, with replacement, as `resample` makes it.
+            let rows: Option<Vec<usize>> = this.subsample.filter(|s| n > *s).map(|s| {
+                let mut rng: Mt19937 = Mt19937::new(this.random_state);
+                (0..s).map(|_| rng.interval((n - 1) as u64) as usize).collect()
+            });
+            this.bin_edges_.clear();
+            this.n_bins_.clear();
+            for name in dataset.columns() {
+                let values: Vec<f64> = values(dataset, &name, rows.as_deref())?;
+                let edges: Vec<f64> = this.edges(&name, values)?;
+                // Every bin narrower than 1e-8 leaves no bin: ordinal codes are all 0, as in
+                // scikit-learn, but one-hot would have no column (scikit-learn fails: IndexError).
+                if edges.len() < 2 && this.encode != "ordinal" {
+                    return Err(PreprocessError::InvalidOption {
+                        option: "encode",
+                        value: this.encode.clone(),
+                        expected: format!("\"ordinal\" or fewer bins: every bin of column '{name}' is narrower than 1e-8"),
+                    });
+                }
+                this.n_bins_.insert(name.clone(), edges.len() - 1);
+                this.bin_edges_.insert(name, edges);
+            }
+            Ok(())
+        })
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -471,8 +526,13 @@ fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
     if j == n - 1 || xp[j] == x {
         return fp[j];
     }
-    let slope: f64 = (fp[j + 1] - fp[j]) / (xp[j + 1] - xp[j]);
-    let y: f64 = slope * (x - xp[j]) + fp[j];
+    // A gap past the largest float is measured in halves.
+    let (gap, run): (f64, f64) = match (xp[j + 1] - xp[j]).is_finite() && (x - xp[j]).is_finite() {
+        true => (xp[j + 1] - xp[j], x - xp[j]),
+        false => (xp[j + 1] * 0.5 - xp[j] * 0.5, x * 0.5 - xp[j] * 0.5),
+    };
+    let slope: f64 = (fp[j + 1] - fp[j]) / gap;
+    let y: f64 = slope * run + fp[j];
     if y.is_nan() {
         let y: f64 = slope * (x - xp[j + 1]) + fp[j + 1];
         if y.is_nan() && fp[j] == fp[j + 1] { fp[j] } else { y }
@@ -559,50 +619,53 @@ impl QuantileTransformer {
 }
 
 impl Transform for QuantileTransformer {
+    fn reads_numbers(&self) -> bool {
+        true
+    }
+
     fn fitted_columns(&self) -> Vec<String> {
         self.quantiles_.keys().cloned().collect()
     }
 
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
-        seed(self.random_state)?;
-        finite(dataset, "QuantileTransformer")?;
-        let n: usize = dataset.height();
-        if let Some(s) = self.subsample.filter(|s| self.n_quantiles > *s) {
-            return Err(PreprocessError::InvalidOption {
-                option: "n_quantiles",
-                value: self.n_quantiles.to_string(),
-                expected: format!("at most subsample ({s}) quantiles"),
-            });
-        }
-        self.n_quantiles_ = self.n_quantiles.min(n).max(1);
-        self.references_ = linspace(0.0, 1.0, self.n_quantiles_);
-        let levels: Vec<f64> = self.references_.iter().map(|r| r * 100.0).collect();
-        // One draw of rows for every column, without replacement, as `resample` makes it.
-        let rows: Option<Vec<usize>> = self.subsample.filter(|s| *s < n).map(|s| {
-            let mut rows: Vec<usize> = (0..n).collect();
-            Mt19937::new(self.random_state).shuffle(&mut rows);
-            rows.truncate(s);
-            rows
-        });
-        self.quantiles_.clear();
-        for name in dataset.columns() {
-            let values: Vec<f64> = match &rows {
-                Some(rows) => take(dataset, &name, rows)?,
-                None => values(dataset, &name)?,
-            };
-            let sorted: Vec<f64> = sorted(values);
-            // scikit-learn warns and keeps NaN quantiles, so the column maps to NaN. Here no
-            // quantiles, because a saved NaN would read back as null.
-            if sorted.is_empty() {
-                crate::error::warn(format!("QuantileTransformer: column `{name}` has no number; it maps to NaN"));
+        crate::preprocess::all_or_nothing(self, |this| {
+            seed(this.random_state)?;
+            numbers_finite(dataset, "QuantileTransformer")?;
+            let n: usize = dataset.height();
+            if let Some(s) = this.subsample.filter(|s| this.n_quantiles > *s) {
+                return Err(PreprocessError::InvalidOption {
+                    option: "n_quantiles",
+                    value: this.n_quantiles.to_string(),
+                    expected: format!("at most subsample ({s}) quantiles"),
+                });
             }
-            let quantiles: Vec<f64> = match sorted.is_empty() {
-                true => Vec::new(),
-                false => levels.iter().map(|q| percentile(&sorted, *q, "linear")).collect(),
-            };
-            self.quantiles_.insert(name, quantiles);
-        }
-        Ok(())
+            this.n_quantiles_ = this.n_quantiles.min(n).max(1);
+            this.references_ = linspace(0.0, 1.0, this.n_quantiles_);
+            let levels: Vec<f64> = this.references_.iter().map(|r| r * 100.0).collect();
+            // One draw of rows for every column, without replacement, as `resample` makes it.
+            let rows: Option<Vec<usize>> = this.subsample.filter(|s| *s < n).map(|s| {
+                let mut rows: Vec<usize> = (0..n).collect();
+                Mt19937::new(this.random_state).shuffle(&mut rows);
+                rows.truncate(s);
+                rows
+            });
+            this.quantiles_.clear();
+            for name in dataset.columns() {
+                let values: Vec<f64> = values(dataset, &name, rows.as_deref())?;
+                let sorted: Vec<f64> = sorted(values);
+                // scikit-learn warns and keeps NaN quantiles, so the column maps to NaN. Here no
+                // quantiles, because a saved NaN would read back as null.
+                if sorted.is_empty() {
+                    crate::error::warn(format!("QuantileTransformer: column `{name}` has no number; it maps to NaN"));
+                }
+                let quantiles: Vec<f64> = match sorted.is_empty() {
+                    true => Vec::new(),
+                    false => levels.iter().map(|q| percentile(&sorted, *q, "linear")).collect(),
+                };
+                this.quantiles_.insert(name, quantiles);
+            }
+            Ok(())
+        })
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {

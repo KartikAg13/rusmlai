@@ -9,6 +9,7 @@ use crate::{
     error::OrFatal,
     metadata::dataset::{role::ColumnRole, stats::NumericStats},
     plot::{
+        own,
         VALUE,
         chart::{Body, Texts},
         error::PlotError,
@@ -414,12 +415,13 @@ fn compute_heatmap(
     let columns: Vec<&str> = [Some(x), Some(y), value].into_iter().flatten().collect();
     let keys: Vec<Expr> = unique([x, y]).into_iter().map(col).collect();
     let agg: Expr = match value {
-        Some(value) => estimator.expr(value),
+        Some(value) => estimator.expr(value, dataset.try_column_info(value).ok().filter(|i| i.dtype.is_integer()).map(|i| i.dtype.is_unsigned_integer())),
         None => len(),
     };
+    let value_name: String = own(dataset, VALUE);
     let grouped: DataFrame = rows(dataset, &columns)
         .group_by(keys)
-        .agg([agg.cast(DataType::Float64).alias(VALUE)])
+        .agg([agg.cast(DataType::Float64).alias(value_name.as_str())])
         .collect()?;
     let (x_labels, y_labels): (Vec<String>, Vec<String>) =
         (labels(dataset, &grouped, x)?, labels(dataset, &grouped, y)?);
@@ -428,7 +430,7 @@ fn compute_heatmap(
         slots(&grouped, Some(x), &x_labels)?
             .into_iter()
             .zip(slots(&grouped, Some(y), &y_labels)?);
-    for ((i, j), value) in cells.zip(f64s(&grouped, VALUE)?) {
+    for ((i, j), value) in cells.zip(f64s(&grouped, &value_name)?) {
         if let (Some(i), Some(j)) = (i, j) {
             grid[j][i] = value;
         }
@@ -448,22 +450,23 @@ const BAND: &str = "__rusmlai_band";
 fn compute_missing(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, PlotError> {
     let height: usize = dataset.metadata.height;
     let size: usize = height.div_ceil(BANDS).max(1);
-    let band: Expr = (col(ROW).cast(DataType::Float64) / lit(size as f64)).cast(DataType::Int64);
+    let (row, band_name): (String, String) = (own(dataset, ROW), own(dataset, BAND));
+    let band: Expr = (col(row.as_str()).cast(DataType::Float64) / lit(size as f64)).cast(DataType::Int64);
     let grouped: DataFrame = dataset
         .dataframe
         .clone()
         .lazy()
-        .with_row_index(ROW, None)
-        .group_by([band.alias(BAND)])
+        .with_row_index(row.as_str(), None)
+        .group_by([band.alias(band_name.as_str())])
         .agg(
             columns
                 .iter()
                 .map(|c| Ok(dataset.present(c)?.not().sum().cast(DataType::Float64).alias(c.as_str())))
                 .collect::<Result<Vec<Expr>, PlotError>>()?,
         )
-        .sort([BAND], SortMultipleOptions::default())
+        .sort([band_name.as_str()], SortMultipleOptions::default())
         .collect()?;
-    let bands: Vec<usize> = f64s(&grouped, BAND)?
+    let bands: Vec<usize> = f64s(&grouped, &band_name)?
         .into_iter()
         .map(|b| b as usize)
         .collect();
@@ -500,10 +503,13 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
                 .all(|v| v.is_finite());
             // Squares of values past 1e100 can overflow, a variance below 1e-100 underflows:
             // `pearson` scales those first.
-            let tame: bool = stats.min.abs().max(stats.max.abs()) < 1e100 && (stats.variance > 1e-100 || stats.min == stats.max);
+            // A mean far past the spread (1e16 beside a spread of 1) is not exact in float64.
+            let tame: bool = stats.min.abs().max(stats.max.abs()) < 1e100
+                && (stats.variance > 1e-100 || stats.min == stats.max)
+                && stats.mean.abs() < 1e6 * stats.variance.sqrt().max(f64::MIN_POSITIVE);
             // A constant column has no correlation: NaN, as in pandas, not its rounding error
             // divided by itself (the cached variance of one value repeated is not always 0).
-            (finite && tame && dataset.try_column_info(c).ok()?.null_count == 0)
+            (finite && tame && dataset.try_column_info(c).ok()?.missing_count == 0)
                 .then_some((stats.mean, if stats.min == stats.max { f64::NAN } else { stats.variance }))
         })
         .collect();
@@ -555,15 +561,47 @@ pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     // Each deviation over the largest one, so every term is in [-1, 1]: Σda² is in [1, n] at
     // any scale, where a square of 1e200 overflows and one of 1e-200 is 0. One root of the
     // product keeps a column's correlation with itself exactly 1.
+    let (near, _, mean, unit) = scaling();
     let centered = |c: &str| {
-        let d: Expr = present(c) - present(c).mean();
-        d.clone() / d.abs().max()
+        // From the minimum first: the mean of values near 1e16 is off by a unit, the mean of
+        // their distances from the smallest is not.
+        let near: Expr = near(&present(c));
+        unit(near.clone() - mean(near))
     };
     let constant = |c: &str| present(c).max().eq(present(c).min());
     let (da, db): (Expr, Expr) = (centered(a), centered(b));
     let (aa, bb): (Expr, Expr) = ((da.clone() * da.clone()).sum(), (db.clone() * db.clone()).sum());
     let r: Expr = (da * db).sum() / (aa * bb).sqrt();
     when(constant(a).or(constant(b))).then(lit(f64::NAN)).otherwise(r)
+}
+
+/// What `pearson` and the regplot line scale by: x − min times h (both exact), its factor h,
+/// a mean that stays finite where the sum overflows, and each value over the largest one (both
+/// sides times 2^600 for a subnormal largest one, whose inverse, which Polars multiplies by, is
+/// inf). h is 1/2 past 1e300, where x − min may overflow (and only there: half of 5e-324
+/// rounds to 0), and 2^600 for a range below 1e-250, whose mean is not a float ([0, 5e-324]).
+#[allow(clippy::type_complexity)]
+pub(crate) fn scaling() -> (fn(&Expr) -> Expr, fn(&Expr) -> Expr, fn(Expr) -> Expr, fn(Expr) -> Expr) {
+    fn h(f: &Expr) -> Expr {
+        let big: Expr = f.clone().max().abs().gt(lit(1e300)).or(f.clone().min().abs().gt(lit(1e300)));
+        // Above 0: a constant of 1e200 times 2^600 is inf, and inf − inf NaN (its regplot line
+        // went missing); a range this small and above 0 has only tiny values.
+        let range: Expr = f.clone().max() - f.clone().min();
+        let tiny: Expr = range.clone().gt(lit(0.0)).and(range.lt(lit(1e-250)));
+        when(big).then(lit(0.5)).when(tiny).then(lit(2f64.powi(600))).otherwise(lit(1.0))
+    }
+    fn near(f: &Expr) -> Expr {
+        f.clone() * h(f) - f.clone().min() * h(f)
+    }
+    fn mean(e: Expr) -> Expr {
+        crate::metadata::dataset::stats::ColumnStats::mean_of(&e)
+    }
+    fn unit(d: Expr) -> Expr {
+        let largest: Expr = d.clone().abs().max();
+        let up: Expr = when(largest.clone().lt(lit(1e-250))).then(lit(2f64.powi(600))).otherwise(lit(1.0));
+        (d * up.clone()) / (largest * up)
+    }
+    (near, h, mean, unit)
 }
 
 /// The old matrix: y labels on the left, x labels on top, rounded cells with numbers.
@@ -616,8 +654,12 @@ pub(crate) fn render_matrix(
         None if diverging => vec![theme.negative, theme.cell_mid, theme.bar],
         None => vec![theme.cell_low, theme.bar],
     };
-    let reach: f64 = vmin.abs().max(vmax.abs()).max(1e-12);
-    let span: f64 = (vmax - vmin).max(1e-12);
+    // Any span above 0 counts: a floor of 1e-12 gave 0 and 1e-15 one color.
+    let reach: f64 = match vmin.abs().max(vmax.abs()) {
+        r if r > 0.0 => r,
+        _ => 1.0,
+    };
+    let span: f64 = if vmax > vmin { vmax - vmin } else { 1.0 };
     let color = |v: f64| {
         let t: f64 = if diverging {
             0.5 + v / (2.0 * reach) // 0 sits in the middle stop

@@ -50,7 +50,9 @@ pub struct Chart {
 pub enum Body {
     /// `bar`, `count`, `describe_bar` and `missing`.
     Bar(PlotResult),
-    Pie(PlotResult),
+    /// The counts and the rows with a value: the cache keeps at most `MAX_GROUPS` groups,
+    /// so "Other" is the total minus the slices.
+    Pie(PlotResult, f64),
     /// `result` holds fine bins; `bins` is how many the chart draws.
     Hist {
         result: PlotResult,
@@ -76,10 +78,13 @@ pub enum Body {
         hue_labels: Vec<String>,
         points: Vec<(f64, f64, usize)>,
         rows: usize,
-        fit: Option<(f64, f64)>,
+        /// The fit line through (x0, y0) with its slope: y = y0 + slope·(x − x0). An
+        /// intercept alone lost the line near x = 1e16, where x̄ itself rounds by one.
+        fit: Option<(f64, f64, f64)>,
     },
     /// `kdeplot`: the fine bins of `hist`, smoothed at render.
-    Kde(PlotResult),
+    /// The fine bins, and the range each group's bins cover.
+    Kde(PlotResult, Vec<(f64, f64)>),
     /// `violinplot`: the cached boxes, and per `[x][hue]` a sampled density as (y, density).
     Violin {
         result: PlotResult,
@@ -117,7 +122,7 @@ impl Chart {
                 let per_category: bool = !matches!(self.name, "describe_bar" | "missing");
                 bar::render(texts, result, per_category, style)
             }
-            Body::Pie(result) => bar::render_pie(texts, result, style),
+            Body::Pie(result, total) => bar::render_pie(texts, result, *total, style),
             Body::Hist { result, bins } => dist::render_hist(texts, result, *bins, style),
             Body::Box(result) => dist::render_box(texts, result, style),
             Body::Strip {
@@ -133,7 +138,7 @@ impl Chart {
                 rows,
                 fit,
             } => xy::render_xy(self.name, texts, hue_labels, points, *rows, *fit, style),
-            Body::Kde(result) => density::render_kde(texts, result, style),
+            Body::Kde(result, ranges) => density::render_kde(texts, result, ranges, style),
             Body::Violin {
                 result,
                 shapes,
@@ -166,7 +171,7 @@ impl Chart {
                 !matches!(option, ".cmap" | ".xlim" | ".sample" | ".vline" | ".kde")
                     && (self.name == "countplot" || !matches!(option, ".percent" | ".stacked"))
             }
-            Body::Pie(_) => matches!(
+            Body::Pie(..) => matches!(
                 option,
                 ".title"
                     | ".subtitle"
@@ -223,7 +228,7 @@ impl Chart {
                         | ".kde"
                 ) && !(option == ".sample" && xy::is_line(self.name))
             }
-            Body::Kde(_) => matches!(
+            Body::Kde(..) => matches!(
                 option,
                 ".title"
                     | ".subtitle"
@@ -291,7 +296,7 @@ impl Chart {
     /// Category names: the x labels (pie slices), or the hue labels (empty without a hue).
     pub(crate) fn categories(&self, hue: bool) -> &[String] {
         match (&self.body, hue) {
-            (Body::Bar(result) | Body::Pie(result), _) => match (result, hue) {
+            (Body::Bar(result) | Body::Pie(result, _), _) => match (result, hue) {
                 (PlotResult::Series { labels, .. }, false) => labels,
                 (PlotResult::Clustered { x_labels, .. }, false) => x_labels,
                 (PlotResult::Clustered { hue_labels, .. }, true) => hue_labels,
@@ -302,7 +307,7 @@ impl Chart {
                     result: PlotResult::Hist { names, .. },
                     ..
                 }
-                | Body::Kde(PlotResult::Hist { names, .. }),
+                | Body::Kde(PlotResult::Hist { names, .. }, _),
                 true,
             ) if !self.texts.hue.is_empty() => names,
             (

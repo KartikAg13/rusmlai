@@ -884,8 +884,10 @@ impl Figure {
             };
             for &(name, color) in map {
                 known(".color_map", name, names)?;
-                s.color_map
-                    .push((name.to_string(), paint(".color_map", color, &current)?));
+                // A later color for a name replaces the earlier one, as in a dict.
+                let color: String = paint(".color_map", color, &current)?;
+                s.color_map.retain(|(n, _)| n != name);
+                s.color_map.push((name.to_string(), color));
             }
             Ok(())
         })

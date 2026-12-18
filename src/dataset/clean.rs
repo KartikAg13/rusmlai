@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    Column, DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, NULL, NamedFrom, SortMultipleOptions, UniqueKeepStrategy,
+    Column, DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, NULL, NamedFrom, Series, SortMultipleOptions, UniqueKeepStrategy,
     len, lit, when,
 };
 
@@ -16,7 +16,7 @@ use crate::{
     error::OrFatal,
     metadata::{
         Metadata,
-        dataset::{DatasetCache, info::ColumnInfo},
+        dataset::{DatasetCache, info::ColumnInfo, role::detect},
         plot::PlotCache,
     },
     models::folds::Mt19937,
@@ -71,6 +71,23 @@ impl Value {
             Value::Bool(v) => lit(*v),
         }
     }
+
+    /// The value in the type of a column of `dtype` when it fits there, so the column keeps its
+    /// type as in pandas: 0 into an int32 column stays int32, 0.1 into a float32 one float32.
+    /// Else (1.5 into whole numbers, text into numbers) the plain value, and Polars widens.
+    pub(super) fn lit_for(&self, dtype: &DataType) -> Expr {
+        match (self, dtype) {
+            // A whole float that fits keeps the column whole: 0.0 in an integer column, as
+            // pandas' nullable Int64 does, where float64 would round values past 2^53.
+            (Value::Float(v), d) if d.is_integer() && v.is_finite() && v.fract() == 0.0 && Series::new("".into(), [*v]).strict_cast(d).is_ok() => self.lit().cast(d.clone()),
+            (Value::Int(v), d) if d.is_integer() && Series::new("".into(), [*v]).strict_cast(d).is_ok() => self.lit().cast(d.clone()),
+            // Past float32's range, float64 (1e50 is inf in float32, and found the inf rows); cast,
+            // or Polars narrows a plain literal to the column's type all the same.
+            (Value::Float(v), DataType::Float32) if (*v as f32).is_infinite() && v.is_finite() => self.lit().cast(DataType::Float64),
+            (Value::Int(_) | Value::Float(_), d) if d.is_float() => self.lit().cast(d.clone()),
+            _ => self.lit(),
+        }
+    }
 }
 
 /// The Polars type of a pandas `astype` name.
@@ -94,14 +111,42 @@ fn dtype_of(name: &str) -> Result<DataType, DatasetError> {
 
 impl Dataset {
     /// `frame` as a dataset with this one's path (a step's result, or a model's output like
-    /// `predict_proba`); the columns `kept` says are unchanged keep their stats, the others
-    /// compute theirs on first use.
+    /// `predict_proba`); the columns `kept` says are unchanged keep their stats and role, the
+    /// others compute both on first use (an overwritten id column is no id).
     pub(crate) fn reshaped(&self, frame: DataFrame, kept: impl Fn(&str) -> bool) -> Dataset {
+        self.rebuilt(frame, kept, false)
+    }
+
+    /// `frame`, some of this dataset's rows (a filter, a sort, a draw): new stats, and each
+    /// column keeps its role (set by hand too), as a split does.
+    pub(crate) fn subset(&self, frame: DataFrame) -> Dataset {
+        self.rebuilt(frame, |_| false, true)
+    }
+
+    fn rebuilt(&self, frame: DataFrame, kept: impl Fn(&str) -> bool, roles: bool) -> Dataset {
+        // The roles to carry, found now if no one asked yet (as `split::take` does): from the
+        // stats, so a subset of a subset, which carries its roles, runs no stats pass.
+        let unknown: bool = self.metadata.dataset_cache.columns.values().any(|info| info.role.get().is_none());
+        if roles && unknown && let Err(e) = self.try_fill_stats() {
+            crate::error::warn(format_args!("the columns' roles could not be found: {e}"));
+        }
         let columns: IndexMap<String, Arc<ColumnInfo>> = (frame.columns().iter())
             .map(|c| {
                 let name: &str = c.name().as_str();
-                let info: Arc<ColumnInfo> = match (kept(name), self.metadata.dataset_cache.columns.get(name)) {
+                // A rewrite that changed nothing (`clip` inside the bounds, `ffill` with nothing
+                // to fill) keeps the stats and the role, set by hand too. A subset has new stats
+                // anyway, so it compares no column.
+                let same = || {
+                    !roles
+                        && self.column(name).is_ok_and(|old| {
+                            old.len() == c.len() && old.dtype() == c.dtype() && old.as_materialized_series().equals_missing(c.as_materialized_series())
+                        })
+                };
+                let info: Arc<ColumnInfo> = match (kept(name) || same(), self.metadata.dataset_cache.columns.get(name)) {
                     (true, Some(info)) if info.dtype == *c.dtype() => Arc::clone(info),
+                    (false, Some(info)) if roles && info.dtype == *c.dtype() => {
+                        Arc::new(ColumnInfo::new(c).with_role(info.role.get().copied()))
+                    }
                     _ => Arc::new(ColumnInfo::new(c)),
                 };
                 (name.to_string(), info)
@@ -159,6 +204,21 @@ impl Dataset {
         self.dataframe.clone().lazy()
     }
 
+    /// For the time columns among `keys`: each as its integer, and the cast back. Polars'
+    /// streaming group_by on a duration key of 40 rows or more panics ("entered unreachable
+    /// code", hot_groups/row_encoded.rs), so a group_by takes the integers.
+    pub(crate) fn time_keys(&self, keys: &[&str]) -> Result<(Vec<Expr>, Vec<Expr>), DatasetError> {
+        let (mut integers, mut back): (Vec<Expr>, Vec<Expr>) = (Vec::new(), Vec::new());
+        for key in keys {
+            let dtype: &DataType = self.column(key)?.dtype();
+            if dtype.is_temporal() {
+                integers.push(col(*key).to_physical());
+                back.push(col(*key).cast(dtype.clone()));
+            }
+        }
+        Ok((integers, back))
+    }
+
     /// Whether a value of `name` is there: not null, and not NaN in a float column (pandas'
     /// `notna`).
     pub(crate) fn present(&self, name: &str) -> Result<Expr, DatasetError> {
@@ -183,9 +243,22 @@ impl Dataset {
 
     /// `name` with NaN as null, so Polars skips it where pandas skips NaN.
     pub(super) fn value(&self, name: &str) -> Result<Expr, DatasetError> {
-        Ok(match self.column(name)?.dtype().is_float() {
-            true => col(name).fill_nan(lit(NULL).cast(DataType::Float64)),
+        // The null in the column's own type, so a Float32 column stays Float32.
+        let dtype: &DataType = self.column(name)?.dtype();
+        Ok(match dtype.is_float() {
+            true => col(name).fill_nan(lit(NULL).cast(dtype.clone())),
             false => col(name),
+        })
+    }
+
+    /// [`Dataset::value`] to order or rank by: -0.0 is 0.0, one value as in pandas (Polars'
+    /// sort puts -0.0 first). Polars drops a `+ 0.0`, so the zero is written out.
+    pub(super) fn key(&self, name: &str) -> Result<Expr, DatasetError> {
+        let v: Expr = self.value(name)?;
+        let dtype: &DataType = self.column(name)?.dtype();
+        Ok(match dtype.is_float() {
+            true => when(v.clone().eq(lit(0.0))).then(lit(0.0).cast(dtype.clone())).otherwise(v),
+            false => v,
         })
     }
 
@@ -219,7 +292,7 @@ impl Dataset {
             keep = keep.and(self.present(&name)?);
         }
         let frame: DataFrame = self.lazy().filter(keep).collect()?;
-        Ok(self.reshaped(frame, |_| false))
+        Ok(self.subset(frame))
     }
 
     /// Missing values (null, or NaN in a float column) filled, one value per column. A whole
@@ -250,7 +323,7 @@ impl Dataset {
 
     /// [`Dataset::fillna`], or the unknown column, or a value of the wrong kind.
     pub fn try_fillna(&self, values: &[(&str, Value)]) -> Result<Dataset, DatasetError> {
-        let mut filled: Vec<Expr> = Vec::new();
+        let (mut filled, mut changed): (Vec<Expr>, Vec<&str>) = (Vec::new(), Vec::new());
         for (name, value) in values {
             // Only the passes with something to fill: Polars keeps the null count, and a NaN
             // test reads the column without writing it.
@@ -258,16 +331,19 @@ impl Dataset {
             let float: bool = matches!(column.dtype(), DataType::Float32 | DataType::Float64);
             let nans: bool = float && column.as_materialized_series().is_nan().is_ok_and(|nan| nan.any());
             let mut expr: Expr = col(*name);
-            if column.null_count() > 0 {
-                expr = expr.fill_null(value.lit());
-            }
+            // NaN first becomes null, so one fill takes any value: Polars' `fill_nan` takes no
+            // text or boolean, which pandas' fillna("missing") puts in a float column.
             if nans {
-                expr = expr.fill_nan(value.lit());
+                expr = expr.fill_nan(lit(NULL).cast(column.dtype().clone()));
             }
-            filled.push(expr.alias(*name));
+            if column.null_count() == 0 && !nans {
+                continue; // nothing to fill: the column keeps its stats and role
+            }
+            filled.push(expr.fill_null(value.lit_for(column.dtype())).alias(*name));
+            changed.push(name);
         }
         let frame: DataFrame = self.lazy().with_columns(filled).collect()?;
-        Ok(self.reshaped(frame, |c| !values.iter().any(|(name, _)| *name == c)))
+        Ok(self.reshaped(frame, |c| !changed.contains(&c)))
     }
 
     /// Columns changed to another type: `"int64"`, `"int32"`, `"float64"`, `"float32"`,
@@ -313,8 +389,9 @@ impl Dataset {
             cast.push(match *dtype {
                 // numpy's bool is Python's truth: empty text and 0 are false, a missing value (NaN) true.
                 "bool" => {
-                    let truth: Expr = match source.is_string() {
-                        true => col(*name).str().len_bytes().gt(lit(0)),
+                    // A category (`cut`) is its text, as pandas reads a Categorical of strings.
+                    let truth: Expr = match source.is_string() || source.is_categorical() || source.is_enum() {
+                        true => col(*name).cast(DataType::String).str().len_bytes().gt(lit(0)),
                         false => col(*name).strict_cast(DataType::Boolean),
                     };
                     when(self.present(name)?).then(truth).otherwise(lit(true))
@@ -330,11 +407,19 @@ impl Dataset {
                     return Err(refuse("\"bool\" (pandas' \"boolean\" takes the numbers 0 and 1 only)"));
                 }
                 "Int64" | "Int32" | "boolean" => v.strict_cast(to),
+                // Polars casts no duration to text: `as_text` below, on the result.
+                _ if to.is_string() && matches!(source, DataType::Duration(_)) => col(*name),
                 _ => col(*name).strict_cast(to),
             }
             .alias(*name));
         }
-        let frame: DataFrame = self.lazy().with_columns(cast).collect()?;
+        let mut frame: DataFrame = self.lazy().with_columns(cast).collect()?;
+        for (name, dtype) in types {
+            if dtype_of(dtype)?.is_string() && matches!(self.column(name)?.dtype(), DataType::Duration(_)) {
+                let text: Column = crate::utils::as_text(self.column(name)?)?;
+                frame.with_column(text)?;
+            }
+        }
         Ok(self.reshaped(frame, |c| !types.iter().any(|(name, _)| *name == c)))
     }
 
@@ -374,7 +459,26 @@ impl Dataset {
         frame.set_column_names(&self.columns().iter().map(|c| renamed(c)).collect::<Vec<String>>())?;
         let mut columns: IndexMap<String, Arc<ColumnInfo>> = IndexMap::new();
         for (name, info) in &self.metadata.dataset_cache.columns {
-            columns.insert(renamed(name), Arc::clone(info));
+            // A role not found yet depends on the name: the copy finds its own, so inspecting one
+            // table never decides the other's role.
+            let new: String = renamed(name);
+            let info: Arc<ColumnInfo> = match (new != *name, info.role.get()) {
+                (true, None) => Arc::new(info.with_role(None)),
+                // A role that detection gives (not one set by hand) was read from the old name:
+                // the copy gets the one its new name gives, whether or not it was read before.
+                // A subset carries its parent's role without stats: they are computed here.
+                (true, Some(role)) => {
+                    let stats: &crate::metadata::dataset::stats::ColumnStats = info.ensure_stats(self.column(name)?)?;
+                    let (dtype, nulls, rows): (&DataType, usize, usize) = (&info.dtype, info.missing_count, self.metadata.height);
+                    let renamed_role = detect(&new, dtype, nulls, rows, stats);
+                    match *role == detect(name, dtype, nulls, rows, stats) && renamed_role != *role {
+                        true => Arc::new(info.with_role(Some(renamed_role))),
+                        false => Arc::clone(info),
+                    }
+                }
+                _ => Arc::clone(info),
+            };
+            columns.insert(new, info);
         }
         let mut metadata: Metadata = self.metadata.clone();
         metadata.dataset_cache = DatasetCache::new(columns);
@@ -382,7 +486,8 @@ impl Dataset {
         Ok(Dataset::from_parts(frame, metadata))
     }
 
-    /// The rows where `condition`, a Polars expression, is true (a null counts as false).
+    /// The rows where `condition`, a Polars expression, is true (a null counts as false, but in
+    /// `!=` on a float column, where it differs as NaN does).
     /// (pandas: `df[df["age"] > 21]`, or `df.query("age > 21")`)
     ///
     /// ```
@@ -410,8 +515,38 @@ impl Dataset {
 
     /// [`Dataset::query`], or why Polars could not run the condition.
     pub fn try_query(&self, condition: Expr) -> Result<Dataset, DatasetError> {
-        let frame: DataFrame = self.lazy().filter(condition).collect()?;
-        Ok(self.reshaped(frame, |_| false))
+        let frame: DataFrame = self.lazy().filter(self.nan_compares_false(condition)?).collect()?;
+        Ok(self.subset(frame))
+    }
+
+    /// `condition` with pandas' comparisons of NaN: false, except `!=`, which is true. Polars
+    /// orders NaN above every number, so `x > 2.0` kept NaN rows.
+    // ponytail: the six comparison operators only; `is_between` and `is_in` keep Polars' order.
+    fn nan_compares_false(&self, condition: Expr) -> Result<Expr, DatasetError> {
+        use polars::prelude::Operator;
+        let lazy: LazyFrame = self.lazy();
+        Ok(condition.try_map_expr(|e| {
+            let Expr::BinaryExpr { left, op, right } = &e else { return Ok(e) };
+            let compares: bool = matches!(op, Operator::Eq | Operator::NotEq | Operator::Lt | Operator::LtEq | Operator::Gt | Operator::GtEq);
+            if !compares {
+                return Ok(e);
+            }
+            let sides: [Expr; 2] = [left.as_ref().clone(), right.as_ref().clone()];
+            // A side that is not one top-level column (a selector, `element()`): Polars' own order.
+            let Ok(schema) = lazy.clone().select([sides[0].clone().alias("l"), sides[1].clone().alias("r")]).collect_schema() else {
+                return Ok(e);
+            };
+            let floats: [bool; 2] = ["l", "r"].map(|side| schema.get(side).is_some_and(|t| t.is_float()));
+            let nan: Option<Expr> = (sides.into_iter().zip(floats)).filter(|(_, float)| *float).map(|(side, _)| side.is_nan()).reduce(Expr::or);
+            Ok(match (nan, op) {
+                (None, _) => e,
+                // A null in a float column is missing as NaN is, so it differs too: Polars' null
+                // would drop the row.
+                (Some(nan), Operator::NotEq) => e.or(nan).fill_null(lit(true)),
+                // False, never null, so a negation of it keeps the row as pandas does.
+                (Some(nan), _) => e.and(nan.not()).fill_null(lit(false)),
+            })
+        })?)
     }
 
     /// The rows that are not repeats of an earlier row (`keep = "first"`, pandas' default), of
@@ -455,12 +590,21 @@ impl Dataset {
                 });
             }
         };
+        // No column: nothing to compare, and Polars' empty select would forget the rows.
+        if self.width() == 0 {
+            return Ok(self.subset(self.dataframe.clone()));
+        }
+        let columns: Vec<String> = self.columns();
         // NaN and null are one missing key, as in pandas: a float key is compared with NaN as null.
         let (mut by, mut keys): (Vec<Expr>, Vec<Expr>) = (Vec::new(), Vec::new());
         for (i, name) in self.names(subset)?.iter().enumerate() {
             match self.column(name)?.dtype().is_float() {
                 true => {
-                    let key: String = format!("\0key{i}");
+                    // A name no column has (a column may be called "\0key0" itself).
+                    let mut key: String = format!("\0key{i}");
+                    while columns.contains(&key) {
+                        key.push('\0');
+                    }
                     keys.push(self.value(name)?.alias(key.as_str()));
                     by.push(col(key));
                 }
@@ -471,7 +615,7 @@ impl Dataset {
             .unique_stable_generic(Some(by), strategy)
             .select(self.columns().into_iter().map(col).collect::<Vec<Expr>>())
             .collect()?;
-        Ok(self.reshaped(frame, |_| false))
+        Ok(self.subset(frame))
     }
 
     /// `n` rows drawn without replacement, in the order drawn: the rows pandas draws with the
@@ -516,7 +660,7 @@ impl Dataset {
         Mt19937::new(random_state).shuffle(&mut order);
         let picked: IdxCa = IdxCa::new("".into(), &order[..n]);
         let frame: DataFrame = self.dataframe.take(&picked)?;
-        Ok(self.reshaped(frame, |_| false))
+        Ok(self.subset(frame))
     }
 
     /// The rows sorted by the columns `by`, each ascending or not (`ascending`: one value for
@@ -552,7 +696,7 @@ impl Dataset {
 
     /// [`Dataset::sort_values`], or an unknown column, or `ascending` of another length.
     pub fn try_sort_values(&self, by: &[&str], ascending: &[bool]) -> Result<Dataset, DatasetError> {
-        let names: Vec<String> = self.names(by)?;
+        let names: Vec<String> = if by.is_empty() { Vec::new() } else { self.names(by)? };
         let descending: Vec<bool> = match ascending.len() {
             0 => vec![false; names.len()],
             1 => vec![!ascending[0]; names.len()],
@@ -565,6 +709,9 @@ impl Dataset {
                 });
             }
         };
+        if by.is_empty() {
+            return Ok(self.reshaped(self.dataframe.clone(), |_| true)); // no column to sort by, as in pandas: the rows as they are
+        }
         let options: SortMultipleOptions = SortMultipleOptions {
             nulls_last: vec![true; names.len()],
             descending,
@@ -572,9 +719,9 @@ impl Dataset {
             ..Default::default()
         };
         // NaN sorts as a missing value, last, as in pandas (Polars puts it above every number).
-        let exprs: Vec<Expr> = names.iter().map(|name| self.value(name)).collect::<Result<_, _>>()?;
+        let exprs: Vec<Expr> = names.iter().map(|name| self.key(name)).collect::<Result<_, _>>()?;
         let frame: DataFrame = self.lazy().sort_by_exprs(exprs, options).collect()?;
-        Ok(self.reshaped(frame, |_| false))
+        Ok(self.subset(frame))
     }
 
     /// How many rows hold each value of `column`, most first, as a dataset of two columns:
@@ -618,16 +765,20 @@ impl Dataset {
         while name == column {
             name.push('_');
         }
-        let n: Expr = col("\0count").cast(DataType::Float64);
+        let count: &str = crate::utils::count_name(column);
+        let n: Expr = col(count).cast(DataType::Float64);
+        let (integers, back): (Vec<Expr>, Vec<Expr>) = self.time_keys(&[column])?;
         let counted: LazyFrame = (self.lazy())
             .filter(present)
+            .with_columns(integers)
             .group_by_stable([col(column)])
-            .agg([len().alias("\0count")])
+            .agg([len().alias(count)])
+            .with_columns(back)
             .sort_by_exprs(
-                [col("\0count")],
+                [col(count)],
                 SortMultipleOptions { descending: vec![true], maintain_order: true, ..Default::default() },
             )
-            .select([col(column), if normalize { n.clone() / n.sum() } else { col("\0count") }.alias(name)]);
+            .select([col(column), if normalize { n.clone() / n.sum() } else { col(count) }.alias(name)]);
         let frame: DataFrame = counted.collect()?;
         Ok(self.reshaped(frame, |_| false))
     }
@@ -727,8 +878,10 @@ mod tests {
         assert_eq!(cells(described, "n")[1..3], ["3", "2.0000"]);
         let info: String = ds.try_info().unwrap().to_string();
         assert_eq!([cells(info.clone(), "one")[2].as_str(), cells(info, "all")[2].as_str()], ["1", "0"]);
-        // The cached stats keep NaN, for the target checks.
-        assert!(ds.try_numeric_stats("one").unwrap().mean.is_nan());
+        // The cached stats skip NaN too, and count it missing (pandas: mean 5, isna().sum() 2).
+        assert_eq!(ds.try_numeric_stats("one").unwrap().mean, 5.0);
+        let info = ds.try_column_info("one").unwrap();
+        assert_eq!((info.null_count, info.missing_count), (0, 2));
     }
 
     #[test]

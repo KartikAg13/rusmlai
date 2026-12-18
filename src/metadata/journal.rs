@@ -112,6 +112,8 @@ fn chart(run: &Run) -> String {
     let figure: Option<Figure> = if lines.iter().any(|(_, line)| line.len() >= 2) {
         let top: f64 = (lines.iter().flat_map(|(_, line)| line))
             .fold(f64::MIN_POSITIVE, |top, point| top.max(point.1));
+        // A deviance (Poisson, Gamma, Tweedie) can be below 0: then from its lowest point.
+        let low: f64 = (lines.iter().flat_map(|(_, line)| line)).fold(0.0, |low, point| low.min(point.1));
         let two: bool = lines.iter().any(|(name, _)| *name == "validation");
         let (names, lines): (Vec<String>, Vec<Vec<(f64, f64)>>) =
             lines.into_iter().map(|(n, l)| (n.to_string(), l)).unzip();
@@ -123,7 +125,11 @@ fn chart(run: &Run) -> String {
         line_figure("round", "loss", hue, names, &lines, None)
             .ok()
             // From 0, so the drop reads at its true size: 41.2 to 40.1 is 3%, not a cliff.
-            .map(|fig| fig.title("Loss per round").ylim(0.0, top))
+            // Not when top − low overflows (losses of ±1e308), which `ylim` refuses.
+            .map(|fig| match (top - low).is_finite() {
+                true => fig.title("Loss per round").ylim(low, top.max(low + f64::MIN_POSITIVE)),
+                false => fig.title("Loss per round"),
+            })
     } else {
         let scores: Vec<(&str, f64)> = [("train", run.train), ("test", run.test)]
             .into_iter()
@@ -141,6 +147,7 @@ fn chart(run: &Run) -> String {
         let body: Body = Body::Bar(PlotResult::Series {
             labels: scores.iter().map(|s| s.0.to_string()).collect(),
             values: scores.iter().map(|s| s.1).collect(),
+            rest: 0.0,
         });
         let chart: Chart = Chart {
             name: "bar",

@@ -47,6 +47,26 @@ impl Model for Box<dyn AnyModel> {
         (**self).target()
     }
 
+    fn cant_save(&self) -> Option<ModelError> {
+        (**self).cant_save()
+    }
+
+    fn picks_columns(&self) -> bool {
+        (**self).picks_columns()
+    }
+
+    fn checks_own_rows(&self) -> bool {
+        (**self).checks_own_rows()
+    }
+
+    fn prep_state(&self) -> Result<Option<Value>, ModelError> {
+        (**self).prep_state()
+    }
+
+    fn try_restore_prep(&mut self, state: Value) -> Result<(), ModelError> {
+        (**self).try_restore_prep(state)
+    }
+
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         (**self).try_train(dataset, target)
     }
@@ -120,6 +140,8 @@ struct Stack {
     estimators_: Vec<Box<dyn AnyModel>>,
     final_estimator_: Option<Box<dyn AnyModel>>,
     stack_method_: Vec<String>,
+    /// The target's classes, sorted: the numbers `"predict"` of a text target becomes.
+    classes: Vec<String>,
     feature_names_in_: Vec<String>,
     target: Option<String>,
 }
@@ -135,6 +157,7 @@ impl Stack {
             estimators_: Vec::new(),
             final_estimator_: None,
             stack_method_: Vec::new(),
+            classes: Vec::new(),
             feature_names_in_: Vec::new(),
             target: None,
         }
@@ -170,6 +193,9 @@ impl Stack {
             });
         }
         self.cv.check()?;
+        // A `Pipeline` picks its own columns after its steps; the others train without the
+        // identifier and constant ones.
+        let whole: &Dataset = dataset;
         let reduced: Option<Dataset> = trainable(dataset, target)?;
         let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
         let methods: Vec<String> = self.estimators.iter().map(|(_, m)| self.method(m.as_ref())).collect();
@@ -178,6 +204,7 @@ impl Stack {
         let trained: Vec<(Dataset, Box<dyn AnyModel>)> = THREAD_POOL.install(|| {
             (self.estimators.par_iter().zip(&methods))
                 .map(|((_, model), method)| {
+                    let dataset: &Dataset = if model.picks_columns() { whole } else { dataset };
                     let (columns, full) = rayon::join(
                         || oof(model, dataset, target, cv, method),
                         || {
@@ -190,8 +217,10 @@ impl Stack {
                 .collect::<Result<_, ModelError>>()
         })?;
         let (columns, fitted): (Vec<Dataset>, Vec<Box<dyn AnyModel>>) = trained.into_iter().unzip();
-        self.feature_names_in_ = dataset.columns().into_iter().filter(|c| c != target).collect();
-        let mut meta: DataFrame = self.meta(columns, dataset)?;
+        // The frame `meta` reads passthrough columns from, so a left-out column is not one.
+        let feature_names_in_: Vec<String> = dataset.columns().into_iter().filter(|c| c != target).collect();
+        let classes: Vec<String> = label_target(dataset, target).map(|l| l.0).unwrap_or_default();
+        let mut meta: DataFrame = self.meta(columns, &methods, dataset, &feature_names_in_, &classes)?;
         // The target under a name no column has, so a model named like the target keeps its
         // column (scikit-learn passes y apart).
         let mut inner: String = target.to_string();
@@ -202,6 +231,8 @@ impl Stack {
         let mut last: Box<dyn AnyModel> = crate::models::fresh(&self.final_estimator);
         last.try_train(&Dataset::new(meta, ""), &inner)?;
         (self.estimators_, self.final_estimator_, self.stack_method_) = (fitted, Some(last), methods);
+        self.classes = classes;
+        self.feature_names_in_ = feature_names_in_;
         self.target = Some(target.into());
         Ok(())
     }
@@ -209,10 +240,10 @@ impl Stack {
     /// The final model's input: each model's columns (one for a prediction or the second
     /// class of two, else one per class, named `{model}_{class}`), then with `passthrough`
     /// the features themselves.
-    fn meta(&self, outputs: Vec<Dataset>, dataset: &Dataset) -> Result<DataFrame, ModelError> {
+    fn meta(&self, outputs: Vec<Dataset>, methods: &[String], dataset: &Dataset, features: &[String], classes: &[String]) -> Result<DataFrame, ModelError> {
         let height: usize = dataset.height();
         let mut columns: Vec<Column> = Vec::new();
-        for ((name, _), output) in self.estimators.iter().zip(outputs) {
+        for (((name, model), output), method) in self.estimators.iter().zip(outputs).zip(methods) {
             let frame: DataFrame = output.into_dataframe();
             let all: &[Column] = frame.columns();
             let kept: &[Column] = if all.len() == 2 { &all[1..] } else { all };
@@ -222,18 +253,28 @@ impl Stack {
                 } else {
                     format!("{name}_{}", column.name())
                 };
-                columns.push(column.clone().with_name(label.into()));
+                let taken: bool = columns.iter().any(|c| c.name() == label.as_str());
+                let expected: &str = "model names that don't run into another model's name and class";
+                crate::models::rule(!taken, "add", format!("models whose outputs are both named '{label}'"), expected)?;
+                // A classifier's predicted label goes to the final model as its class's place,
+                // as scikit-learn's label encoding does: text or numbers, so renaming the classes
+                // 0, 1 to 10, 100 changes nothing.
+                let column: Column = match method == "predict" && model.is_classifier() && !classes.is_empty() {
+                    true => {
+                        let text: Column = crate::utils::as_text(column)?;
+                        let places: Vec<Option<f64>> = text.str()?.iter().map(|v| v.and_then(|v| classes.iter().position(|c| c == v)).map(|i| i as f64)).collect();
+                        Column::new(column.name().clone(), places)
+                    }
+                    false => column.clone(),
+                };
+                columns.push(column.with_name(label.into()));
             }
         }
         if self.passthrough {
-            for feature in &self.feature_names_in_ {
-                if columns.iter().any(|c| c.name() == feature) {
-                    return Err(ModelError::InvalidSetting {
-                        setting: "passthrough",
-                        value: format!("a model whose columns are named like the feature '{feature}'"),
-                        expected: "model names that are not feature names, with passthrough(true)",
-                    });
-                }
+            for feature in features {
+                let taken: bool = columns.iter().any(|c| c.name() == feature);
+                let value: String = format!("a model whose columns are named like the feature '{feature}'");
+                crate::models::rule(!taken, "passthrough", value, "model names that are not feature names, with passthrough(true)")?;
                 columns.push(dataset.column(feature)?.clone());
             }
         }
@@ -249,7 +290,7 @@ impl Stack {
                 .map(|(model, method)| model.try_predict_method(dataset, method))
                 .collect::<Result<_, ModelError>>()
         })?;
-        Ok(Dataset::new(self.meta(outputs, dataset)?, ""))
+        Ok(Dataset::new(self.meta(outputs, &self.stack_method_, dataset, &self.feature_names_in_, &self.classes)?, ""))
     }
 
     fn final_output(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -271,28 +312,61 @@ impl Stack {
         Value::Object(params)
     }
 
+    /// Sets what `params()` gave back, on a copy, so an error changes nothing: every key is a
+    /// model of the stack (its settings under its own name) or a setting of the stack.
     fn set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        for (name, model) in &mut self.estimators {
-            if let Some(inner) = params.get(name.as_str()).and_then(|p| p.get("params")) {
-                model.try_set_params(inner.clone())?;
+        let given: &Map<String, Value> = params.as_object().ok_or_else(|| bad_learned("a stack's settings are not a JSON object".into()))?;
+        let mut next: Stack = self.clone();
+        for (key, value) in given {
+            match key.as_str() {
+                "cv" => {
+                    let cv: Cv = serde_json::from_value(value.clone())?;
+                    cv.check()?;
+                    next.cv = cv;
+                }
+                "stack_method" => {
+                    let method: String = serde_json::from_value(value.clone())?;
+                    let methods: [&str; 4] = ["auto", "predict_proba", "decision_function", "predict"];
+                    let expected: &str = "\"auto\", \"predict_proba\", \"decision_function\" or \"predict\"";
+                    crate::models::rule(methods.contains(&method.as_str()), "stack_method", &method, expected)?;
+                    next.stack_method = method;
+                }
+                "passthrough" => next.passthrough = serde_json::from_value(value.clone())?,
+                "final_estimator" => set_named(&mut next.final_estimator, value)?,
+                name => match next.estimators.iter_mut().find(|(own, _)| own == name) {
+                    Some((_, model)) => set_named(model, value)?,
+                    None => crate::models::rule(false, "params", name, "a model of the stack, final_estimator, cv, stack_method or passthrough")?,
+                },
             }
         }
-        if let Some(inner) = params.get("final_estimator").and_then(|p| p.get("params")) {
-            self.final_estimator.try_set_params(inner.clone())?;
-        }
-        if let Some(cv) = params.get("cv") {
-            let cv: Cv = serde_json::from_value(cv.clone())?;
-            cv.check()?;
-            self.cv = cv;
-        }
-        if let Some(method) = params.get("stack_method") {
-            self.stack_method = serde_json::from_value(method.clone())?;
-        }
-        if let Some(passthrough) = params.get("passthrough") {
-            self.passthrough = serde_json::from_value(passthrough.clone())?;
-        }
+        *self = next;
         Ok(())
     }
+
+    /// Unfitted, as scikit-learn's `clone`: the models it holds are the settings, not fits.
+    fn forget(&mut self) {
+        (self.estimators_, self.final_estimator_, self.stack_method_) = (Vec::new(), None, Vec::new());
+        (self.feature_names_in_, self.target, self.classes) = (Vec::new(), None, Vec::new());
+    }
+
+    /// scikit-learn's rule: a classifier stack holds classifiers, a regressor stack regressors.
+    fn check_kinds(&self, classifier: bool) -> Result<(), ModelError> {
+        match self.estimators.iter().find(|(_, model)| model.is_classifier() != classifier) {
+            Some((name, model)) => Err(ModelError::InvalidSetting {
+                setting: "add",
+                value: format!("'{name}', a {}", model.name()),
+                expected: if classifier { "classifiers in a StackingClassifier" } else { "regressors in a StackingRegressor" },
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Sets `model` from `{"model": name, "params": ...}`, refusing another model's name.
+fn set_named(model: &mut Box<dyn AnyModel>, value: &Value) -> Result<(), ModelError> {
+    let name: &str = value["model"].as_str().unwrap_or_default();
+    crate::models::rule(name == model.name(), "model", name, "the name of the model whose settings these are")?;
+    model.try_set_params(value["params"].clone())
 }
 
 /// The builder methods, `Model` impl and fitted values both stacks share.
@@ -384,8 +458,11 @@ macro_rules! stacking_model {
             /// Every model's out-of-fold predictions and its copy on all the rows, then the
             /// final model on the out-of-fold columns.
             fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-                self.check_target(dataset, target)?;
-                self.stack.train(dataset, target)
+                // Nothing changes until the whole stack trained: a failed fit keeps the old one.
+                let classes: Vec<String> = self.check_target(dataset, target)?;
+                self.stack.train(dataset, target)?;
+                self.keep_classes(classes);
+                Ok(())
             }
 
             /// A stack is not kept in the model cache: it only trains.
@@ -393,12 +470,28 @@ macro_rules! stacking_model {
                 self.try_train(dataset, target)
             }
 
+            /// A stack holding a `Pipeline` gets every column: it leaves out the identifier
+            /// and constant ones for its other models itself.
+            fn picks_columns(&self) -> bool {
+                self.stack.estimators.iter().any(|(_, model)| model.picks_columns())
+            }
+
+            fn forget(&mut self) {
+                self.stack.forget();
+                self.keep_classes(Vec::new());
+            }
+
             fn params(&self) -> Value {
                 self.stack.params()
             }
 
             fn learned(&self) -> Value {
-                json!({ "feature_names_in_": self.stack.feature_names_in_, "stack_method_": self.stack.stack_method_ })
+                let mut learned: Value = json!({ "feature_names_in_": self.stack.feature_names_in_, "stack_method_": self.stack.stack_method_ });
+                // The classes of a classifier, which the model charts read.
+                if !self.stack.classes.is_empty() {
+                    learned["classes_"] = json!(self.stack.classes);
+                }
+                learned
             }
 
             fn try_load(&mut self, _: Value, _: &[u8], _: &str) -> Result<(), ModelError> {
@@ -406,8 +499,8 @@ macro_rules! stacking_model {
             }
 
             /// A stack is not saved: `load` could not rebuild its boxed models.
-            fn try_save(&self, _: impl AsRef<std::path::Path>) -> Result<(), ModelError> {
-                Err(ModelError::CantSave { model: self.name(), hint: "save each of its models, then build it again" })
+            fn cant_save(&self) -> Option<ModelError> {
+                Some(ModelError::CantSave { model: self.name(), hint: "save each of its models, then build it again" })
             }
 
             fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
@@ -419,11 +512,20 @@ macro_rules! stacking_model {
             }
 
             fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
+                // scikit-learn's stack has its final model's decision function too.
+                if method == "decision_function" && self.is_classifier() {
+                    return self.stack.final_output(dataset, method);
+                }
                 paste_kind!($kind, predict)(self, dataset, method)
             }
 
             fn is_classifier(&self) -> bool {
                 stringify!($kind) == "classifier"
+            }
+
+            /// Probabilities only when the final model gives them (scikit-learn's `available_if`).
+            fn has_predict_proba(&self) -> bool {
+                self.is_classifier() && self.stack.final_estimator.has_predict_proba()
             }
 
             fn run(&self) -> Option<&CachedRun> {
@@ -516,7 +618,13 @@ impl StackingClassifier {
         }
     }
 
-    fn check_target(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
+    fn keep_classes(&mut self, classes: Vec<String>) {
+        self.classes_ = classes;
+    }
+
+    /// The target's classes, when the final model is a classifier and there are two or more.
+    fn check_target(&self, dataset: &Dataset, target: &str) -> Result<Vec<String>, ModelError> {
+        self.stack.check_kinds(true)?;
         if !self.stack.final_estimator.is_classifier() {
             return Err(ModelError::InvalidSetting {
                 setting: "final_estimator",
@@ -524,8 +632,9 @@ impl StackingClassifier {
                 expected: "a classifier",
             });
         }
-        self.classes_ = label_target(dataset, target)?.0;
-        crate::models::two_classes(&self.classes_, target)
+        let classes: Vec<String> = label_target(dataset, target)?.0;
+        crate::models::two_classes(&classes, target)?;
+        Ok(classes)
     }
 }
 
@@ -597,7 +706,10 @@ impl StackingRegressor {
         }
     }
 
-    fn check_target(&mut self, _: &Dataset, _: &str) -> Result<(), ModelError> {
+    fn keep_classes(&mut self, _: Vec<String>) {}
+
+    fn check_target(&self, _: &Dataset, _: &str) -> Result<Vec<String>, ModelError> {
+        self.stack.check_kinds(false)?;
         if self.stack.final_estimator.is_classifier() {
             return Err(ModelError::InvalidSetting {
                 setting: "final_estimator",
@@ -605,7 +717,7 @@ impl StackingRegressor {
                 expected: "a regressor",
             });
         }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 

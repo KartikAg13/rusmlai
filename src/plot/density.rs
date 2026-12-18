@@ -11,6 +11,7 @@ use crate::{
     display::{Figure, escape},
     error::OrFatal,
     plot::{
+        xy::clipped_path,
         MAX_SAMPLE,
         chart::{Body, Texts},
         dist::{BoxGroups, MAX_BINS, box_groups, box_hover, boxes, fine_bins, spread_texts},
@@ -37,9 +38,11 @@ const KDE_BINS: usize = 256; // bins that sampled rows are counted in before smo
 /// those too.
 pub(crate) fn scott(counts: &[f64], (lo, hi): (f64, f64)) -> Option<f64> {
     let w: f64 = (hi - lo) / counts.len() as f64;
-    let center = |b: usize| lo + (b as f64 + 0.5) * w;
+    // In bin widths: the squares of values near 1e200 or 1e-200 would leave f64's range.
+    let center = |b: usize| b as f64 + 0.5;
     let n: f64 = counts.iter().sum();
-    if n < 2.0 {
+    // Every row in one bin is no spread, though rounding would leave a variance of 1e-30.
+    if n < 2.0 || counts.iter().filter(|c| **c > 0.0).count() < 2 {
         return None;
     }
     let mean: f64 = counts
@@ -54,8 +57,9 @@ pub(crate) fn scott(counts: &[f64], (lo, hi): (f64, f64)) -> Option<f64> {
         .map(|(b, c)| c * (center(b) - mean).powi(2))
         .sum::<f64>()
         / (n - 1.0);
-    let h: f64 = var.sqrt() * n.powf(-0.2);
-    (h > 0.0 && h.is_finite()).then_some(h)
+    let h: f64 = var.sqrt() * w * n.powf(-0.2);
+    // A bandwidth whose inverse is inf (rows 1e-310 apart) gives a density past f64: none.
+    (h > 0.0 && h.is_finite() && h.recip().is_finite()).then_some(h)
 }
 
 /// The density at each of `xs`: every bin's rows spread with a Gaussian of width `h` (a binned
@@ -93,7 +97,7 @@ pub(crate) fn grid(counts: &[f64], (lo, hi): (f64, f64), h: f64, cut: f64) -> Ve
 /// `GRID` evenly spaced values from `a` to `b`.
 pub(crate) fn linspace(a: f64, b: f64) -> Vec<f64> {
     (0..GRID)
-        .map(|i| a + (b - a) * i as f64 / (GRID - 1) as f64)
+        .map(|i| a + (b - a) * (i as f64 / (GRID - 1) as f64)) // the share first: (b - a) · 199 may be inf
         .collect()
 }
 
@@ -103,7 +107,8 @@ pub(crate) fn bin(
     (lo, hi): (f64, f64),
     bins: usize,
 ) -> Vec<f64> {
-    let span: f64 = (hi - lo).max(1e-12);
+    // Any span above 0 counts: a floor of 1e-12 put [0, 1e-16, 2e-16] in one bin.
+    let span: f64 = if hi > lo { hi - lo } else { 1.0 };
     let mut counts: Vec<f64> = vec![0.0; bins];
     for v in values.filter(|v| v.is_finite()) {
         let b: usize = ((v - lo) / span * bins as f64) as usize;
@@ -119,52 +124,6 @@ pub(crate) fn halo_path(out: &mut String, theme: &Theme, d: &str, color: &str, h
         escape(hover),
         theme.background
     ));
-}
-
-/// The standard normal quantile (Acklam's approximation, relative error below 1.2e-9).
-pub(crate) fn normal_quantile(p: f64) -> f64 {
-    const A: [f64; 6] = [
-        -3.969683028665376e1,
-        2.209460984245205e2,
-        -2.759285104469687e2,
-        1.38357751867269e2,
-        -3.066479806614716e1,
-        2.506628277459239,
-    ];
-    const B: [f64; 5] = [
-        -5.447609879822406e1,
-        1.615858368580409e2,
-        -1.556989798598866e2,
-        6.680131188771972e1,
-        -1.328068155288572e1,
-    ];
-    const C: [f64; 6] = [
-        -7.784894002430293e-3,
-        -3.223964580411365e-1,
-        -2.400758277161838,
-        -2.549732539343734,
-        4.374664141464968,
-        2.938163982698783,
-    ];
-    const D: [f64; 4] = [
-        7.784695709041462e-3,
-        3.224671290700398e-1,
-        2.445134137142996,
-        3.754408661907416,
-    ];
-    let tail = |q: f64| {
-        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
-            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
-    };
-    if p < 0.02425 {
-        tail((-2.0 * p.ln()).sqrt())
-    } else if p > 1.0 - 0.02425 {
-        -tail((-2.0 * (1.0 - p).ln()).sqrt())
-    } else {
-        let (q, r): (f64, f64) = (p - 0.5, (p - 0.5) * (p - 0.5));
-        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
-            / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
-    }
 }
 
 /// Where the i-th of n sorted values sits on a normal Q-Q plot (scipy `probplot`'s Filliben
@@ -284,11 +243,26 @@ impl Dataset {
     /// ```
     pub fn try_kdeplot(&self, column: &str, hue: &str) -> Result<Figure, PlotError> {
         let hue_column: Option<&str> = (!hue.is_empty()).then_some(hue);
-        let result: PlotResult = fine_bins(self, column, hue_column, MAX_BINS)?;
-        let PlotResult::Hist { lo, hi, counts, .. } = &result else {
+        let mut result: PlotResult = fine_bins(self, column, hue_column, MAX_BINS)?;
+        let PlotResult::Hist { lo, hi, names, counts } = &mut result else {
             unreachable!("histograms hold Hist results");
         };
-        if !counts.iter().any(|c| scott(c, (*lo, *hi)).is_some()) {
+        // The shared bins of the cache, unless a group fits inside one of them (a = [0, 1]
+        // beside b = [10000, 10020]): then such a group gets bins of its own range.
+        // ponytail: a group across 2 or 3 shared bins still draws a coarse curve.
+        let mut ranges: Vec<(f64, f64)> = vec![(*lo, *hi); counts.len()];
+        if let Some(hue) = hue_column
+            && counts.iter().any(|c| scott(c, (*lo, *hi)).is_none())
+        {
+            let (own_names, own_counts, own_ranges) = crate::plot::dist::own_range_hist(self, column, hue, MAX_BINS)?;
+            let squashed: Vec<usize> = (0..counts.len()).filter(|j| scott(&counts[*j], (*lo, *hi)).is_none()).collect();
+            for j in squashed {
+                if let Some(k) = own_names.iter().position(|name| *name == names[j]) {
+                    (counts[j], ranges[j]) = (own_counts[k].clone(), own_ranges[k]);
+                }
+            }
+        }
+        if !counts.iter().zip(&ranges).any(|(c, range)| scott(c, *range).is_some()) {
             return Err(PlotError::NoSpread(column.to_string()));
         }
         let texts: Texts = Texts {
@@ -299,7 +273,7 @@ impl Dataset {
             hue: hue.to_string(),
             ..Texts::default()
         };
-        Ok(self.figure("kdeplot", texts, Body::Kde(result)))
+        Ok(self.figure("kdeplot", texts, Body::Kde(result, ranges)))
     }
 
     /// The shape of `y` in each `x` category, as a mirrored density with a small box inside,
@@ -419,7 +393,6 @@ impl Dataset {
             .collect();
         let (sample, rows): (DataFrame, usize) = sample(self, &columns)?;
         let ys: Vec<f64> = f64s(&sample, y)?;
-        let (lo, hi): (f64, f64) = extent(ys.iter().copied());
         let mut groups: Vec<Vec<Vec<f64>>> =
             vec![vec![Vec::new(); hue_labels.len().max(1)]; x_labels.len()];
         let cells = slots(&sample, x.as_deref(), x_labels)?
@@ -435,6 +408,10 @@ impl Dataset {
             .map(|row| {
                 row.iter()
                     .map(|values| {
+                        // Each violin bins over its own range, as seaborn fits one KDE per
+                        // group: on a shared grid a far group (shown or hidden) put a narrow
+                        // one in a single bin, with no body.
+                        let (lo, hi): (f64, f64) = extent(values.iter().copied());
                         let counts: Vec<f64> = bin(values.iter().copied(), (lo, hi), KDE_BINS);
                         let Some(h) = scott(&counts, (lo, hi)) else {
                             return Vec::new(); // fewer than 2 rows or one value: the box only
@@ -569,11 +546,21 @@ impl Dataset {
             _ => {}
         }
         // The line through the finite values: the cached mean is NaN when the column holds NaN.
-        let mean: f64 = values.iter().sum::<f64>() / n as f64;
-        let std: f64 =
-            (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt();
+        let moments = |values: &[f64]| -> (f64, f64) {
+            let mean: f64 = values.iter().sum::<f64>() / n as f64;
+            (mean, (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt())
+        };
+        let (mut mean, mut std): (f64, f64) = moments(&values);
+        let top: f64 = values.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+        if top > 0.0 && (!(mean.is_finite() && std.is_finite()) || !(1e-100..1e100).contains(&top)) {
+            // The squares overflow (1e200) or underflow (1e-200, a std of 0) before the std
+            // does: work in units of the largest value.
+            let units: Vec<f64> = values.iter().map(|v| v / top).collect();
+            let (m, s): (f64, f64) = moments(&units);
+            (mean, std) = (m * top, s * top);
+        }
         let points: Vec<(f64, f64)> = spread(n, MAX_SAMPLE)
-            .map(|i| (normal_quantile(filliben(i, n)), values[i]))
+            .map(|i| (crate::preprocess::scaler::normal_ppf(filliben(i, n)), values[i]))
             .collect();
         let texts: Texts = Texts {
             title: format!("Q-Q plot: {column}"),
@@ -598,12 +585,11 @@ fn spread(n: usize, k: usize) -> impl Iterator<Item = usize> {
 }
 
 /// Density curves (lines), one per hue group, over the data range or `.xlim`.
-pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, style: &Style) -> String {
+pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, ranges: &[(f64, f64)], style: &Style) -> String {
     let PlotResult::Hist {
-        lo,
-        hi,
         names,
         counts,
+        ..
     } = result
     else {
         unreachable!("density charts hold Hist results");
@@ -628,13 +614,13 @@ pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, style: &Style) -> S
         .iter()
         .enumerate()
         .filter_map(|(s, &j)| {
-            let h: f64 = scott(&counts[j], (*lo, *hi))?;
+            let h: f64 = scott(&counts[j], ranges[j])?;
             let xs: Vec<f64> = match style.xlim {
                 Some((a, b)) => linspace(a, b),
-                None => grid(&counts[j], (*lo, *hi), h, 3.0),
+                None => grid(&counts[j], ranges[j], h, 3.0),
             };
             let share: f64 = counts[j].iter().sum::<f64>() / total;
-            let ds: Vec<f64> = kde(&counts[j], (*lo, *hi), h, &xs);
+            let ds: Vec<f64> = kde(&counts[j], ranges[j], h, &xs);
             Some((
                 s,
                 j,
@@ -667,7 +653,7 @@ pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, style: &Style) -> S
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
     xscale.draw(&mut out, &theme, scale.bottom() + 22.0);
     for (s, j, points) in &curves {
-        let d: String = svg::polyline(points.iter().map(|&(x, y)| (xscale.x(x), scale.y(y))));
+        let d: String = clipped_path(points, (x_lo, x_hi, y_lo, y_hi), |(x, y)| (xscale.x(x), scale.y(y)));
         let mut hover: String = format!("density of {}", texts.x);
         if grouped {
             hover += &format!("\n{} = {}", texts.hue, names[*j]);
@@ -675,7 +661,7 @@ pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, style: &Style) -> S
         halo_path(&mut out, &theme, &d, &color(*s, *j), &hover);
     }
     hlines(&mut out, &theme, style, &scale, &l);
-    for (v, label) in &style.vlines {
+    for (v, label) in style.vlines.iter().filter(|(v, _)| xscale.holds(*v)) {
         svg::ref_line(
             &mut out,
             &theme,
@@ -739,11 +725,9 @@ pub(crate) fn render_violin(
     } else {
         slot * 0.7
     };
-    let peak: f64 = shapes
-        .iter()
-        .flatten()
-        .flatten()
-        .map(|p| p.1)
+    // The widest shown violin fills its slot: a hidden one never shrinks the rest.
+    let peak: f64 = (rows.iter())
+        .flat_map(|&i| cols.iter().flat_map(move |&j| shapes[i][j].iter().map(|p| p.1)))
         .fold(0.0, f64::max)
         .max(1e-300);
 
@@ -771,9 +755,16 @@ pub(crate) fn render_violin(
             let cx: f64 = start + (s as f64 + 0.5) * width;
             let half = |d: f64| d / peak * width * 0.48;
             let shape: &[(f64, f64)] = &shapes[i][j];
-            if !shape.is_empty() {
-                let left = shape.iter().map(|&(y, d)| (cx - half(d), scale.y(y)));
-                let right = shape.iter().rev().map(|&(y, d)| (cx + half(d), scale.y(y)));
+            // Wholly outside `.ylim`: nothing to draw ("<path d=" Z">" was invalid SVG).
+            if scale.misses(five[0].min(shape.first().map_or(f64::INFINITY, |p| p.0)), five[4].max(shape.last().map_or(f64::NEG_INFINITY, |p| p.0))) {
+                continue;
+            }
+            // The part inside `.ylim`, cut at its edges (clamped, the shape ran flat along the
+            // edge; its vertices alone left nothing where the window lies between two).
+            let inside: Vec<(f64, f64)> = clip_shape(shape, scale.window());
+            if !inside.is_empty() {
+                let left = inside.iter().map(|&(y, d)| (cx - half(d), scale.y(y)));
+                let right = inside.iter().rev().map(|&(y, d)| (cx + half(d), scale.y(y)));
                 out.push_str(&format!(
                     r##"<path d="{} Z" fill="{color}" fill-opacity="0.7" stroke="{color}" stroke-width="1.2"><title>{}</title></path>"##,
                     svg::polyline(left.chain(right)),
@@ -802,6 +793,24 @@ pub(crate) fn render_violin(
     }
     hlines(&mut out, &theme, style, &scale, &l);
     finish(&mut out, &theme, style, texts.names(style), &items, &l);
+    out
+}
+
+/// The outline `shape` (y ascending, with its density) inside `[lo, hi]`: the vertices in it,
+/// and the points where the outline crosses each edge, so a window between two vertices still
+/// has a body.
+fn clip_shape(shape: &[(f64, f64)], (lo, hi): (f64, f64)) -> Vec<(f64, f64)> {
+    let at = |y: f64| -> Option<(f64, f64)> {
+        let i: usize = shape.partition_point(|p| p.0 < y);
+        match (i.checked_sub(1).map(|j| shape[j]), shape.get(i)) {
+            (_, Some(q)) if q.0 == y => Some(*q),
+            (Some(p), Some(q)) => Some((y, p.1 + (y - p.0) / (q.0 - p.0) * (q.1 - p.1))),
+            _ => None,
+        }
+    };
+    let mut out: Vec<(f64, f64)> = at(lo).into_iter().collect();
+    out.extend(shape.iter().copied().filter(|p| p.0 > lo && p.0 < hi));
+    out.extend(at(hi).filter(|_| hi > lo));
     out
 }
 
@@ -839,7 +848,8 @@ pub(crate) fn render_qq(
     let mut out: String = svg::card(&theme, &texts.title(style), &subtitle, l.width, l.height);
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
     xscale.draw(&mut out, &theme, scale.bottom() + 22.0);
-    for &(z, v) in &drawn {
+    // A point outside `.xlim` / `.ylim` is not drawn, as in matplotlib (not stuck to the edge).
+    for &(z, v) in drawn.iter().filter(|(z, v)| (x_lo..=x_hi).contains(z) && (y_lo..=y_hi).contains(v)) {
         out.push_str(&format!(
             r##"<circle cx="{:.2}" cy="{:.2}" r="2.6" fill="{color}" fill-opacity="0.75"><title>{}</title></circle>"##,
             xscale.x(z),
@@ -860,7 +870,9 @@ pub(crate) fn render_qq(
         a = a.max((y_lo - mean) / std);
         b = b.min((y_hi - mean) / std);
     }
-    if mean.is_finite() && std.is_finite() {
+    // When the limits miss the line, a > b: drawing it would run backwards outside them.
+    // A constant column's flat line at a mean outside `.ylim` sat on the edge.
+    if mean.is_finite() && std.is_finite() && a <= b && (std > 0.0 || (y_lo..=y_hi).contains(&mean)) {
         out.push_str(&format!(
         r##"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-width="2"><title>{}</title></line>"##,
         xscale.x(a),
@@ -878,7 +890,7 @@ pub(crate) fn render_qq(
     ));
     }
     hlines(&mut out, &theme, style, &scale, &l);
-    for (v, label) in &style.vlines {
+    for (v, label) in style.vlines.iter().filter(|(v, _)| xscale.holds(*v)) {
         svg::ref_line(
             &mut out,
             &theme,
@@ -901,11 +913,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rows_in_one_bin_have_no_bandwidth() {
+        // Rounding once left a variance of about 1e-30 here, so a spike 1e15 tall.
+        let mut counts: Vec<f64> = vec![0.0; 256];
+        counts[37] = 1000.0;
+        assert_eq!(scott(&counts, (0.1, 0.7)), None);
+    }
+
+    #[test]
     fn kde_matches_scipy_and_has_area_one() {
-        // Normal quantiles from scipy.stats.norm.ppf.
-        assert!((normal_quantile(0.975) - 1.959_963_985).abs() < 1e-8);
-        assert!((normal_quantile(0.001) + 3.090_232_306).abs() < 1e-8);
-        assert!(normal_quantile(0.5).abs() < 1e-12);
         // Rows 0..=9 once each: scipy's gaussian_kde uses std 3.0277 · 10^(-1/5) = 1.9104.
         let counts: Vec<f64> = bin((0..10).map(f64::from), (0.0, 9.0), 1000);
         let h: f64 = scott(&counts, (0.0, 9.0)).unwrap();

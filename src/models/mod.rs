@@ -245,6 +245,11 @@ pub enum ModelError {
     #[error("y_true and y_pred are empty")]
     Empty,
 
+    /// A model was given a dataset of no rows to learn from (scikit-learn: "Found array with
+    /// 0 sample(s)").
+    #[error("the dataset has no rows to train on")]
+    NoRows,
+
     /// The dataset was made in memory, so it has no CSV next to which a model cache or a
     /// journal could live.
     #[error(
@@ -385,6 +390,28 @@ pub trait Model: Debug {
     /// `clone` does: a copy of a fitted model never starts from rows it will score. Only a model
     /// whose fit reads what it learned before, or that holds one in place, needs more than this.
     fn forget(&mut self) {}
+
+    /// Why `save` refuses this model (a stack, a search), or `None`. A model that holds
+    /// another (`Pipeline`, a bag) asks it, so it never writes a file `load` can't read.
+    #[doc(hidden)]
+    fn cant_save(&self) -> Option<ModelError> {
+        None
+    }
+
+    /// Whether the model leaves out identifier and constant columns itself, after steps of its
+    /// own (`Pipeline`: its `ColumnTransformer` may select such a column), so the folds, a
+    /// search and a stack give it every column.
+    #[doc(hidden)]
+    fn picks_columns(&self) -> bool {
+        false
+    }
+
+    /// Whether `try_load_run` checks the rows against the run itself (`Pipeline`: the run's data
+    /// hash is of its own preprocessed rows), so a `Pipeline` around it leaves that check to it.
+    #[doc(hidden)]
+    fn checks_own_rows(&self) -> bool {
+        false
+    }
 
     /// The model's name, scikit-learn's class name.
     fn name(&self) -> &'static str {
@@ -536,14 +563,14 @@ pub trait Regressor: Model {
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
         let predicted: Series = self.try_predict(dataset)?;
         let y: &Series = dataset.column(target)?.as_materialized_series();
-        let (r2, mse, mae): (f64, f64, f64) = try_regression_scores(y, &predicted)?;
+        let (r2, mse, rmse, mae): (f64, f64, f64, f64) = try_regression_scores(y, &predicted)?;
         let metrics: IndexMap<String, f64> = IndexMap::from([
             ("r2".to_string(), r2),
             ("mse".to_string(), mse),
-            ("rmse".to_string(), mse.sqrt()),
+            ("rmse".to_string(), rmse),
             ("mae".to_string(), mae),
         ]);
-        models::score(self, dataset, metrics);
+        models::score(self, dataset, target, metrics);
         Ok(r2)
     }
 
@@ -583,21 +610,7 @@ pub trait Classifier: Model {
     /// the log loss is left out with a warning, and the accuracy still counts, like
     /// scikit-learn's `score`.
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
-        let y: &Series = dataset.column(target)?.as_materialized_series();
-        let accuracy: f64 = try_accuracy_score(y, &self.try_predict(dataset)?)?;
-        let mut metrics: IndexMap<String, f64> =
-            IndexMap::from([("accuracy".to_string(), accuracy)]);
-        match self
-            .try_predict_proba(dataset)
-            .and_then(|proba| try_log_loss(y, &proba))
-        {
-            Ok(loss) => {
-                metrics.insert("log_loss".to_string(), loss);
-            }
-            Err(e) => warn(format_args!("the log loss was not recorded: {e}")),
-        }
-        models::score(self, dataset, metrics);
-        Ok(accuracy)
+        score_classifier(self, dataset, target)
     }
 
     /// One class per row. Panics with the error's message at your line.
@@ -617,6 +630,22 @@ pub trait Classifier: Model {
     fn score(&self, dataset: &Dataset, target: &str) -> f64 {
         self.try_score(dataset, target).or_fatal()
     }
+}
+
+/// [`Classifier::try_score`]: the accuracy, recorded in the cache with the log loss. A model
+/// whose `score` is another scorer (`LogisticRegressionCV`) records the same and returns its own.
+pub(crate) fn score_classifier<C: Classifier + ?Sized>(model: &C, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
+    let y: &Series = dataset.column(target)?.as_materialized_series();
+    let accuracy: f64 = try_accuracy_score(y, &model.try_predict(dataset)?)?;
+    let mut metrics: IndexMap<String, f64> = IndexMap::from([("accuracy".to_string(), accuracy)]);
+    match model.try_predict_proba(dataset).and_then(|proba| try_log_loss(y, &proba)) {
+        Ok(loss) => {
+            metrics.insert("log_loss".to_string(), loss);
+        }
+        Err(e) => warn(format_args!("the log loss was not recorded: {e}")),
+    }
+    models::score(model, dataset, target, metrics);
+    Ok(accuracy)
 }
 
 /// The scorer names a regressor takes in [`Model::try_evaluate`].
@@ -645,10 +674,10 @@ pub(crate) fn evaluate_regressor<R: Regressor + ?Sized>(
     }
     let predicted: Series = model.try_predict(dataset)?;
     let y: &Series = dataset.column(target)?.as_materialized_series();
-    let (r2, mse, mae): (f64, f64, f64) = try_regression_scores(y, &predicted)?;
+    let (r2, mse, rmse, mae): (f64, f64, f64, f64) = try_regression_scores(y, &predicted)?;
     Ok(match scoring {
         "neg_mean_squared_error" => -mse,
-        "neg_root_mean_squared_error" => -mse.sqrt(),
+        "neg_root_mean_squared_error" => -rmse,
         "neg_mean_absolute_error" => -mae,
         _ => r2,
     })
@@ -667,17 +696,21 @@ pub(crate) fn evaluate_classifier<C: Classifier + ?Sized>(
         "neg_log_loss" => Ok(-try_log_loss(y, &model.try_predict_proba(dataset)?)?),
         "balanced_accuracy" => try_balanced_accuracy_score(y, &model.try_predict(dataset)?),
         "roc_auc" => {
-            // The score of the greater class: predict_proba's columns are the sorted classes.
-            // A model with no probabilities ranks by its decision_function, as scikit-learn.
-            let (scores, last): (Dataset, usize) = match model.try_predict_proba(dataset) {
-                Ok(proba) => (proba, 1),
-                Err(ModelError::NoProbabilities { .. }) => (model.try_predict_method(dataset, "decision_function")?, 0),
+            // scikit-learn's scorer: the decision_function when the model has one (it keeps an
+            // order that probabilities round away: margins 100 and 200 are both 1), else the
+            // probability of the greater class (predict_proba's columns are the sorted classes).
+            let (scores, last): (Dataset, usize) = match model.try_predict_method(dataset, "decision_function") {
+                Ok(decision) => (decision, 0),
+                Err(ModelError::InvalidSetting { setting: "method", .. }) => (model.try_predict_proba(dataset)?, 1),
                 Err(e) => return Err(e),
             };
             if scores.width() != last + 1 {
                 return Err(ModelError::InvalidSetting {
                     setting: "scoring",
-                    value: format!("roc_auc with {} classes", scores.width().max(2)),
+                    value: match scores.width() {
+                        1 => "roc_auc with 1 class".to_string(),
+                        k => format!("roc_auc with {k} classes"),
+                    },
                     expected: "a binary target for \"roc_auc\"",
                 });
             }
@@ -741,12 +774,19 @@ pub(crate) fn numeric_target<'a>(
     dataset: &'a Dataset,
     target: &str,
 ) -> Result<&'a NumericStats, ModelError> {
-    let nulls: usize = dataset.try_column_info(target)?.null_count;
-    if nulls > 0 {
+    if dataset.height() == 0 {
+        return Err(ModelError::NoRows);
+    }
+    let info = dataset.try_column_info(target)?;
+    if info.null_count > 0 {
         return Err(ModelError::TargetNulls {
             column: target.into(),
-            nulls,
+            nulls: info.null_count,
         });
+    }
+    // scikit-learn: "Input y contains NaN" (the stats skip NaN, so the mean can't tell).
+    if info.missing_count > info.null_count {
+        return Err(ModelError::NotFinite { column: target.into() });
     }
     let stats: &NumericStats = dataset.try_numeric_stats(target)?;
     if !stats.mean.is_finite() {
@@ -757,11 +797,6 @@ pub(crate) fn numeric_target<'a>(
     Ok(stats)
 }
 
-/// `dataset` without its identifier and constant columns ([`ColumnRole::left_out`]), and one
-/// warning that names them, or `None` when it has none. The target always stays. `fit`,
-/// [`GridSearchCV`] and [`cross_val_score`] train on what this keeps.
-///
-/// [`ColumnRole::left_out`]: crate::metadata::dataset::role::ColumnRole::left_out
 /// Refuses `weights` unless there is one per row of `dataset`, each finite and 0 or more, and
 /// not all 0: what every [`Model::try_train_weighted`] checks before it trains.
 pub(crate) fn check_weights(dataset: &Dataset, weights: &[f32]) -> Result<(), ModelError> {
@@ -782,7 +817,39 @@ pub(crate) fn fresh<M: Model + Clone>(model: &M) -> M {
     copy
 }
 
+/// [`trainable`], unless `model` picks its columns itself ([`Model::picks_columns`]).
+pub(crate) fn trainable_for<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+    trainable_by(model, dataset, target, true)
+}
+
+/// [`trainable_for`] without the warning: a score finds the columns the fit hashed, and the
+/// fit already said which it left out.
+pub(crate) fn quiet_trainable_for<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+    trainable_by(model, dataset, target, false)
+}
+
+fn trainable_by<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>, ModelError> {
+    match model.picks_columns() {
+        true if dataset.height() == 0 => Err(ModelError::NoRows),
+        true => Ok(None),
+        false => reduce(dataset, target, loud),
+    }
+}
+
+/// `dataset` without its identifier and constant columns ([`ColumnRole::left_out`]), and one
+/// warning that names them, or `None` when it has none. The target always stays. `fit`,
+/// [`GridSearchCV`] and [`cross_val_score`] train on what this keeps.
+///
+/// [`ColumnRole::left_out`]: crate::metadata::dataset::role::ColumnRole::left_out
 pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+    reduce(dataset, target, true)
+}
+
+/// [`trainable`], and the warning only when `loud`.
+fn reduce(dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>, ModelError> {
+    if dataset.height() == 0 {
+        return Err(ModelError::NoRows);
+    }
     // A role comes with the stats. A column without them yet (a preprocessed one, in a
     // `Pipeline`) would read as a feature, so the same rows could train on other columns
     // depending on what ran before: compute the missing ones first, in one pass.
@@ -798,12 +865,14 @@ pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Datase
     let Some((first, _)) = out.first() else {
         return Ok(None);
     };
-    let named: Vec<String> = out.iter().map(|(name, role)| format!("{name} ({role})")).collect();
-    warn(format_args!(
-        "fit leaves out {}: such columns teach a model nothing about new rows. To learn from \
-         one anyway: ds.set_role(\"{first}\", ColumnRole::Feature)",
-        named.join(", ")
-    ));
+    if loud {
+        let named: Vec<String> = out.iter().map(|(name, role)| format!("{name} ({role})")).collect();
+        warn(format_args!(
+            "fit leaves out {}: such columns teach a model nothing about new rows. To learn from \
+             one anyway: ds.set_role(\"{first}\", ColumnRole::Feature)",
+            named.join(", ")
+        ));
+    }
     let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
     Ok(Some(dataset.try_select(&kept)?))
 }
@@ -864,12 +933,19 @@ pub(crate) fn label_target(
     dataset: &Dataset,
     target: &str,
 ) -> Result<(Vec<String>, Series), ModelError> {
-    let nulls: usize = dataset.try_column_info(target)?.null_count;
-    if nulls > 0 {
+    if dataset.height() == 0 {
+        return Err(ModelError::NoRows);
+    }
+    let info = dataset.try_column_info(target)?;
+    if info.null_count > 0 {
         return Err(ModelError::TargetNulls {
             column: target.into(),
-            nulls,
+            nulls: info.null_count,
         });
+    }
+    // scikit-learn: "Input y contains NaN" (the stats skip NaN, so the mean can't tell).
+    if info.missing_count > info.null_count {
+        return Err(ModelError::NotFinite { column: target.into() });
     }
     // A float target with a fraction is a regression target, as in scikit-learn's
     // `type_of_target`; whole numbers like 0.0 / 1.0 are classes.
@@ -899,6 +975,12 @@ pub(crate) fn label_target(
             });
         }
     }
+    label_codes(dataset, target)
+}
+
+/// The classes of `target` and each row's code, a float with a fraction a class too: what
+/// [`label_target`] gives once its checks pass.
+pub(crate) fn label_codes(dataset: &Dataset, target: &str) -> Result<(Vec<String>, Series), ModelError> {
     let y: Dataset = dataset.try_select(&[target])?;
     let mut encoder: LabelEncoder = LabelEncoder::new();
     encoder.try_fit(&y)?;
@@ -943,6 +1025,14 @@ pub(crate) fn class_labels(
     if dtype.is_bool() {
         let values: Vec<bool> = classes.iter().map(|c| c == "true").collect();
         return Ok(Series::new(name.into(), values));
+    }
+    // Polars reads no text as a duration: the way back from `as_text`, `1m 30s`.
+    if let DataType::Duration(unit) = dtype {
+        let values: Vec<Option<i64>> = classes.iter().map(|c| crate::utils::duration_from_text(c, *unit)).collect();
+        if let Some(at) = values.iter().position(Option::is_none) {
+            return Err(bad_learned(format!("the class '{}' is no duration", classes[at])));
+        }
+        return Ok(Series::new(name.into(), values).cast(dtype)?);
     }
     Ok(Series::new(name.into(), classes).cast(dtype)?)
 }

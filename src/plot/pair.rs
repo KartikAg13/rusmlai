@@ -159,6 +159,9 @@ impl Dataset {
             needed.push(hue);
         }
         let (sample, rows): (DataFrame, usize) = sample(self, &needed)?;
+        if rows == 0 {
+            return Err(PlotError::EmptyResult(needed.join(", ")));
+        }
         let values: Vec<Vec<f64>> = picked
             .iter()
             .map(|c| f64s(&sample, c))
@@ -346,20 +349,21 @@ pub(crate) fn render_pair(
     // Ticks on the outer axes, names under the bottom row and left of the first column.
     let base: f64 = top + panel * k as f64;
     for (c, name) in columns.iter().enumerate() {
+        let step: f64 = svg::nice_step(ranges[c].1 - ranges[c].0, 3);
         for t in svg::nice_ticks(ranges[c].0, ranges[c].1, 3) {
             out.push_str(&format!(
                 r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="11" fill="{}" text-anchor="middle">{}</text>"##,
                 px(c, t),
                 base + 10.0,
                 theme.tick,
-                svg::format_tick(t)
+                svg::format_tick(t, step)
             ));
             out.push_str(&format!(
                 r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="11" fill="{}" text-anchor="end">{}</text>"##,
                 left - 6.0,
                 py(c, t) + 4.0,
                 theme.tick,
-                svg::format_tick(t)
+                svg::format_tick(t, step)
             ));
         }
         svg::x_tick(
@@ -442,27 +446,28 @@ fn diagonal(
         return;
     }
     let total: f64 = kept.len() as f64;
-    let xs: Vec<f64> = density::linspace(lo, hi);
-    let curves: Vec<(usize, Vec<f64>)> = cols
+    let curves: Vec<(usize, Vec<f64>, Vec<f64>)> = cols
         .iter()
         .filter_map(|&j| {
-            let group = kept
-                .iter()
-                .filter(|&&r| hues[r] == Some(j))
-                .map(|&r| values[r]);
-            let counts: Vec<f64> = density::bin(group, (lo, hi), 256);
-            let h: f64 = density::scott(&counts, (lo, hi))?;
+            let group: Vec<f64> = kept.iter().filter(|&&r| hues[r] == Some(j)).map(|&r| values[r]).collect();
+            // Binned and drawn over the group's own range ± 3 bandwidths (seaborn's `cut`), inside
+            // the panel, as seaborn's KDE reads the rows themselves: a narrow group in one bin
+            // of the shared range had no spread, and on the shared grid no height.
+            let own: (f64, f64) = group.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(v), b.max(v)));
+            let counts: Vec<f64> = density::bin(group.into_iter(), own, 256);
+            let h: f64 = density::scott(&counts, own)?;
             let share: f64 = counts.iter().sum::<f64>() / total;
-            let ds: Vec<f64> = density::kde(&counts, (lo, hi), h, &xs);
-            Some((j, ds.into_iter().map(|d| d * share).collect()))
+            let xs: Vec<f64> = density::linspace((own.0 - 3.0 * h).max(lo), (own.1 + 3.0 * h).min(hi));
+            let ds: Vec<f64> = density::kde(&counts, own, h, &xs);
+            Some((j, xs, ds.into_iter().map(|d| d * share).collect()))
         })
         .collect();
     let peak: f64 = curves
         .iter()
-        .flat_map(|c| c.1.iter())
+        .flat_map(|c| c.2.iter())
         .fold(0.0, |a: f64, &b| a.max(b))
         .max(1e-300);
-    for (j, ds) in &curves {
+    for (j, xs, ds) in &curves {
         let Some(color) = &color_of[*j] else { continue };
         let d: String = svg::polyline(
             xs.iter()
@@ -474,19 +479,42 @@ fn diagonal(
     }
 }
 
-/// Pearson r of two columns over the kept rows.
+/// Pearson r of two columns over the kept rows, as `heat::pearson` computes it: NaN for a
+/// constant column (not its mean's rounding error over itself), and each deviation over the
+/// largest one, so a scale of 1e200 or 1e-200 neither overflows nor underflows.
 fn pearson(a: &[f64], b: &[f64], rows: &[usize]) -> f64 {
     let n: f64 = rows.len() as f64;
-    let (ma, mb): (f64, f64) = (
-        rows.iter().map(|&r| a[r]).sum::<f64>() / n,
-        rows.iter().map(|&r| b[r]).sum::<f64>() / n,
-    );
+    let deviations = |v: &[f64]| -> Option<Vec<f64>> {
+        let (lo, hi) = rows.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &r| (lo.min(v[r]), hi.max(v[r])));
+        if lo >= hi {
+            return None;
+        }
+        // From the minimum first, as `heat::pearson`: the mean of 1e16 and 1e16 + 2 is off by
+        // one, the mean of their distances from the smaller is not. Halved (exact) only past
+        // 1e300, where it may overflow: half of 5e-324 rounds to 0.
+        // Up by 2^600 for a range below 1e-250, whose mean is not a float ([0, 5e-324]).
+        let h: f64 = match (lo.abs() > 1e300 || hi.abs() > 1e300, hi - lo < 1e-250) { // lo < hi here
+            (true, _) => 0.5,
+            (false, true) => 2f64.powi(600),
+            (false, false) => 1.0,
+        };
+        let near: Vec<f64> = rows.iter().map(|&r| v[r] * h - lo * h).collect();
+        let mean: f64 = match near.iter().sum::<f64>() / n {
+            mean if mean.is_finite() => mean,
+            _ => near.iter().map(|x| x / n).sum(), // four of 5e307 sum past f64::MAX
+        };
+        let d: Vec<f64> = near.iter().map(|x| x - mean).collect();
+        let largest: f64 = d.iter().fold(0.0, |m, x| m.max(x.abs()));
+        Some(d.iter().map(|x| x / largest).collect())
+    };
+    let (Some(da), Some(db)) = (deviations(a), deviations(b)) else {
+        return f64::NAN;
+    };
     let (mut sab, mut saa, mut sbb): (f64, f64, f64) = (0.0, 0.0, 0.0);
-    for &r in rows {
-        let (da, db): (f64, f64) = (a[r] - ma, b[r] - mb);
-        sab += da * db;
-        saa += da * da;
-        sbb += db * db;
+    for (x, y) in da.iter().zip(&db) {
+        sab += x * y;
+        saa += x * x;
+        sbb += y * y;
     }
     sab / (saa * sbb).sqrt()
 }

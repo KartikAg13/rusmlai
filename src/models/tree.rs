@@ -196,7 +196,7 @@ impl Tree {
     /// leaf and never leaves the lists, whatever a cache file says.
     pub(crate) fn check(&self, features: usize, outputs: usize) -> Result<(), ModelError> {
         let n: usize = self.node_count();
-        if n == 0 || self.n_node_samples.len() != n || self.value.len() != n * outputs {
+        if n == 0 || self.n_node_samples.len() != n || n.checked_mul(outputs) != Some(self.value.len()) {
             return Err(bad_learned(format!(
                 "a tree of {n} nodes whose lists have other lengths"
             )));
@@ -210,6 +210,11 @@ impl Tree {
                 )));
             }
             let set: f64 = node.threshold;
+            // NaN compares false either way: the byte predict (`Quantized`) put it at border 0,
+            // where the float walk sends every row right.
+            if node.split != LEAF && !node.is_categorical() && set.is_nan() {
+                return Err(bad_learned(format!("node {i} splits at NaN")));
+            }
             if node.is_categorical() && !(set >= 0.0 && set.fract() == 0.0 && (set as usize) < self.sets.len()) {
                 return Err(bad_learned(format!(
                     "node {i} reads category set {set} of {}",
@@ -803,17 +808,17 @@ impl ClassWeight {
                 name == "balanced" || (forest && name == "balanced_subsample"),
                 name.clone(),
             ),
-            // Not every class 0: a tree would have no weight to split, a forest no row to draw.
+            // A tree keeps weights as f32, so a weight past f32::MAX would be infinite there. A
+            // class left out weighs 1, so "not every class 0" waits for the classes (`exact`).
             Self::Weights(weights) => (
-                weights.values().all(|w| w.is_finite() && *w >= 0.0)
-                    && (weights.is_empty() || weights.values().any(|w| *w > 0.0)),
+                weights.values().all(|w| (0.0..=f64::from(f32::MAX)).contains(w)),
                 format!("{weights:?}"),
             ),
         };
         let expected: &str = if forest {
-            "\"balanced\", \"balanced_subsample\", or a weight of 0 or more per class, not all 0"
+            "\"balanced\", \"balanced_subsample\", or a weight of 0 to 3.4e38 per class, not all 0"
         } else {
-            "\"balanced\", or a weight of 0 or more per class, not all 0"
+            "\"balanced\", or a weight of 0 to 3.4e38 per class, not all 0"
         };
         rule(ok, "class_weight", shown, expected)
     }
@@ -838,7 +843,7 @@ impl ClassWeight {
         y: &[u32],
         counts: Option<&[f32]>,
     ) -> Result<Vec<f32>, ModelError> {
-        Ok(self.exact(classes, y, counts)?.into_iter().map(|w| w as f32).collect())
+        Ok(narrow(&self.exact(classes, y, counts)?))
     }
 
     /// [`ClassWeight::of_classes`] in f64, as boosting needs them: scikit-learn's balanced
@@ -851,14 +856,27 @@ impl ClassWeight {
     ) -> Result<Vec<f64>, ModelError> {
         match self {
             Self::Weights(weights) => {
-                if let Some(class) = weights.keys().find(|class| !classes.contains(class)) {
+                // scikit-learn's rule: a weight for a class this fit never saw (a fold without a
+                // rare class) is fine when every class it did see has a weight; with a class
+                // left out too, it is a misspelt name.
+                let unweighted: bool = classes.iter().any(|class| !weights.contains_key(class));
+                if let Some(class) = weights.keys().find(|class| unweighted && !classes.contains(class)) {
                     return Err(ModelError::UnknownClass {
                         class: class.clone(),
                         classes: classes.to_vec(),
                     });
                 }
                 let weight = |class: &String| weights.get(class).copied().unwrap_or(1.0);
-                Ok(classes.iter().map(weight).collect())
+                let of_classes: Vec<f64> = classes.iter().map(weight).collect();
+                // Every class 0: a tree would have no weight to split, a forest no row to draw.
+                if of_classes.iter().all(|w| *w == 0.0) {
+                    return Err(ModelError::InvalidSetting {
+                        setting: "class_weight",
+                        value: format!("{weights:?}"),
+                        expected: "a weight above 0 for one class or more (a class left out weighs 1)",
+                    });
+                }
+                Ok(of_classes)
             }
             Self::Name(_) => {
                 let mut rows: Vec<f64> = vec![0.0; classes.len()];
@@ -921,16 +939,29 @@ pub fn try_compute_sample_weight(class_weight: impl Into<ClassWeight>, y: &Serie
     Ok(codes.iter().map(|c| weights[*c as usize]).collect())
 }
 
-/// The weight of each row: its class's weight, times how often the row counts.
+/// The weight of each row: its class's weight, times how often the row counts, multiplied in
+/// f64 ([`narrow`]: 1e30 × 1e20 was inf in f32, and NaN probabilities).
 pub(crate) fn row_weights(of_classes: &[f32], y: &[u32], counts: Option<&[f32]>) -> Vec<f32> {
     let weight = |(i, class): (usize, &u32)| {
-        of_classes[*class as usize] * counts.map_or(1.0, |c| c[i])
+        f64::from(of_classes[*class as usize]) * counts.map_or(1.0, |c| f64::from(c[i]))
     };
-    y.iter().enumerate().map(weight).collect()
+    narrow(&y.iter().enumerate().map(weight).collect::<Vec<f64>>())
+}
+
+/// Weights as f32. A tree reads only their ratios: scaled to a largest of 1 when one would be
+/// 0, inf or subnormal as f32 (1e-50 is 0; 1e-40 and 1e-38 both became f32::MIN_POSITIVE, a
+/// ratio of 1 for 100), and a weight above 0 stays above 0, so no class loses its rows (a tree
+/// of zero weights gave NaN probabilities).
+fn narrow(exact: &[f64]) -> Vec<f32> {
+    let fits: bool = exact.iter().all(|w| *w == 0.0 || (*w as f32).is_normal());
+    let top: f64 = exact.iter().copied().fold(0.0, f64::max);
+    let scale: f64 = if fits || top <= 0.0 { 1.0 } else { 1.0 / top };
+    exact.iter().map(|w| if *w > 0.0 { ((w * scale) as f32).max(f32::MIN_POSITIVE) } else { 0.0 }).collect()
 }
 
 /// The settings of a tree, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)] // a misspelled setting is an error, never ignored
 pub(crate) struct Params {
     pub criterion: String,
     pub max_depth: Option<usize>,
@@ -1014,6 +1045,7 @@ impl Params {
             max_features: self.max_features.count(features),
             seed,
             max_leaf_nodes: self.max_leaf_nodes,
+            depth_wise: false,
             features: None,
             by_level: 1.0,
             by_node: 1.0,
@@ -1034,8 +1066,35 @@ pub(crate) struct Learned {
     /// The target's type, so a classifier's `predict` gives labels of that type.
     pub dtype: DataType,
     /// A forest's out-of-bag score, when it was asked for.
-    #[serde(default)]
+    #[serde(default, with = "oob")]
     pub oob_score_: Option<f64>,
+}
+
+/// An out-of-bag score as JSON, NaN (one row) and ±inf as text: serde_json writes them as
+/// null, which read back as no score at all.
+mod oob {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(score: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+        match score {
+            Some(v) if !v.is_finite() => s.serialize_some(&v.to_string()),
+            _ => score.serialize(s),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Score {
+            Number(f64),
+            Text(String),
+        }
+        match Option::<Score>::deserialize(d)? {
+            None => Ok(None),
+            Some(Score::Number(v)) => Ok(Some(v)),
+            Some(Score::Text(t)) => t.parse::<f64>().map(Some).map_err(serde::de::Error::custom),
+        }
+    }
 }
 
 /// A cached record of a tree model: its small values, and its trees read from `weights`,
@@ -1048,13 +1107,19 @@ pub(crate) fn load(
     let l: Learned = serde_json::from_value(learned)?;
     let features: usize = l.feature_names_in_.len();
     let outputs: usize = if classifier { l.classes_.len() } else { 1 };
-    if (classifier && outputs < 2) || l.feature_importances_.len() != features {
+    // A one-class fit has one output, and loads like any other.
+    if outputs == 0 || l.feature_importances_.len() != features {
         return Err(bad_learned(format!(
             "{outputs} classes and {} importances for {features} features",
             l.feature_importances_.len()
         )));
     }
-    Ok((l, read_trees(weights, features, outputs)?))
+    let trees: Vec<Tree> = read_trees(weights, features, outputs)?;
+    // No tree would predict 0 / 0.
+    if trees.is_empty() {
+        return Err(bad_learned("a forest of no trees".to_string()));
+    }
+    Ok((l, trees))
 }
 
 /// The trees in `weights`, one after the other, each checked: for `features` features and
@@ -1191,13 +1256,46 @@ pub(crate) fn class_target(
     Ok((classes, task))
 }
 
+/// The buckets of `dataset`'s features for a tree whose rows weigh `weights`. scikit-learn's
+/// splitter keeps only the rows that weigh more than 0 (`Splitter.init`), so the others leave
+/// the tree as it was. With a bucket per value they already do (a bucket with no row never
+/// splits); quantile buckets are made again from the other rows, which come back with their
+/// targets and weights.
+fn weighed_bins(dataset: &Dataset, target: &str, max_bins: usize, task: Target, weights: Option<&[f32]>) -> Result<(Bins, Target, Option<Vec<f32>>), ModelError> {
+    let bins: Bins = Bins::try_new(dataset, target, max_bins)?;
+    // Quantile buckets: made from the rows that count, each by its weight (a row of weight n
+    // shapes them as n copies do, and a row of weight 0 as no row).
+    let Some(w) = weights.filter(|w| !bins.one_value_each() && w.iter().any(|x| *x != w[0] || *x <= 0.0)) else {
+        return Ok((bins, task, None));
+    };
+    let rows: Vec<usize> = (0..w.len()).filter(|r| w[*r] > 0.0).collect();
+    let kept_w: Vec<f32> = rows.iter().map(|r| w[*r]).collect();
+    let even: bool = kept_w.iter().all(|x| *x == kept_w[0]);
+    if rows.len() == w.len() {
+        let made: Bins = Bins::try_weighted(dataset, target, max_bins, &[], false, Some(w))?;
+        return Ok((made, task, None));
+    }
+    let kept: Dataset = crate::dataset::split::take(dataset, rows.iter().map(|r| *r as IdxSize).collect())?;
+    let task: Target = match task {
+        Target::Classes { y, classes, entropy } => Target::Classes { y: rows.iter().map(|r| y[*r]).collect(), classes, entropy },
+        Target::Regression { y, offset } => Target::Regression { y: rows.iter().map(|r| y[*r]).collect(), offset },
+        other => other,
+    };
+    let made: Bins = Bins::try_weighted(&kept, target, max_bins, &[], false, (!even).then_some(&kept_w[..]))?;
+    Ok((made, task, Some(kept_w)))
+}
+
 /// What a tree sums for a regressor's target, after the checks every regressor makes.
 pub(crate) fn number_target(dataset: &Dataset, target: &str) -> Result<Target, ModelError> {
-    numeric_target(dataset, target)?;
+    // A whole number near the mean: whole targets stay whole, so a pure node sums to exactly
+    // no spread, and values near it subtract exactly.
+    let offset: f64 = numeric_target(dataset, target)?.mean.round();
     let (y, _): (Series, f64) = prepared(dataset, target)?;
-    Ok(Target::Regression {
-        y: column(&y).to_vec(),
-    })
+    let y: Vec<f64> = column(&y).iter().map(|v| v - offset).collect();
+    // Σy² of the rows must stay finite.
+    let spread: f64 = y.iter().fold(0.0, |a, v| a.max(v.abs()));
+    rule(spread <= 1e150, "target", format!("values {spread:e} from their mean"), "values within 1e150 of their mean, whose squares add up: scale the target")?;
+    Ok(Target::Regression { y, offset })
 }
 
 /// Predicts a class by asking one yes / no question about a feature at a time, like
@@ -1375,7 +1473,6 @@ impl DecisionTreeClassifier {
     fn train(&mut self, dataset: &Dataset, target: &str, weights: Option<&[f32]>) -> Result<(), ModelError> {
         let p: &Params = &self.params;
         let (classes, task): (Vec<String>, Target) = class_target(dataset, target, &p.criterion)?;
-        let bins: Bins = Bins::try_new(dataset, target, p.max_bins)?;
         let seed: u64 = Rng::new(p.random_state).next_u64();
         // A class weight makes a weight per row, on top of the weights the caller gave.
         let weighted: Option<Vec<f32>> = match (&p.class_weight, &task) {
@@ -1385,7 +1482,15 @@ impl DecisionTreeClassifier {
             }
             _ => None,
         };
+        // Class weights times row weights can leave no weight at all ({a: 0} on rows of b that
+        // weigh 0): every leaf would be 0 / 0 (scikit-learn gives NaN probabilities).
+        if let Some(rows) = &weighted {
+            let expected: &str = "a class weight above 0 for a class with rows of weight above 0";
+            crate::models::rule(rows.iter().any(|w| *w > 0.0), "class_weight", "0 for every row of weight above 0", expected)?;
+        }
         let weights: Option<&[f32]> = weighted.as_deref().or(weights);
+        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) = weighed_bins(dataset, target, p.max_bins, task, weights)?;
+        let weights: Option<&[f32]> = kept.as_deref().or(weights);
         let grown: Grown = grow(&bins, &task, &p.growth(bins.names.len(), seed), weights, None);
         self.dtype = Some(dataset.column(target)?.dtype().clone());
         self.n_features_in_ = bins.names.len();
@@ -1624,8 +1729,8 @@ impl DecisionTreeRegressor {
     /// Grows the tree; `weights` counts each row that many times.
     fn train(&mut self, dataset: &Dataset, target: &str, weights: Option<&[f32]>) -> Result<(), ModelError> {
         let p: &Params = &self.params;
-        let task: Target = number_target(dataset, target)?;
-        let bins: Bins = Bins::try_new(dataset, target, p.max_bins)?;
+        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) = weighed_bins(dataset, target, p.max_bins, number_target(dataset, target)?, weights)?;
+        let weights: Option<&[f32]> = kept.as_deref().or(weights);
         let seed: u64 = Rng::new(p.random_state).next_u64();
         let grown: Grown = grow(&bins, &task, &p.growth(bins.names.len(), seed), weights, None);
         self.n_features_in_ = bins.names.len();
@@ -1727,6 +1832,15 @@ pub(crate) mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn a_tree_that_splits_at_nan_is_refused() {
+        let mut tree: DecisionTreeRegressor = DecisionTreeRegressor::new().max_depth(1);
+        tree.fit(&table(), "y");
+        assert!(tree.tree_.check(5, 1).is_ok());
+        tree.tree_.nodes[0].threshold = f64::NAN;
+        assert!(tree.tree_.check(5, 1).is_err());
+    }
 
     /// 400 rows from whole-number formulas, the same as `table()` in
     /// `analysis/2026-11-16/tree-bench/parity.py`, which gave every scikit-learn 1.9.1 value

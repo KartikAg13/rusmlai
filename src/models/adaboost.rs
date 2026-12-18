@@ -17,8 +17,8 @@ use crate::{
         hist::{Bins, Grown, Target, feature, grow},
         logistic::softmax,
         tree::{
-            DecisionTreeClassifier, Tree, class_target, pick_classes, read_trees, share_columns,
-            sum_leaves,
+            DecisionTreeClassifier, Tree, class_target, pick_classes, read_trees, row_weights,
+            share_columns, sum_leaves,
         },
     },
 };
@@ -26,6 +26,7 @@ use crate::models::{above_zero};
 
 /// The settings of AdaBoost itself, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)] // a misspelled setting is an error, never ignored
 struct Params {
     n_estimators: usize,
     learning_rate: f64,
@@ -250,9 +251,18 @@ impl Model for AdaBoostClassifier {
             (Vec::new(), Vec::new(), Vec::new());
         let mut importances: Vec<f64> = vec![0.0; bins.names.len()];
         let mut rng: Rng = Rng::new(p.random_state);
+        // The tree's class_weight multiplies each round's weights, as scikit-learn's tree does
+        // with the sample_weight AdaBoost gives it; the error counts AdaBoost's weights alone.
+        let of_classes: Option<Vec<f32>> = (tree.class_weight.as_ref())
+            .map(|class_weight| class_weight.of_classes(&classes, y, None))
+            .transpose()?;
         for round in 0..p.n_estimators {
             let growth = tree.growth(bins.names.len(), rng.next_u64());
             let as_f32: Vec<f32> = weights.iter().map(|w| *w as f32).collect();
+            let as_f32: Vec<f32> = match &of_classes {
+                Some(of_classes) => row_weights(of_classes, y, Some(&as_f32)),
+                None => as_f32,
+            };
             let grown: Grown = grow(&bins, &task, &growth, Some(&as_f32), None);
             grown.tree.leaves(&columns, &mut leaves);
             let wrong: Vec<bool> = (leaves.iter().zip(y))
@@ -315,6 +325,11 @@ impl Model for AdaBoostClassifier {
             weights.iter_mut().for_each(|w| *w /= sum);
         }
         let norm: f64 = votes.iter().sum();
+        // A vote of inf (or votes that add up past f64::MAX) gave NaN probabilities and
+        // importances, in scikit-learn too.
+        // A learning_rate of 5e-324 makes every vote 0: probabilities of 0 / 0, and a model its
+        // own load refuses.
+        rule(norm.is_finite() && norm > 0.0, "learning_rate", p.learning_rate, "a learning_rate whose estimator weights add up to a finite number above 0")?;
         if norm > 0.0 {
             importances.iter_mut().for_each(|share| *share /= norm);
         }
@@ -353,10 +368,12 @@ impl Model for AdaBoostClassifier {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        let own: Params = serde_json::from_value(params.clone())?;
+        // AdaBoost's own settings without its tree's, which `params()` nests under "estimator".
+        let mut own: Value = params;
+        let estimator: Value = own.as_object_mut().and_then(|o| o.remove("estimator")).unwrap_or_default();
+        let own: Params = serde_json::from_value(own)?;
         own.check()?;
-        self.estimator
-            .try_set_params(params["estimator"]["params"].clone())?;
+        self.estimator.try_set_params(estimator["params"].clone())?;
         self.params = own;
         Ok(())
     }
@@ -383,6 +400,11 @@ impl Model for AdaBoostClassifier {
             )));
         }
         let trees: Vec<Tree> = read_trees(weights, features, k)?;
+        // The vote divides by the total weight: no round, or no weight to speak of, predicts NaN.
+        let total: f64 = l.estimator_weights_.iter().sum();
+        if trees.is_empty() || !l.estimator_weights_.iter().all(|w| w.is_finite()) || !total.is_finite() || total <= 0.0 {
+            return Err(bad_learned(format!("{} trees whose votes add up to {total}", trees.len())));
+        }
         let rounds: [usize; 3] = [trees.len(), l.estimator_weights_.len(), l.estimator_errors_.len()];
         if rounds != [trees.len(); 3] {
             return Err(bad_learned(format!(

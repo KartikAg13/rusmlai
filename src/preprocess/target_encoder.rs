@@ -6,7 +6,7 @@ use polars::prelude::{ChunkApply, Column, DataFrame, DataType, IdxSize, NamedFro
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 
-use polars::prelude::{DataType as Dtype, Expr, IntoColumn, lit, when};
+use polars::prelude::{Expr, IntoColumn, lit, when};
 
 use crate::{
     dataset::Dataset,
@@ -15,7 +15,7 @@ use crate::{
     models::{
         ModelError, check,
         folds::{KFold, StratifiedKFold},
-        label_target, numeric_target,
+        label_codes, label_target, numeric_target,
     },
 };
 use crate::models::{at_least_zero};
@@ -254,7 +254,7 @@ impl TargetEncoder {
         // The lookup a `ColumnTransformer` runs, so a number matches its category whatever
         // its type (the integer 1 is the float 1.0). Only the encoded columns must be finite.
         let outputs: Exprs = self.exprs(&identity(dataset))?;
-        no_infinity(dataset, &outputs, "TargetEncoder")?;
+        no_infinity(dataset, &outputs, "TargetEncoder", false)?;
         Ok(apply(dataset, &outputs)?)
     }
 
@@ -267,47 +267,51 @@ impl TargetEncoder {
 
     /// [`Self::fit_transform`] that returns the error.
     pub fn try_fit_transform(&mut self, dataset: &Dataset, target: &str) -> Result<Dataset, ModelError> {
-        self.try_fit(dataset, target)?;
-        let (y, codes) = self.prepare(dataset, target)?;
-        let n: usize = dataset.height();
-        crate::models::folds::seed_rule(self.random_state)?; // before the setters below, which panic
-        let tests: Vec<Vec<IdxSize>> = match &y.labels {
-            Some(labels) => {
-                let frame: DataFrame = DataFrame::new(n, vec![Column::from(labels.clone())])?;
-                let splitter = StratifiedKFold::new().n_splits(self.cv).shuffle(self.shuffle).random_state(self.random_state);
-                splitter.try_split(&Dataset::new(frame, ""), labels.name())?.into_iter().map(|f| f.1).collect()
+        crate::preprocess::all_or_nothing(self, |this| {
+            crate::models::folds::seed_rule(this.random_state)?; // before the setters below, which panic
+            // Only from a loaded file: the `cv` setter refuses it.
+            crate::models::rule(this.cv >= 2, "cv", this.cv, "2 folds or more")?;
+            this.try_fit(dataset, target)?;
+            let (y, codes) = this.prepare(dataset, target)?;
+            let n: usize = dataset.height();
+            let tests: Vec<Vec<IdxSize>> = match &y.labels {
+                Some(labels) => {
+                    let frame: DataFrame = DataFrame::new(n, vec![Column::from(labels.clone())])?;
+                    let splitter = StratifiedKFold::new().n_splits(this.cv).shuffle(this.shuffle).random_state(this.random_state);
+                    splitter.try_split(&Dataset::new(frame, ""), labels.name())?.into_iter().map(|f| f.1).collect()
+                }
+                None => KFold::new().n_splits(this.cv).shuffle(this.shuffle).random_state(this.random_state).test_rows(n)?,
+            };
+            let mut fold_of: Vec<usize> = vec![0; n];
+            for (i, rows) in tests.iter().enumerate() {
+                rows.iter().for_each(|r| fold_of[*r as usize] = i);
             }
-            None => KFold::new().n_splits(self.cv).shuffle(self.shuffle).random_state(self.random_state).test_rows(n)?,
-        };
-        let mut fold_of: Vec<usize> = vec![0; n];
-        for (i, rows) in tests.iter().enumerate() {
-            rows.iter().for_each(|r| fold_of[*r as usize] = i);
-        }
-        let trains: Vec<Vec<u32>> = (0..tests.len())
-            .map(|i| (0..n as u32).filter(|r| fold_of[*r as usize] != i).collect())
-            .collect();
-        let encoded: Vec<Vec<Vec<f64>>> = THREAD_POOL.install(|| {
-            codes
-                .par_iter()
-                .map(|c| {
-                    y.columns
-                        .iter()
-                        .map(|column| {
-                            let mut out: Vec<f64> = vec![0.0; n];
-                            for (train, test) in trains.iter().zip(&tests) {
-                                let m: f64 = mean(column, train);
-                                let encoding: Vec<f64> = self.encode(&c.codes, c.categories.len(), column, train, m);
-                                for row in test {
-                                    out[*row as usize] = encoding[c.codes[*row as usize] as usize];
+            let trains: Vec<Vec<u32>> = (0..tests.len())
+                .map(|i| (0..n as u32).filter(|r| fold_of[*r as usize] != i).collect())
+                .collect();
+            let encoded: Vec<Vec<Vec<f64>>> = THREAD_POOL.install(|| {
+                codes
+                    .par_iter()
+                    .map(|c| {
+                        y.columns
+                            .iter()
+                            .map(|column| {
+                                let mut out: Vec<f64> = vec![0.0; n];
+                                for (train, test) in trains.iter().zip(&tests) {
+                                    let m: f64 = mean(column, train);
+                                    let encoding: Vec<f64> = this.encode(&c.codes, c.categories.len(), column, train, m);
+                                    for row in test {
+                                        out[*row as usize] = encoding[c.codes[*row as usize] as usize];
+                                    }
                                 }
-                            }
-                            out
-                        })
-                        .collect()
-                })
-                .collect()
-        });
-        self.output(dataset, encoded)
+                                out
+                            })
+                            .collect()
+                    })
+                    .collect()
+            });
+            this.output(dataset, encoded)
+        })
     }
 
     /// The encoded target and every encoded column's codes; sets `feature_names_in_`.
@@ -323,9 +327,15 @@ impl TargetEncoder {
         if names.is_empty() {
             return Err(ModelError::NoFeatures { target: target.into() });
         }
+        if let Some(name) = names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)).map(|(_, n)| n) {
+            return Err(crate::models::rule(false, "columns", format!("'{name}' twice"), "each column once").unwrap_err());
+        }
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         finite(&dataset.try_select(&refs)?, "TargetEncoder")?; // scikit-learn: "Input X contains infinity"
         let y: Target = target_columns(dataset, target, &self.target_type)?;
+        // The sums of a category must stay in range.
+        let largest: f64 = y.columns.iter().flatten().fold(0.0, |a, v| f64::max(a, v.abs()));
+        crate::models::rule(largest <= 1e300, "target", format!("{largest:e}"), "values within 1e300, whose sums stay in range: scale the target")?;
         let codes: Vec<Codes> = THREAD_POOL.install(|| {
             names.par_iter().map(|name| codes(dataset, name)).collect::<Result<_, ModelError>>()
         })?;
@@ -345,17 +355,42 @@ impl TargetEncoder {
         match self.smooth {
             // A category these rows never hold gets the prior, as in scikit-learn: with
             // `smooth(0.0)` its 0 / 0 would be NaN.
-            Some(m) => (0..k).map(|c| if counts[c] == 0.0 { mean } else { (sums[c] + m * mean) / (counts[c] + m) }).collect(),
+            Some(m) => (0..k)
+                .map(|c| match counts[c] == 0.0 {
+                    true => mean,
+                    false => match (sums[c] + m * mean) / (counts[c] + m) {
+                        // m · mean past f64 (smooth 1e308): the same blend as a weight.
+                        blend if blend.is_finite() => blend,
+                        _ => {
+                            let weight: f64 = counts[c] / (counts[c] + m);
+                            weight * (sums[c] / counts[c]) + (1.0 - weight) * mean
+                        }
+                    },
+                })
+                .collect(),
             None => {
                 let means: Vec<f64> = (0..k).map(|c| sums[c] / counts[c]).collect();
-                let mut squares: Vec<f64> = vec![0.0; k];
-                let mut variance: f64 = 0.0;
-                for row in rows {
-                    let (c, v) = (codes[*row as usize] as usize, y[*row as usize]);
-                    squares[c] += (v - means[c]) * (v - means[c]);
-                    variance += (v - mean) * (v - mean);
+                // The squared deviations, in units of `scale`.
+                let spread = |scale: f64| -> (Vec<f64>, f64) {
+                    let mut squares: Vec<f64> = vec![0.0; k];
+                    let mut variance: f64 = 0.0;
+                    for row in rows {
+                        let (c, v) = (codes[*row as usize] as usize, y[*row as usize]);
+                        squares[c] += ((v - means[c]) / scale) * ((v - means[c]) / scale);
+                        variance += ((v - mean) / scale) * ((v - mean) / scale);
+                    }
+                    (squares, variance / rows.len() as f64)
+                };
+                let (mut squares, mut variance): (Vec<f64>, f64) = spread(1.0);
+                // Squares past f64's range (y near 1e160) would make every lambda 0 / 0 and every
+                // category the prior. lambda is the same in any unit, so measure in the target's
+                // own size, only then: the usual case keeps scikit-learn's arithmetic.
+                if !variance.is_finite() || squares.iter().any(|s| !s.is_finite()) {
+                    let size: f64 = rows.iter().map(|r| (y[*r as usize] - mean).abs()).fold(0.0, f64::max);
+                    if size.is_finite() && size > 0.0 {
+                        (squares, variance) = spread(size);
+                    }
                 }
-                variance /= rows.len() as f64;
                 (0..k)
                     .map(|c| {
                         let lambda: f64 = variance * counts[c] / (variance * counts[c] + squares[c] / counts[c]);
@@ -388,6 +423,11 @@ impl TargetEncoder {
         if let Some(name) = by_name.keys().next() {
             return Err(crate::preprocess::PreprocessError::MissingColumn { column: name.to_string() }.into());
         }
+        let mut seen: Exprs = Exprs::new();
+        for column in &columns {
+            clash(&seen, column.name())?;
+            seen.insert(column.name().to_string(), lit(0));
+        }
         let frame: DataFrame = DataFrame::new(dataset.height(), columns)?;
         Ok(Dataset::new(frame, ""))
     }
@@ -404,16 +444,21 @@ impl Transform for TargetEncoder {
 
     /// Fits on every row, and gives the cross-fitted encodings of the training rows.
     fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
+        // A name no feature has, so a feature named like it keeps its values.
+        let mut target: String = TARGET.into();
+        while dataset.columns().contains(&target) {
+            target.push('_');
+        }
         let mut frame: DataFrame = dataset.dataframe().clone();
-        frame.with_column(y.clone().with_name(TARGET.into()).into_column())?;
+        frame.with_column(y.clone().with_name(target.as_str().into()).into_column())?;
         // Every column the step is given is encoded, numbers too, as in scikit-learn; the
         // setting stays as it was.
         let all: Vec<String> = if self.columns.is_empty() { dataset.columns() } else { self.columns.clone() };
         let columns: Vec<String> = std::mem::replace(&mut self.columns, all);
-        let encoded = TargetEncoder::try_fit_transform(self, &Dataset::new(frame, ""), TARGET);
+        let encoded = TargetEncoder::try_fit_transform(self, &Dataset::new(frame, ""), &target);
         self.columns = columns;
         let encoded: Dataset = encoded.map_err(|e| PreprocessError::Step(e.to_string()))?;
-        Ok(Some(encoded.try_drop(&[TARGET])?))
+        Ok(Some(encoded.try_drop(&[target.as_str()])?))
     }
 
     /// Each encoded column as a lookup of its categories (an unknown one: the mean of all
@@ -429,14 +474,19 @@ impl Transform for TargetEncoder {
         let mut out: Exprs = Exprs::new();
         for (name, expr) in inputs {
             let Some(per_class) = self.encodings_.get(name) else {
+                clash(&out, name)?;
                 out.insert(name.clone(), expr.clone());
                 continue;
             };
-            let categories: &[Option<String>] = &self.categories_[name];
+            let broken = |what: &str| PreprocessError::Step(format!("TargetEncoder's learned values for column '{name}' are broken: {what}"));
+            let categories: &[Option<String>] = self.categories_.get(name).ok_or_else(|| broken("no categories_"))?;
             // The categories are sorted with a missing value last.
             let known: Vec<String> = categories.iter().flatten().cloned().collect();
+            let classes: usize = if per_class.len() == 1 { 1 } else { self.classes_.len() };
+            if per_class.len() != classes || self.target_mean_.len() < per_class.len() || per_class.iter().any(|e| e.len() < known.len()) {
+                return Err(broken("encodings_, classes_ and target_mean_ of other lengths"));
+            }
             let expr: Expr = nan_as_null(expr.clone());
-            let text: Expr = expr.clone().cast(Dtype::String);
             for (i, (encoding, mean)) in per_class.iter().zip(&self.target_mean_).enumerate() {
                 let missing: f64 = encoding.get(known.len()).copied().unwrap_or(*mean);
                 let mapped: Expr = lookup(expr.clone(), &known, encoding[..known.len()].to_vec(), Some(*mean));
@@ -444,10 +494,24 @@ impl Transform for TargetEncoder {
                     1 => name.clone(),
                     _ => format!("{name}_{}", self.classes_[i]),
                 };
-                out.insert(named, when(text.clone().is_null()).then(lit(missing)).otherwise(mapped));
+                clash(&out, &named)?;
+                out.insert(named, when(expr.clone().is_null()).then(lit(missing)).otherwise(mapped));
             }
         }
         Ok(out)
+    }
+}
+
+/// A class column `{column}_{class}` named like another output (a column "a_x" beside "a"
+/// with class "x") would overwrite it.
+fn clash(out: &Exprs, name: &str) -> Result<(), PreprocessError> {
+    match out.contains_key(name) {
+        true => Err(PreprocessError::InvalidOption {
+            option: "TargetEncoder",
+            value: format!("column '{name}' comes out twice"),
+            expected: "columns and classes whose names join into new names: rename a column".into(),
+        }),
+        false => Ok(()),
     }
 }
 
@@ -460,10 +524,14 @@ fn mean(y: &[f64], rows: &[u32]) -> f64 {
 /// one or two classes are binary (one class encodes as 0), with more multiclass; a float with a
 /// fraction is continuous.
 fn target_columns(dataset: &Dataset, target: &str, target_type: &str) -> Result<Target, ModelError> {
-    let labels = if target_type == "continuous" {
-        Err(ModelError::ContinuousTarget { column: target.into(), value: f64::NAN })
-    } else {
-        label_target(dataset, target)
+    let labels = match target_type {
+        "continuous" => Err(ModelError::ContinuousTarget { column: target.into(), value: f64::NAN }),
+        // Told the target holds classes, scikit-learn label-encodes it, fractions too.
+        "binary" | "multiclass" => match label_target(dataset, target) {
+            Err(ModelError::ContinuousTarget { .. }) => label_codes(dataset, target),
+            labels => labels,
+        },
+        _ => label_target(dataset, target),
     };
     if let Ok((classes, _)) = &labels {
         let two: bool = classes.len() <= 2;
@@ -514,7 +582,7 @@ fn codes(dataset: &Dataset, name: &str) -> Result<Codes, ModelError> {
         }
         false => column,
     };
-    let text = column.cast(&DataType::String)?;
+    let text = crate::utils::as_text(&column)?;
     let text = text.str()?;
     let mut seen: PlHashMap<Option<&str>, u32> = PlHashMap::default();
     let first: Vec<u32> = text

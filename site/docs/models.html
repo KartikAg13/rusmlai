@@ -4,7 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Models | rusmlai</title>
-  <meta name="description" content="Complete guide to rusmlai models: step-by-step LinearRegression and XGBRegressor tutorials, OlsSummary, metrics, model charts, cross-validation, ensembles, model cache, exports, and benchmarks.">
+  <meta name="description" content="Every rusmlai model by family, linear, trees, forests, boosting and combining, with a simple and a full example next to scikit-learn.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/models.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Models | rusmlai">
+  <meta property="og:description" content="Every rusmlai model by family, linear, trees, forests, boosting and combining, with a simple and a full example next to scikit-learn.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/models.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/models.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Models, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Models | rusmlai">
+  <meta name="twitter:description" content="Every rusmlai model by family, linear, trees, forests, boosting and combining, with a simple and a full example next to scikit-learn.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/models.png">
+  <meta name="twitter:image:alt" content="Models, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -39,9 +55,12 @@
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
             <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
             <li><a href="data.html">Data</a></li>
             <li><a href="charts.html">Charts</a></li>
-            <li><a href="models.html" aria-current="true">Models</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
+            <li><a href="models.html" aria-current="page">Models</a></li>
+            <li><a href="selection.html">Model selection</a></li>
             <li><a href="names.html">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
@@ -64,61 +83,127 @@
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
         <li><a href="models.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html">Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 06 · Training, tuning &amp; evaluation</p>
+      <p class="chapter-kicker">Chapter 06 · Training</p>
       <h1>Models</h1>
       <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">Every scikit-learn class and library booster is a rusmlai type with its own settings and defaults. A model fits directly on a <code>Dataset</code> plus the name of its target column—no separate <code>X</code>/<code>y</code> slicing needed.</p>
+      <p id="chapter-lead" class="intro">Linear models, trees, forests, boosting and the XGBoost, LightGBM and CatBoost boosters, by family. Each model has a simple and a nerdy example next to its scikit-learn version.</p>
 
-      <section class="doc-section" aria-labelledby="fit">
-        <h2 id="fit">Fit, predict, and score</h2>
+<section class="doc-section" aria-labelledby="setup">
+<h2 id="setup">The examples' setup</h2>
 
-        <h3 id="fit-workflow">The <code>Model</code>, <code>Regressor</code>, and <code>Classifier</code> traits</h3>
-        <p>Every estimator uses builder methods for hyperparameters followed by <code>fit(&amp;train, target)</code>, <code>predict(&amp;test)</code>, and <code>score(&amp;test, target)</code>:</p>
-        <pre><code class="rust">use rusmlai::prelude::*;
+<p>Every model is a type with scikit-learn's (or its library's) name and defaults. It fits on a <code>Dataset</code> and the name of its target column: no separate <code>X</code> and <code>y</code>. The examples on this page start from this setup, the S6E1 file with its text columns coded as numbers.</p>
+<pre><code class="rust">use rusmlai::polars::prelude::{col, lit, NamedFrom, Series};
+use rusmlai::{prelude::*, steps};
 
 let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
-let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+let text = ["gender", "course", "internet_access", "sleep_quality",
+            "study_method", "facility_rating", "exam_difficulty"];
 
-let mut model = HistGradientBoostingRegressor::new().max_leaf_nodes(63);
+// Linear models and trees want numbers: one code per category
+let mut encode = ColumnTransformer::new()
+    .add("text", &amp;text, steps![OrdinalEncoder::new()])
+    .remainder("passthrough")
+    .verbose_feature_names_out(false);
+let numbers: Dataset = encode.fit_transform(&amp;ds);
+
+// Regression: predict the score
+let (train, test) = train_test_split(&amp;numbers, 0.2, 42, "");
+
+// Classification: did the student score 60 or more?
+let labelled: Dataset = numbers
+    .assign(&amp;[("passed", col("exam_score").gt_eq(lit(60.0)))])
+    .drop(&amp;["exam_score"]);
+let (train_c, test_c) = train_test_split(&amp;labelled, 0.2, 42, "passed");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OrdinalEncoder
+
+df = pd.read_csv("train.csv").drop(columns="id")
+text = ["gender", "course", "internet_access", "sleep_quality",
+        "study_method", "facility_rating", "exam_difficulty"]
+
+# Linear models and trees want numbers: one code per category
+encode = ColumnTransformer([("text", OrdinalEncoder(), text)], remainder="passthrough",
+                           verbose_feature_names_out=False).set_output(transform="pandas")
+numbers = encode.fit_transform(df)
+
+# Regression: predict the score
+X, y = numbers.drop(columns="exam_score"), numbers["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Classification: did the student score 60 or more?
+passed = y &gt;= 60
+Xc_train, Xc_test, yc_train, yc_test = train_test_split(X, passed, test_size=0.2, random_state=42, stratify=passed)</code></pre>
+<p>For each item, the Simple tab is the regressor with its defaults; the Nerdy tab is the classifier, or more settings.</p>
+<ul class="chips" aria-label="All models"><li><a href="#dummy-regressor">DummyRegressor</a></li><li><a href="#linear-regression">LinearRegression</a></li><li><a href="#ridge">Ridge</a></li><li><a href="#lasso">Lasso</a></li><li><a href="#elastic-net">ElasticNet</a></li><li><a href="#ridge-cv">RidgeCV</a></li><li><a href="#logistic-regression">LogisticRegression</a></li><li><a href="#logistic-regression-cv">LogisticRegressionCV</a></li><li><a href="#ridge-classifier">RidgeClassifier</a></li><li><a href="#decision-tree">DecisionTree*</a></li><li><a href="#random-forest">RandomForest*</a></li><li><a href="#extra-trees">ExtraTrees*</a></li><li><a href="#bagging">Bagging*</a></li><li><a href="#hist-gradient-boosting">HistGradientBoosting*</a></li><li><a href="#adaboost">AdaBoostClassifier</a></li><li><a href="#xgboost">XGB*</a></li><li><a href="#lightgbm">LGBM*</a></li><li><a href="#catboost">CatBoost*</a></li><li><a href="#stacking">Stacking*</a></li><li><a href="#hill-climbing">HillClimbing</a></li></ul>
+</section>
+
+<section class="doc-section" aria-labelledby="baseline">
+<h2 id="baseline">Baseline</h2>
+<h3 id="dummy-regressor"><code>DummyRegressor</code></h3>
+<p class="item-lede">Predicts one number for every row: the score any real model has to beat. Python: <code>sklearn.dummy.DummyRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="DummyRegressor examples">
+    <button type="button" role="tab" id="dummy-regressor-simple-tab" aria-controls="dummy-regressor-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="dummy-regressor-nerdy-tab" aria-controls="dummy-regressor-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="dummy-regressor-simple" aria-labelledby="dummy-regressor-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut baseline = DummyRegressor::new(); // the mean
+baseline.fit(&amp;train, "exam_score");
+println!("R² {:.4}", baseline.score(&amp;test, "exam_score")); // about 0</code></pre>
+<pre class="py"><code class="python">from sklearn.dummy import DummyRegressor
+
+baseline = DummyRegressor().fit(X_train, y_train)
+print(f"R² {baseline.score(X_test, y_test):.4f}")  # about 0</code></pre>
+  </div></div>
+  <div role="tabpanel" id="dummy-regressor-nerdy" aria-labelledby="dummy-regressor-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut p90 = DummyRegressor::new().strategy("quantile").quantile(0.9);
+p90.fit(&amp;train, "exam_score");
+println!("always predicts {:?}", p90.constant_);
+
+let mut fixed = DummyRegressor::new().strategy("constant").constant(60.0);
+fixed.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from sklearn.dummy import DummyRegressor
+
+p90 = DummyRegressor(strategy="quantile", quantile=0.9).fit(X_train, y_train)
+print(f"always predicts {p90.constant_}")
+
+fixed = DummyRegressor(strategy="constant", constant=60.0).fit(X_train, y_train)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="linear">
+<h2 id="linear">Linear models</h2>
+<h3 id="linear-regression"><code>LinearRegression</code></h3>
+<p class="item-lede">Least squares: one weight per feature plus an intercept. Python: <code>sklearn.linear_model.LinearRegression</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LinearRegression examples">
+    <button type="button" role="tab" id="linear-regression-simple-tab" aria-controls="linear-regression-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="linear-regression-nerdy-tab" aria-controls="linear-regression-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="linear-regression-simple" aria-labelledby="linear-regression-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LinearRegression::new();
 model.fit(&amp;train, "exam_score");
-let predictions: Series = model.predict(&amp;test);
-let r2: f64 = model.score(&amp;test, "exam_score");</code></pre>
-        <ul>
-          <li><code>score</code> returns <strong>R²</strong> for a <code>Regressor</code> and <strong>accuracy</strong> for a <code>Classifier</code>, and records full metrics (MSE/RMSE/MAE or log loss) in the model cache.</li>
-          <li>Every <code>Classifier</code> also exposes <code>predict_proba(&amp;test)</code> returning a <code>Dataset</code> with one probability column per class in <code>classes_</code> order. Target labels can remain text (<code>"yes"</code> / <code>"no"</code>), integers, or booleans.</li>
-          <li><code>random_state</code> defaults to <code>42</code> on scikit-learn models so experiments repeat out of the box (library boosters keep their own defaults, e.g. <code>0</code> for <code>XGB*</code>).</li>
-        </ul>
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));
+println!("{:?} {:.3}", model.coef_, model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LinearRegression
 
-        <h3 id="fit-roles">Automatic exclusion of IDs and constants</h3>
-        <p>When <code>fit</code>, <code>GridSearchCV</code>, or <code>cross_val_score</code> runs, rusmlai checks each column’s <code>ColumnRole</code> and leaves out <code>Identifier</code> and <code>Constant</code> columns with a single warning rather than fitting on row IDs. To force training on a column tagged as an identifier, call <code>ds.set_role("id", ColumnRole::Feature)</code> first.</p>
-
-        <h3 id="fit-try">Handling errors with <code>try_*</code></h3>
-        <p>Use <code>try_fit</code>, <code>try_predict</code>, and <code>try_score</code> whenever you want a <code>Result&lt;_, ModelError&gt;</code> instead of panicking at the call site.</p>
-      </section>
-
-      <section class="doc-section" aria-labelledby="linear-regression">
-        <h2 id="linear-regression">Using <code>LinearRegression</code> &amp; linear models</h2>
-        <div class="badge-row">
-          <span class="badge"><strong>Solver</strong>faer eigendecomposition of XᵀX</span>
-          <span class="badge"><strong>Diagnostics</strong>OlsSummary</span>
-        </div>
-
-        <h3 id="lr-prepare">Step 1: Prepare numeric features (or wrap in a <code>Pipeline</code>)</h3>
-        <p><code>LinearRegression</code> builds the centered Gram matrix <code>X<sup>T</sup>X</code> and <code>X<sup>T</sup>y</code> in one parallel pass via <code>faer</code> and solves the <code>p &times; p</code> system exactly. Unlike gradient boosters, <strong>all feature columns must be finite numbers without nulls</strong>. Passing a text column or nulls fails immediately with a concrete message telling you which encoder or imputer to add.</p>
-        <p>When your dataset has only clean numeric features, pass it directly to <code>LinearRegression::new()</code>. On real tables with missing values or text categories (like <code>course</code> or <code>sleep_quality</code>), wrap a <code>ColumnTransformer</code> and <code>LinearRegression</code> in a <code>Pipeline</code>:</p>
-        <pre><code class="rust">use rusmlai::{prelude::*, steps};
+model = LinearRegression().fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")
+print(model.coef_, model.intercept_)</code></pre><ul><li>One parallel pass builds XᵀX; faer solves it, and a feature that adds nothing new gets weight 0 (the rank is in <code>rank_</code>).</li>
+<li>The weights match scikit-learn's to about 1e-12.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="linear-regression-nerdy" aria-labelledby="linear-regression-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
 
 let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
 let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
@@ -137,11 +222,9 @@ let prep = ColumnTransformer::new()
     );
 
 let mut pipe = Pipeline::new(prep, LinearRegression::new());
-pipe.fit(&amp;train, "exam_score");</code></pre>
+pipe.fit(&amp;train, "exam_score");
 
-        <h3 id="lr-inspect">Step 2: Predict, score, and read learned coefficients</h3>
-        <p>After fitting, read <code>coef_</code>, <code>intercept_</code>, <code>feature_names_in_</code>, <code>rank_</code>, and <code>singular_</code> directly from the struct (or via <code>pipe.model</code> when wrapped in a <code>Pipeline</code>):</p>
-        <pre><code class="rust">let preds: Series = pipe.predict(&amp;test);
+let preds = pipe.predict(&amp;test);
 let test_r2: f64 = pipe.score(&amp;test, "exam_score");
 println!("Test R² = {test_r2:.4}, intercept = {:.3}", pipe.model.intercept_);
 
@@ -149,25 +232,49 @@ for (name, weight) in pipe.model.feature_names_in_.iter().zip(&amp;pipe.model.co
     println!("{name:&lt;32} {weight:&gt;+.4}");
 }
 println!("Matrix rank: {:?}, singular values: {:?}", pipe.model.rank_, pipe.model.singular_);</code></pre>
-        <p>If your data is already purely numeric (no nulls or text), fitting without a pipeline is four lines:</p>
-        <pre><code class="rust">let clean = ds.select(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"]).dropna(&amp;[]);
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+# Impute missing numeric values, standardize scales, and one-hot encode categories
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
+     ["age", "study_hours", "class_attendance", "sleep_hours"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"),
+     ["gender", "course", "internet_access", "sleep_quality",
+      "study_method", "facility_rating", "exam_difficulty"]),
+])
+
+pipe = Pipeline([("prep", prep), ("model", LinearRegression())])
+pipe.fit(X_train, y_train)
+
+preds = pipe.predict(X_test)
+test_r2 = pipe.score(X_test, y_test)
+model = pipe.named_steps["model"]
+print(f"Test R² = {test_r2:.4f}, intercept = {model.intercept_:.3f}")
+
+for name, weight in zip(pipe.named_steps["prep"].get_feature_names_out(), model.coef_):
+    print(f"{name:&lt;32} {weight:&gt;+.4f}")
+print(f"Matrix rank: {model.rank_}, singular values: {model.singular_}")</code></pre><p>A statsmodels-style table: <code>summary</code> on the number columns gives standard errors, t, p, confidence intervals, AIC and the condition number.</p><pre><code class="rust">let ds: Dataset = read_csv("train.csv");
+let clean = ds.select(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"]).dropna(&amp;[]);
 let mut ols = LinearRegression::new();
 ols.fit(&amp;clean, "exam_score");
-println!("coef: {:?}, intercept: {:.4}", ols.coef_, ols.intercept_);</code></pre>
+println!("coef: {:?}, intercept: {:.4}", ols.coef_, ols.intercept_);
 
-        <h3 id="lr-constraints">Step 3: Controlling the intercept, positivity, and collinearity</h3>
-        <ul>
-          <li><strong>No intercept (<code>.fit_intercept(false)</code>):</strong> forces the regression line through the origin (<code>intercept_ == 0.0</code>).</li>
-          <li><strong>Non-negative coefficients (<code>.positive(true)</code>):</strong> constrains every weight to &ge; 0 via coordinate descent (matching scikit-learn’s NNLS solution and populating <code>n_iter_</code> and <code>dual_gap_</code>).</li>
-          <li><strong>Collinear one-hot columns:</strong> when every category of a feature is one-hot encoded alongside an intercept, <code>X<sup>T</sup>X</code> is singular. rusmlai filters eigenvalues below machine noise and returns the minimum-norm least-squares coefficients, matching scikit-learn’s <code>lstsq</code>.</li>
-        </ul>
-        <pre><code class="rust">let mut non_neg = LinearRegression::new().positive(true);
+let mut non_neg = LinearRegression::new().positive(true);
 non_neg.fit(&amp;clean, "exam_score");
-assert!(non_neg.coef_.iter().all(|&amp;w| w &gt;= 0.0));</code></pre>
+assert!(non_neg.coef_.iter().all(|&amp;w| w &gt;= 0.0));
 
-        <h3 id="lr-summary">Step 4: Statistical inference with <code>model.summary()</code> (<code>OlsSummary</code>)</h3>
-        <p>Like statsmodels’ <code>OLS(...).fit().summary()</code>, a fitted <code>LinearRegression</code> computes standard errors, <em>t</em>-statistics, two-sided <em>p</em>-values, 95% confidence intervals, adjusted R&sup2;, <em>F</em>-statistic, log-likelihood, AIC, BIC, Durbin-Watson, Jarque-Bera, Omnibus, and condition number:</p>
-        <pre><code class="rust">let summary: OlsSummary = ols.summary(&amp;clean, "exam_score"); // prints 3 formatted tables &amp; returns struct
+let summary: OlsSummary = ols.summary(&amp;clean, "exam_score"); // prints 3 formatted tables &amp; returns struct
 println!(
     "Adj R² = {:.4}, AIC = {:.1}, Cond No = {:.1}",
     summary.rsquared_adj, summary.aic, summary.condition_number
@@ -179,50 +286,524 @@ for i in 0..summary.names.len() {
         summary.tvalues[i], summary.pvalues[i], summary.conf_int[i].0, summary.conf_int[i].1
     );
 }</code></pre>
-        <p>Use <code>ols.try_summary(&amp;clean, "exam_score")?</code> when you want the numbers without printing the tables.</p>
+<pre class="py"><code class="python">import pandas as pd
+import statsmodels.api as sm
+from sklearn.linear_model import LinearRegression
 
-        <h3 id="lr-variants">Step 5: Regularized models (<code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code>, <code>RidgeCV</code>) &amp; linear classifiers</h3>
-        <p>When features are correlated or noisy, swap <code>LinearRegression</code> for a penalized variant inside the same <code>Pipeline</code>:</p>
-        <ul>
-          <li><code>Ridge::new().alpha(1.0)</code>: L2 penalty (summed scale, matching scikit-learn’s default <code>alpha = 1.0</code>).</li>
-          <li><code>RidgeCV::new().alphas([0.01, 0.1, 1.0, 10.0])</code>: closed-form generalized cross-validation (LOO) across all alphas in one eigendecomposition pass; inspects <code>alpha_</code> and <code>best_score_</code>.</li>
-          <li><code>Lasso::new().alpha(0.05)</code>: L1 penalty via covariance coordinate descent that drives irrelevant coefficients to exact <code>0.0</code>.</li>
-          <li><code>ElasticNet::new().alpha(0.1).l1_ratio(0.5)</code>: combines L1 sparsity and L2 grouping (<code>max_iter</code>, <code>tol</code>, <code>selection("cyclic" | "random")</code>, <code>warm_start</code>).</li>
-          <li>For classification, use <code>LogisticRegression::new().C(1.0)</code> (Newton-Cholesky), <code>LogisticRegressionCV::new().Cs(10).cv(5)</code>, or <code>RidgeClassifier::new().class_weight("balanced")</code> (fast &plusmn;1 Ridge solver exposing <code>.decision_function(&amp;ds)</code>).</li>
-        </ul>
+df = pd.read_csv("train.csv")
+clean = df[["study_hours", "class_attendance", "sleep_hours", "exam_score"]].dropna()
+X, y = clean.drop(columns="exam_score"), clean["exam_score"]
+ols = LinearRegression().fit(X, y)
+print(f"coef: {ols.coef_}, intercept: {ols.intercept_:.4f}")
 
-        <details class="ref-panel">
-          <summary>Full LinearRegression, Ridge, Lasso &amp; ElasticNet parameter reference</summary>
-          <div class="ref-body">
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th scope="col">Setter</th><th scope="col">Models</th><th scope="col">Default &amp; behavior</th></tr></thead>
-                <tbody>
-                  <tr><td><code>.fit_intercept(bool)</code></td><td>All linear models</td><td><code>true</code>; learns unpenalized constant term <code>intercept_</code></td></tr>
-                  <tr><td><code>.positive(bool)</code></td><td><code>LinearRegression</code>, <code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code></td><td><code>false</code>; restricts coefficients to &ge; 0 via coordinate descent</td></tr>
-                  <tr><td><code>.alpha(f64)</code></td><td><code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code>, <code>RidgeClassifier</code></td><td><code>1.0</code>; L2 uses summed loss, L1/ElasticNet average by rows</td></tr>
-                  <tr><td><code>.l1_ratio(f64)</code></td><td><code>ElasticNet</code></td><td><code>0.5</code>; share of L1 vs L2 penalty in <code>[0.0, 1.0]</code></td></tr>
-                  <tr><td><code>.alphas(iter)</code></td><td><code>RidgeCV</code></td><td><code>[0.1, 1.0, 10.0]</code>; evaluated in one pass via GCV</td></tr>
-                  <tr><td><code>.max_iter(usize)</code> / <code>.tol(f64)</code></td><td><code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code></td><td><code>1000</code> rounds / <code>1e-4</code> duality-gap tolerance</td></tr>
-                  <tr><td><code>.selection(&amp;str)</code> / <code>.warm_start(bool)</code></td><td><code>Lasso</code>, <code>ElasticNet</code></td><td><code>"cyclic"</code> (or <code>"random"</code>) / <code>false</code></td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </details>
-      </section>
+non_neg = LinearRegression(positive=True).fit(X, y)
+assert (non_neg.coef_ &gt;= 0).all()
 
-      <section class="doc-section" aria-labelledby="xgb-regressor">
-        <h2 id="xgb-regressor">Using <code>XGBRegressor</code> &amp; gradient boosting</h2>
-        <div class="badge-row">
-          <span class="badge"><strong>Engine</strong>Quantized histogram trees (depthwise / lossguide)</span>
-          <span class="badge"><strong>Defaults</strong>xgboost 3.4 parity</span>
-          <span class="badge"><strong>Interop</strong>save_model JSON</span>
-        </div>
+fit = sm.OLS(y, sm.add_constant(X)).fit()
+print(fit.summary())   # three formatted tables
+print(f"Adj R² = {fit.rsquared_adj:.4f}, AIC = {fit.aic:.1f}, Cond No = {fit.condition_number:.1f}")
+ci = fit.conf_int()
+for name in fit.params.index:
+    print(f"{name:&lt;18} coef={fit.params[name]:&gt;8.4f} se={fit.bse[name]:&gt;7.4f} "
+          f"t={fit.tvalues[name]:&gt;7.2f} p={fit.pvalues[name]:.4f} "
+          f"CI=[{ci.loc[name, 0]:.3f}, {ci.loc[name, 1]:.3f}]")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge"><code>Ridge</code></h3>
+<p class="item-lede">Least squares with an L2 penalty: <code>alpha</code> pulls every weight toward 0. Python: <code>sklearn.linear_model.Ridge</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Ridge examples">
+    <button type="button" role="tab" id="ridge-simple-tab" aria-controls="ridge-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-nerdy-tab" aria-controls="ridge-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-simple" aria-labelledby="ridge-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Ridge::new(); // alpha = 1
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Ridge
 
-        <h3 id="xgb-first">Step 1: Fit directly on raw tables (missing values &amp; categories included)</h3>
-        <p><code>XGBRegressor</code> implements XGBoost’s names, defaults, and split rules on top of rusmlai’s quantized histogram tree engine. Unlike <code>LinearRegression</code>, it routes <code>null</code> and <code>NaN</code> values automatically during tree splits (reserving a dedicated missing bucket) and handles text columns directly as categorical features—so no <code>SimpleImputer</code> or <code>OneHotEncoder</code> is required:</p>
-        <pre><code class="rust">use rusmlai::prelude::*;
+model = Ridge().fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-nerdy" aria-labelledby="ridge-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+    .remainder("passthrough");
+let mut pipe = Pipeline::new(prep, Ridge::new().alpha(50.0).fit_intercept(true));
+pipe.fit(&amp;train, "exam_score");
+println!("R² {:.4}, weights {:?}", pipe.score(&amp;test, "exam_score"), pipe.model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+prep = ColumnTransformer([("num", StandardScaler(), ["age", "study_hours", "class_attendance", "sleep_hours"])],
+                         remainder="passthrough")
+pipe = Pipeline([("prep", prep), ("model", Ridge(alpha=50.0, fit_intercept=True))]).fit(X_train, y_train)
+print(f"R² {pipe.score(X_test, y_test):.4f}, weights {pipe.named_steps['model'].coef_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="lasso"><code>Lasso</code></h3>
+<p class="item-lede">Least squares with an L1 penalty: weak features get a weight of exactly 0. Python: <code>sklearn.linear_model.Lasso</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Lasso examples">
+    <button type="button" role="tab" id="lasso-simple-tab" aria-controls="lasso-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="lasso-nerdy-tab" aria-controls="lasso-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="lasso-simple" aria-labelledby="lasso-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Lasso::new().alpha(0.1);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}, weights {:?}", model.score(&amp;test, "exam_score"), model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Lasso
+
+model = Lasso(alpha=0.1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}, weights {model.coef_}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="lasso-nerdy" aria-labelledby="lasso-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Lasso::new()
+    .alpha(1.0)
+    .max_iter(5_000)
+    .tol(1e-6)
+    .selection("random")
+    .random_state(7);
+model.fit(&amp;train, "exam_score");
+let dropped = model.coef_.iter().filter(|w| **w == 0.0).count();
+println!("{dropped} features at 0 after {:?} rounds", model.n_iter_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Lasso
+
+model = Lasso(alpha=1.0, max_iter=5_000, tol=1e-6, selection="random", random_state=7)
+model.fit(X_train, y_train)
+dropped = (model.coef_ == 0).sum()
+print(f"{dropped} features at 0 after {model.n_iter_} rounds")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="elastic-net"><code>ElasticNet</code></h3>
+<p class="item-lede">A mix of the L1 and L2 penalties; <code>l1_ratio</code> sets the share of L1. Python: <code>sklearn.linear_model.ElasticNet</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ElasticNet examples">
+    <button type="button" role="tab" id="elastic-net-simple-tab" aria-controls="elastic-net-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="elastic-net-nerdy-tab" aria-controls="elastic-net-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="elastic-net-simple" aria-labelledby="elastic-net-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ElasticNet::new().alpha(0.1); // l1_ratio = 0.5
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import ElasticNet
+
+model = ElasticNet(alpha=0.1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="elastic-net-nerdy" aria-labelledby="elastic-net-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ElasticNet::new()
+    .alpha(0.5)
+    .l1_ratio(0.8)
+    .positive(true)
+    .max_iter(2_000);
+model.fit(&amp;train, "exam_score");
+println!("{:?}", model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import ElasticNet
+
+model = ElasticNet(alpha=0.5, l1_ratio=0.8, positive=True, max_iter=2_000).fit(X_train, y_train)
+print(model.coef_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge-cv"><code>RidgeCV</code></h3>
+<p class="item-lede">Ridge that picks its own <code>alpha</code> by leave-one-out, from one eigendecomposition. Python: <code>sklearn.linear_model.RidgeCV</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RidgeCV examples">
+    <button type="button" role="tab" id="ridge-cv-simple-tab" aria-controls="ridge-cv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-cv-nerdy-tab" aria-controls="ridge-cv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-cv-simple" aria-labelledby="ridge-cv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeCV::new(); // alphas 0.1, 1 and 10
+model.fit(&amp;train, "exam_score");
+println!("best alpha {}", model.alpha_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeCV
+
+model = RidgeCV().fit(X_train, y_train)
+print(f"best alpha {model.alpha_}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-cv-nerdy" aria-labelledby="ridge-cv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeCV::new().alphas([0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]);
+model.fit(&amp;train, "exam_score");
+println!("alpha {}, score {:.4}, weights {:?}", model.alpha_, model.best_score_, model.coef_());</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeCV
+
+model = RidgeCV(alphas=[0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]).fit(X_train, y_train)
+print(f"alpha {model.alpha_}, score {model.best_score_:.4f}, weights {model.coef_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="logistic-regression"><code>LogisticRegression</code></h3>
+<p class="item-lede">Probabilities of each class from a weighted sum, for two classes or more. Python: <code>sklearn.linear_model.LogisticRegression</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LogisticRegression examples">
+    <button type="button" role="tab" id="logistic-regression-simple-tab" aria-controls="logistic-regression-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="logistic-regression-nerdy-tab" aria-controls="logistic-regression-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="logistic-regression-simple" aria-labelledby="logistic-regression-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegression::new();
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));
+let proba: Dataset = model.predict_proba(&amp;test_c); // one column per class</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegression
+
+model = LogisticRegression().fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")
+proba = model.predict_proba(Xc_test)  # one column per class</code></pre><ul><li>Newton steps on the weighted Gram matrix, the same steps as scikit-learn's <code>newton-cholesky</code> solver.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="logistic-regression-nerdy" aria-labelledby="logistic-regression-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+    .add("cat", &amp;text, steps![OneHotEncoder::new().handle_unknown("ignore")]);
+let mut model = Pipeline::new(prep, LogisticRegression::new().C(0.1).max_iter(200).tol(1e-6));
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));
+println!("{:?} {:?}", model.model.classes_, model.model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+prep = ColumnTransformer([("num", StandardScaler(), ["age", "study_hours", "class_attendance", "sleep_hours"]),
+                          ("cat", OneHotEncoder(handle_unknown="ignore"), text)])
+model = Pipeline([("prep", prep), ("model", LogisticRegression(C=0.1, max_iter=200, tol=1e-6))])
+model.fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")
+print(model.named_steps["model"].classes_, model.named_steps["model"].intercept_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="logistic-regression-cv"><code>LogisticRegressionCV</code></h3>
+<p class="item-lede">Logistic regression that tries 10 values of <code>C</code> over folds and keeps the best. Python: <code>sklearn.linear_model.LogisticRegressionCV</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LogisticRegressionCV examples">
+    <button type="button" role="tab" id="logistic-regression-cv-simple-tab" aria-controls="logistic-regression-cv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="logistic-regression-cv-nerdy-tab" aria-controls="logistic-regression-cv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="logistic-regression-cv-simple" aria-labelledby="logistic-regression-cv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegressionCV::new();
+model.fit(&amp;train_c, "passed");
+println!("best C {}", model.C_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegressionCV
+
+model = LogisticRegressionCV().fit(Xc_train, yc_train)
+print(f"best C {model.C_[0]}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="logistic-regression-cv-nerdy" aria-labelledby="logistic-regression-cv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegressionCV::new()
+    .Cs(20)
+    .cv(StratifiedKFold::new().n_splits(5).shuffle(true))
+    .scoring("roc_auc")
+    .max_iter(300);
+model.fit(&amp;train_c, "passed");
+println!("C {} of {:?}", model.C_, model.Cs_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegressionCV
+from sklearn.model_selection import StratifiedKFold
+
+model = LogisticRegressionCV(Cs=20, cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+                             scoring="roc_auc", max_iter=300).fit(Xc_train, yc_train)
+print(f"C {model.C_[0]} of {model.Cs_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge-classifier"><code>RidgeClassifier</code></h3>
+<p class="item-lede">Ridge on ±1 targets: a fast linear classifier with no probabilities (it has <code>decision_function</code>). Python: <code>sklearn.linear_model.RidgeClassifier</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RidgeClassifier examples">
+    <button type="button" role="tab" id="ridge-classifier-simple-tab" aria-controls="ridge-classifier-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-classifier-nerdy-tab" aria-controls="ridge-classifier-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-classifier-simple" aria-labelledby="ridge-classifier-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeClassifier::new();
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeClassifier
+
+model = RidgeClassifier().fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-classifier-nerdy" aria-labelledby="ridge-classifier-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeClassifier::new().alpha(10.0).class_weight("balanced");
+model.fit(&amp;train_c, "passed");
+let margins: Dataset = model.decision_function(&amp;test_c);
+println!("{:?} {:?}", model.classes_, model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeClassifier
+
+model = RidgeClassifier(alpha=10.0, class_weight="balanced").fit(Xc_train, yc_train)
+margins = model.decision_function(Xc_test)
+print(model.classes_, model.intercept_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="trees">
+<h2 id="trees">Trees</h2>
+<h3 id="decision-tree"><code>DecisionTreeRegressor</code> / <code>DecisionTreeClassifier</code></h3>
+<p class="item-lede">One tree of yes / no questions on the features. Python: <code>sklearn.tree.DecisionTreeRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="DecisionTreeRegressor examples">
+    <button type="button" role="tab" id="decision-tree-simple-tab" aria-controls="decision-tree-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="decision-tree-nerdy-tab" aria-controls="decision-tree-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="decision-tree-simple" aria-labelledby="decision-tree-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut tree = DecisionTreeRegressor::new().max_depth(6);
+tree.fit(&amp;train, "exam_score");
+println!("R² {:.4}, {} leaves", tree.score(&amp;test, "exam_score"), tree.get_n_leaves());</code></pre>
+<pre class="py"><code class="python">from sklearn.tree import DecisionTreeRegressor
+
+tree = DecisionTreeRegressor(max_depth=6, random_state=42).fit(X_train, y_train)
+print(f"R² {tree.score(X_test, y_test):.4f}, {tree.get_n_leaves()} leaves")</code></pre><ul><li>Each feature is cut into at most 255 buckets once; a node sums its rows per bucket (a histogram) and its children get theirs by subtraction.</li>
+<li>Where every feature has 255 values or fewer, the tree is scikit-learn's node for node.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="decision-tree-nerdy" aria-labelledby="decision-tree-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut tree = DecisionTreeClassifier::new()
+    .criterion("entropy")
+    .max_depth(8)
+    .min_samples_split(40)
+    .min_samples_leaf(20)
+    .max_features(0.8)
+    .max_leaf_nodes(64)
+    .min_impurity_decrease(1e-4)
+    .class_weight("balanced")
+    .random_state(7);
+tree.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}, depth {}", tree.score(&amp;test_c, "passed"), tree.get_depth());</code></pre>
+<pre class="py"><code class="python">from sklearn.tree import DecisionTreeClassifier
+
+tree = DecisionTreeClassifier(criterion="entropy", max_depth=8, min_samples_split=40,
+                              min_samples_leaf=20, max_features=0.8, max_leaf_nodes=64,
+                              min_impurity_decrease=1e-4, class_weight="balanced", random_state=7)
+tree.fit(Xc_train, yc_train)
+print(f"accuracy {tree.score(Xc_test, yc_test):.4f}, depth {tree.get_depth()}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="forests">
+<h2 id="forests">Forests and bagging</h2>
+<h3 id="random-forest"><code>RandomForestRegressor</code> / <code>RandomForestClassifier</code></h3>
+<p class="item-lede">Many trees, each on a bootstrap sample of the rows; the forest averages them. Python: <code>sklearn.ensemble.RandomForestRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RandomForestRegressor examples">
+    <button type="button" role="tab" id="random-forest-simple-tab" aria-controls="random-forest-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="random-forest-nerdy-tab" aria-controls="random-forest-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="random-forest-simple" aria-labelledby="random-forest-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut forest = RandomForestRegressor::new().n_estimators(100);
+forest.fit(&amp;train, "exam_score");
+println!("R² {:.4}", forest.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor
+
+forest = RandomForestRegressor(n_estimators=100, random_state=42).fit(X_train, y_train)
+print(f"R² {forest.score(X_test, y_test):.4f}")</code></pre><ul><li>The buckets are made once for all trees; a bootstrap sample is a count per row, not a copy.</li><li>Trees grow as tasks on all cores, and the forest is the same on one core and on all.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="random-forest-nerdy" aria-labelledby="random-forest-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut forest = RandomForestClassifier::new()
+    .n_estimators(300)
+    .criterion("entropy")
+    .max_depth(12)
+    .min_samples_leaf(5)
+    .max_features("sqrt")
+    .max_samples(0.5)
+    .class_weight("balanced")
+    .oob_score(true)
+    .random_state(7);
+forest.fit(&amp;train_c, "passed");
+println!("out-of-bag accuracy {:?}", forest.oob_score_);
+for (name, importance) in forest.feature_names_in_.iter().zip(&amp;forest.feature_importances_) {
+    println!("{name:&lt;20} {importance:.3}");
+}</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestClassifier
+
+forest = RandomForestClassifier(n_estimators=300, criterion="entropy", max_depth=12, min_samples_leaf=5,
+                                max_features="sqrt", max_samples=0.5, class_weight="balanced",
+                                oob_score=True, random_state=7).fit(Xc_train, yc_train)
+print(f"out-of-bag accuracy {forest.oob_score_}")
+for name, importance in zip(forest.feature_names_in_, forest.feature_importances_):
+    print(f"{name:&lt;20} {importance:.3f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="extra-trees"><code>ExtraTreesRegressor</code> / <code>ExtraTreesClassifier</code></h3>
+<p class="item-lede">A forest whose trees cut at random thresholds, on every row: faster, and often as good. Python: <code>sklearn.ensemble.ExtraTreesRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ExtraTreesRegressor examples">
+    <button type="button" role="tab" id="extra-trees-simple-tab" aria-controls="extra-trees-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="extra-trees-nerdy-tab" aria-controls="extra-trees-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="extra-trees-simple" aria-labelledby="extra-trees-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ExtraTreesRegressor::new().n_estimators(100);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import ExtraTreesRegressor
+
+model = ExtraTreesRegressor(n_estimators=100, random_state=42).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="extra-trees-nerdy" aria-labelledby="extra-trees-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ExtraTreesClassifier::new()
+    .n_estimators(400)
+    .max_features(0.5)
+    .min_samples_leaf(3)
+    .bootstrap(true)
+    .oob_score(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("out-of-bag accuracy {:?}", model.oob_score_);</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import ExtraTreesClassifier
+
+model = ExtraTreesClassifier(n_estimators=400, max_features=0.5, min_samples_leaf=3, bootstrap=True,
+                             oob_score=True, random_state=7).fit(Xc_train, yc_train)
+print(f"out-of-bag accuracy {model.oob_score_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="bagging"><code>BaggingRegressor</code> / <code>BaggingClassifier</code></h3>
+<p class="item-lede">Copies of any model, each on its own sample of rows (and of features); their mean or vote. Python: <code>sklearn.ensemble.BaggingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="BaggingRegressor examples">
+    <button type="button" role="tab" id="bagging-simple-tab" aria-controls="bagging-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="bagging-nerdy-tab" aria-controls="bagging-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="bagging-simple" aria-labelledby="bagging-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = BaggingRegressor::new(DecisionTreeRegressor::new());
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import BaggingRegressor
+from sklearn.tree import DecisionTreeRegressor
+
+model = BaggingRegressor(DecisionTreeRegressor(), random_state=42).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="bagging-nerdy" aria-labelledby="bagging-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = BaggingClassifier::new(LogisticRegression::new())
+    .n_estimators(20)
+    .max_samples(0.5)
+    .max_features(0.8)
+    .bootstrap(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("{} models, accuracy {:.4}", model.estimators_.len(), model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import BaggingClassifier
+from sklearn.linear_model import LogisticRegression
+
+model = BaggingClassifier(LogisticRegression(), n_estimators=20, max_samples=0.5, max_features=0.8,
+                          bootstrap=True, random_state=7).fit(Xc_train, yc_train)
+print(f"{len(model.estimators_)} models, accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="boosting">
+<h2 id="boosting">Boosting</h2>
+<h3 id="hist-gradient-boosting"><code>HistGradientBoostingRegressor</code> / <code>HistGradientBoostingClassifier</code></h3>
+<p class="item-lede">Trees grown one after another, each on the errors of the ones before. It reads text columns as categories. Python: <code>sklearn.ensemble.HistGradientBoostingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="HistGradientBoostingRegressor examples">
+    <button type="button" role="tab" id="hist-gradient-boosting-simple-tab" aria-controls="hist-gradient-boosting-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="hist-gradient-boosting-nerdy-tab" aria-controls="hist-gradient-boosting-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="hist-gradient-boosting-simple" aria-labelledby="hist-gradient-boosting-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+let mut model = HistGradientBoostingRegressor::new().max_leaf_nodes(63);
+model.fit(&amp;train, "exam_score");
+let predictions = model.predict(&amp;test);
+let r2: f64 = model.score(&amp;test, "exam_score");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.model_selection import train_test_split
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+model = HistGradientBoostingRegressor(max_leaf_nodes=63, categorical_features="from_dtype")
+model.fit(X_train, y_train)
+predictions = model.predict(X_test)
+r2 = model.score(X_test, y_test)</code></pre><ul><li>Leaf-wise trees of <code>max_leaf_nodes</code>; the split search is scikit-learn's, operation for operation, so the scores match to 5 or 6 digits.</li><li>Early stopping holds rows out and writes the validation curve to the training journal.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="hist-gradient-boosting-nerdy" aria-labelledby="hist-gradient-boosting-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = HistGradientBoostingClassifier::new()
+    .learning_rate(0.05)
+    .max_iter(500)
+    .max_leaf_nodes(31)
+    .min_samples_leaf(40)
+    .l2_regularization(1.0)
+    .early_stopping(true)
+    .validation_fraction(0.1)
+    .n_iter_no_change(20)
+    .class_weight("balanced")
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("stopped after {} rounds, accuracy {:.4}", model.n_iter_, model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import HistGradientBoostingClassifier
+
+model = HistGradientBoostingClassifier(learning_rate=0.05, max_iter=500, max_leaf_nodes=31,
+                                       min_samples_leaf=40, l2_regularization=1.0, early_stopping=True,
+                                       validation_fraction=0.1, n_iter_no_change=20,
+                                       class_weight="balanced", random_state=7).fit(Xc_train, yc_train)
+print(f"stopped after {model.n_iter_} rounds, accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="adaboost"><code>AdaBoostClassifier</code></h3>
+<p class="item-lede">SAMME boosting: each small tree weighs the rows the last ones got wrong more. Python: <code>sklearn.ensemble.AdaBoostClassifier</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="AdaBoostClassifier examples">
+    <button type="button" role="tab" id="adaboost-simple-tab" aria-controls="adaboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="adaboost-nerdy-tab" aria-controls="adaboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="adaboost-simple" aria-labelledby="adaboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = AdaBoostClassifier::new(); // 50 stumps
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import AdaBoostClassifier
+
+model = AdaBoostClassifier(random_state=42).fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="adaboost-nerdy" aria-labelledby="adaboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = AdaBoostClassifier::new()
+    .estimator(DecisionTreeClassifier::new().max_depth(3))
+    .n_estimators(200)
+    .learning_rate(0.5)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import AdaBoostClassifier
+from sklearn.tree import DecisionTreeClassifier
+
+model = AdaBoostClassifier(DecisionTreeClassifier(max_depth=3), n_estimators=200, learning_rate=0.5,
+                           random_state=7).fit(Xc_train, yc_train)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="libraries">
+<h2 id="libraries">XGBoost, LightGBM and CatBoost</h2>
+<h3 id="xgboost"><code>XGBRegressor</code> / <code>XGBClassifier</code></h3>
+<p class="item-lede">XGBoost's names, defaults and split rules on rusmlai's tree engine. Its trees match XGBoost's node for node on fixed data. Python: <code>xgboost.XGBRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="XGBRegressor examples">
+    <button type="button" role="tab" id="xgboost-simple-tab" aria-controls="xgboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="xgboost-nerdy-tab" aria-controls="xgboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="xgboost-simple" aria-labelledby="xgboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
 
 let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
 let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
@@ -231,13 +812,29 @@ let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
 let mut xgb = XGBRegressor::new();
 xgb.fit(&amp;train, "exam_score");
 
-let preds: Series = xgb.predict(&amp;test);
+let preds = xgb.predict(&amp;test);
 let r2: f64 = xgb.score(&amp;test, "exam_score");
 println!("XGBRegressor R² = {r2:.4} ({} trees)", xgb.n_iter_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
 
-        <h3 id="xgb-tuning">Step 2: Configure depth, learning rate, sampling, and regularization</h3>
-        <p>Chain XGBoost hyperparameters directly on <code>XGBRegressor::new()</code>. Lowering <code>learning_rate</code> with more trees, adding row/column subsampling (<code>subsample</code>, <code>colsample_bytree</code>), and setting <code>min_child_weight</code> / <code>reg_lambda</code> / <code>reg_alpha</code> prevents overfitting on noisy tabular data:</p>
-        <pre><code class="rust">let mut tuned = XGBRegressor::new()
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+# Default settings: n_estimators=100, max_depth=6, learning_rate=0.3, reg_lambda=1.0
+xgb = XGBRegressor(enable_categorical=True)
+xgb.fit(X_train, y_train)
+
+preds = xgb.predict(X_test)
+r2 = xgb.score(X_test, y_test)
+print(f"XGBRegressor R² = {r2:.4f} ({xgb.get_booster().num_boosted_rounds()} trees)")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="xgboost-nerdy" aria-labelledby="xgboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut tuned = XGBRegressor::new()
     .n_estimators(600)
     .max_depth(5)
     .learning_rate(0.05)
@@ -248,36 +845,42 @@ println!("XGBRegressor R² = {r2:.4} ({} trees)", xgb.n_iter_);</code></pre>
     .colsample_bylevel(0.9)
     .reg_alpha(0.5)
     .reg_lambda(2.0)
-    .random_state(42);</code></pre>
-        <p>For LightGBM-style best-first leaf growth, set <code>.grow_policy("lossguide").max_leaves(63).max_depth(0)</code>.</p>
+    .random_state(42);
 
-        <h3 id="xgb-objectives">Step 3: Choose a regression objective</h3>
-        <p><code>XGBRegressor</code> defaults to <code>"reg:squarederror"</code> and supports seven objectives matching XGBoost’s names:</p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Objective</th><th scope="col">Paired parameter</th><th scope="col">When to use</th></tr></thead>
-            <tbody>
-              <tr><td><code>"reg:squarederror"</code></td><td>—</td><td>Standard RMSE / MSE regression (default)</td></tr>
-              <tr><td><code>"reg:absoluteerror"</code></td><td>—</td><td>Robust L1 regression (XGBoost 3's smooth surrogate)</td></tr>
-              <tr><td><code>"reg:quantileerror"</code></td><td><code>.quantile_alpha(0.9)</code></td><td>Predict a target quantile <em>q</em> &isin; (0, 1)</td></tr>
-              <tr><td><code>"reg:pseudohubererror"</code></td><td><code>.huber_slope(1.0)</code></td><td>Smooth transition between L2 near 0 and L1 on outliers</td></tr>
-              <tr><td><code>"count:poisson"</code></td><td><code>.max_delta_step(0.7)</code></td><td>Count targets &ge; 0 (predicts through a log link)</td></tr>
-              <tr><td><code>"reg:gamma"</code></td><td>—</td><td>Strictly positive skewed targets (<em>y</em> &gt; 0, log link)</td></tr>
-              <tr><td><code>"reg:tweedie"</code></td><td><code>.tweedie_variance_power(1.5)</code></td><td>Zero-inflated positive claims/amounts (<em>y</em> &ge; 0, &rho; &isin; [1, 2))</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <pre><code class="rust">// Predict the 90th percentile of exam scores
+// Predict the 90th percentile of exam scores
 let mut p90 = XGBRegressor::new()
     .objective("reg:quantileerror")
     .quantile_alpha(0.9)
     .n_estimators(200)
     .learning_rate(0.1);
 p90.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from xgboost import XGBRegressor
 
-        <h3 id="xgb-early-stopping">Step 4: Early stopping with <code>early_stopping_rounds</code> and <code>fit_eval_set</code></h3>
-        <p>Pass <code>.early_stopping_rounds(k)</code> and train using <code>fit_eval_set(&amp;train, target, &amp;eval)</code>. Training stops when the validation loss on <code>eval</code> does not improve for <code>k</code> consecutive rounds, and <code>estimators_</code> is trimmed back to the single best round:</p>
-        <pre><code class="rust">let (train_rows, rest) = train_test_split(&amp;ds, 0.3, 42, "");
+tuned = XGBRegressor(
+    n_estimators=600,
+    max_depth=5,
+    learning_rate=0.05,
+    min_child_weight=10.0,
+    gamma=0.1,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    colsample_bylevel=0.9,
+    reg_alpha=0.5,
+    reg_lambda=2.0,
+    random_state=42,
+    enable_categorical=True,
+)
+
+# Predict the 90th percentile of exam scores
+p90 = XGBRegressor(
+    objective="reg:quantileerror",
+    quantile_alpha=0.9,
+    n_estimators=200,
+    learning_rate=0.1,
+    enable_categorical=True,
+)
+p90.fit(X_train, y_train)</code></pre><p>Early stopping on an evaluation set, then the importances:</p><pre><code class="rust">let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train_rows, rest) = train_test_split(&amp;ds, 0.3, 42, "");
 let (eval_rows, test_rows) = train_test_split(&amp;rest, 0.5, 42, "");
 
 let mut xgb = XGBRegressor::new()
@@ -296,14 +899,344 @@ for (feat, imp) in xgb.feature_names_in_.iter().zip(&amp;xgb.feature_importances
     println!("{feat:&lt;20} {:.3}", imp);
 }
 println!("Holdout R²: {:.4}", xgb.score(&amp;test_rows, "exam_score"));</code></pre>
-        <div class="note warn">
-          <span class="callout-title">Required pairing</span>
-          <p>Setting <code>.early_stopping_rounds(k)</code> requires calling <code>fit_eval_set(&amp;train, target, &amp;eval)</code>. Calling plain <code>.fit(&amp;train, target)</code> when <code>early_stopping_rounds</code> is active returns a clear <code>MissingSetting</code> error reminding you to supply an eval set (unlike <code>HistGradientBoosting*</code>, which holds out an internal <code>validation_fraction</code> automatically).</p>
-        </div>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
 
-        <h3 id="xgb-export">Step 5: Export to Python XGBoost &amp; sibling boosters</h3>
-        <p>Save any fitted <code>XGBRegressor</code> natively with <code>xgb.save("exam.model")</code> (works with categorical features too), or export pure-numeric models directly into XGBoost 3.x JSON for Python inference:</p>
-        <pre><code class="rust">// Binary rusmlai model (works with text categories too)
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+train_rows, rest = train_test_split(df, test_size=0.3, random_state=42)
+eval_rows, test_rows = train_test_split(rest, test_size=0.5, random_state=42)
+
+def xy(rows):
+    return rows.drop(columns="exam_score"), rows["exam_score"]
+
+(X_tr, y_tr), (X_ev, y_ev), (X_te, y_te) = xy(train_rows), xy(eval_rows), xy(test_rows)
+
+xgb = XGBRegressor(
+    n_estimators=1000,
+    learning_rate=0.05,
+    max_depth=6,
+    early_stopping_rounds=25,
+    enable_categorical=True,
+)
+xgb.fit(X_tr, y_tr, eval_set=[(X_ev, y_ev)], verbose=False)
+
+print(f"Best round: {xgb.best_iteration + 1} of 1000")
+print(f"Last eval score: {xgb.evals_result()['validation_0']['rmse'][-1]}")
+
+# Feature importances sum to 1.0, in column order
+for feat, imp in zip(X_tr.columns, xgb.feature_importances_):
+    print(f"{feat:&lt;20} {imp:.3f}")
+print(f"Holdout R²: {xgb.score(X_te, y_te):.4f}")</code></pre><p>The classifier takes the same settings, plus the class balance:</p><pre><code class="rust">let mut clf = XGBClassifier::new()
+    .n_estimators(300)
+    .max_depth(4)
+    .learning_rate(0.1)
+    .scale_pos_weight(2.0)
+    .max_delta_step(1.0);
+clf.fit(&amp;train_c, "passed");
+let proba: Dataset = clf.predict_proba(&amp;test_c);</code></pre>
+<pre class="py"><code class="python">from xgboost import XGBClassifier
+
+clf = XGBClassifier(n_estimators=300, max_depth=4, learning_rate=0.1, scale_pos_weight=2.0,
+                    max_delta_step=1.0).fit(Xc_train, yc_train)
+proba = clf.predict_proba(Xc_test)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>xgboost</dt><dd>not measured yet</dd></div></dl>
+<h3 id="lightgbm"><code>LGBMRegressor</code> / <code>LGBMClassifier</code></h3>
+<p class="item-lede">LightGBM's names, defaults and leaf-wise trees. Its trees match LightGBM's node for node on fixed data. Python: <code>lightgbm.LGBMRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LGBMRegressor examples">
+    <button type="button" role="tab" id="lightgbm-simple-tab" aria-controls="lightgbm-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="lightgbm-nerdy-tab" aria-controls="lightgbm-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="lightgbm-simple" aria-labelledby="lightgbm-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LGBMRegressor::new(); // 100 trees of 31 leaves
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMRegressor
+
+model = LGBMRegressor(verbose=-1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="lightgbm-nerdy" aria-labelledby="lightgbm-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LGBMClassifier::new()
+    .n_estimators(500)
+    .learning_rate(0.05)
+    .num_leaves(63)
+    .min_child_samples(40)
+    .subsample(0.8)
+    .subsample_freq(1)
+    .colsample_bytree(0.8)
+    .reg_lambda(1.0)
+    .is_unbalance(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMClassifier
+
+model = LGBMClassifier(n_estimators=500, learning_rate=0.05, num_leaves=63, min_child_samples=40,
+                       subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
+                       is_unbalance=True, random_state=7, verbose=-1).fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>lightgbm</dt><dd>not measured yet</dd></div></dl>
+<h3 id="catboost"><code>CatBoostRegressor</code> / <code>CatBoostClassifier</code></h3>
+<p class="item-lede">CatBoost's symmetric trees, its ordered target statistics for categories and its automatic learning rate. Python: <code>catboost.CatBoostRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="CatBoostRegressor examples">
+    <button type="button" role="tab" id="catboost-simple-tab" aria-controls="catboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="catboost-nerdy-tab" aria-controls="catboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="catboost-simple" aria-labelledby="catboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = CatBoostRegressor::new().iterations(500);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from catboost import CatBoostRegressor
+
+model = CatBoostRegressor(iterations=500, verbose=0).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="catboost-nerdy" aria-labelledby="catboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// CatBoost reads text columns itself: start from the raw table
+let raw: Dataset = ds
+    .assign(&amp;[("passed", col("exam_score").gt_eq(lit(60.0)))])
+    .drop(&amp;["exam_score"]);
+let (train_raw, test_raw) = train_test_split(&amp;raw, 0.2, 42, "passed");
+let mut model = CatBoostClassifier::new()
+    .iterations(300)
+    .depth(6)
+    .learning_rate(0.1)
+    .l2_leaf_reg(3.0)
+    .cat_features(&amp;text)
+    .auto_class_weights("Balanced")
+    .random_seed(7);
+model.fit(&amp;train_raw, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_raw, "passed"));</code></pre>
+<pre class="py"><code class="python">from catboost import CatBoostClassifier
+from sklearn.model_selection import train_test_split
+
+# CatBoost reads text columns itself: start from the raw table
+raw = df.drop(columns="exam_score")
+train_raw, test_raw, yr_train, yr_test = train_test_split(raw, passed, test_size=0.2, random_state=42,
+                                                          stratify=passed)
+model = CatBoostClassifier(iterations=300, depth=6, learning_rate=0.1, l2_leaf_reg=3.0, cat_features=text,
+                           auto_class_weights="Balanced", random_seed=7, verbose=0)
+model.fit(train_raw, yr_train)
+print(f"accuracy {model.score(test_raw, yr_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>catboost</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="combining">
+<h2 id="combining">Combining models</h2>
+<h3 id="stacking"><code>StackingRegressor</code> / <code>StackingClassifier</code></h3>
+<p class="item-lede">A final model learns from the out-of-fold predictions of several models. Python: <code>sklearn.ensemble.StackingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="StackingRegressor examples">
+    <button type="button" role="tab" id="stacking-simple-tab" aria-controls="stacking-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="stacking-nerdy-tab" aria-controls="stacking-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="stacking-simple" aria-labelledby="stacking-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut stack = StackingRegressor::new()
+    .add("linear", LinearRegression::new())
+    .add("xgb", XGBRegressor::new().n_estimators(150).learning_rate(0.1))
+    .add("rf", RandomForestRegressor::new().n_estimators(100))
+    .cv(KFold::new().n_splits(5).shuffle(true));
+stack.fit(&amp;train, "exam_score");
+println!("Stacked R² = {:.4}", stack.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor, StackingRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold
+from xgboost import XGBRegressor
+
+stack = StackingRegressor(
+    estimators=[
+        ("linear", LinearRegression()),
+        ("xgb", XGBRegressor(n_estimators=150, learning_rate=0.1)),
+        ("rf", RandomForestRegressor(n_estimators=100)),
+    ],
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+)
+stack.fit(X_train, y_train)
+print(f"Stacked R² = {stack.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="stacking-nerdy" aria-labelledby="stacking-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut stack = StackingClassifier::new()
+    .add("logistic", LogisticRegression::new())
+    .add("forest", RandomForestClassifier::new().n_estimators(200))
+    .add("lgbm", LGBMClassifier::new())
+    .cv(StratifiedKFold::new().n_splits(5).shuffle(true))
+    .passthrough(true);
+stack.fit(&amp;train_c, "passed");
+let level_two: Dataset = stack.transform(&amp;test_c); // the columns the final model reads
+println!("accuracy {:.4}", stack.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMClassifier
+from sklearn.ensemble import RandomForestClassifier, StackingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+
+stack = StackingClassifier(
+    estimators=[("logistic", LogisticRegression()),
+                ("forest", RandomForestClassifier(n_estimators=200)),
+                ("lgbm", LGBMClassifier(verbose=-1))],
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    passthrough=True,
+).fit(Xc_train, yc_train)
+level_two = stack.transform(Xc_test)  # the columns the final model reads
+print(f"accuracy {stack.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="hill-climbing"><code>HillClimbing</code></h3>
+<p class="item-lede">Chris Deotte's blend: start from the best model, then keep adding the model and weight that improve the score most. Python: <code>numpy</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="HillClimbing examples">
+    <button type="button" role="tab" id="hill-climbing-simple-tab" aria-controls="hill-climbing-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="hill-climbing-nerdy-tab" aria-controls="hill-climbing-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="hill-climbing-simple" aria-labelledby="hill-climbing-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let linear = cross_val_predict(&amp;LinearRegression::new(), &amp;train, "exam_score", 5, "predict");
+let xgb = cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict");
+let oof_predictions = Dataset::new(
+    df!(
+        "linear" =&gt; linear.to_list("exam_score"),
+        "xgb" =&gt; xgb.to_list("exam_score"),
+        "exam_score" =&gt; train.to_list("exam_score"),
+    ).unwrap(),
+    "",
+);
+
+let mut blend = HillClimbing::new()
+    .scoring("neg_root_mean_squared_error")
+    .weights(-0.5, 0.5, 0.01);
+blend.fit(&amp;oof_predictions, "exam_score");
+println!("Weights: {:?}, score: {:.5}", blend.weights_, blend.score_);</code></pre>
+<pre class="py"><code class="python">import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_predict
+from xgboost import XGBRegressor
+
+oof = np.column_stack([cross_val_predict(LinearRegression(), X_train, y_train, cv=5),
+                       cross_val_predict(XGBRegressor(), X_train, y_train, cv=5)])
+score = lambda p: -root_mean_squared_error(y_train, p)
+weights = np.arange(-0.5, 0.5 + 1e-9, 0.01)
+best = max(range(oof.shape[1]), key=lambda k: score(oof[:, k]))
+blend, current = oof[:, best].copy(), score(oof[:, best])
+while True:
+    gain, k, w = max((score(blend * (1 - w) + oof[:, k] * w), k, w)
+                     for k in range(oof.shape[1]) for w in weights)
+    if gain - current &lt; 1e-5:
+        break
+    current, blend = gain, blend * (1 - w) + oof[:, k] * w
+print(f"score: {current:.5f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="hill-climbing-nerdy" aria-labelledby="hill-climbing-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let values = |s: Series| -&gt; Vec&lt;f64&gt; { s.f64().unwrap().into_no_null_iter().collect() };
+let oof = |p: Dataset| p.to_list("exam_score");
+
+// Each model's out-of-fold predictions on the training rows, for the blend
+let oof_predictions = Dataset::new(
+    df!(
+        "xgb" =&gt; oof(cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict")),
+        "lgbm" =&gt; oof(cross_val_predict(&amp;LGBMRegressor::new(), &amp;train, "exam_score", 5, "predict")),
+        "ridge" =&gt; oof(cross_val_predict(&amp;Ridge::new(), &amp;train, "exam_score", 5, "predict")),
+        "exam_score" =&gt; train.to_list("exam_score"),
+    ).unwrap(),
+    "",
+);
+
+// Each model trained on all training rows, predicting the test rows
+let (mut xgb, mut lgbm, mut ridge) = (XGBRegressor::new(), LGBMRegressor::new(), Ridge::new());
+xgb.fit(&amp;train, "exam_score");
+lgbm.fit(&amp;train, "exam_score");
+ridge.fit(&amp;train, "exam_score");
+let test_predictions = Dataset::new(
+    df!(
+        "xgb" =&gt; values(xgb.predict(&amp;test)),
+        "lgbm" =&gt; values(lgbm.predict(&amp;test)),
+        "ridge" =&gt; values(ridge.predict(&amp;test)),
+    ).unwrap(),
+    "",
+);
+
+let mut blend = HillClimbing::new()
+    .scoring("neg_root_mean_squared_error")
+    .first("xgb")
+    .tol(1e-7);
+blend.fit(&amp;oof_predictions, "exam_score");
+for (model, weight, score) in &amp;blend.history_ {
+    println!("{model:&lt;6} score {score:.5} weight {weight:+.2}");
+}
+let final_predictions: Series = blend.predict(&amp;test_predictions);</code></pre>
+<pre class="py"><code class="python">import numpy as np
+from lightgbm import LGBMRegressor
+from sklearn.linear_model import Ridge
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_predict
+from xgboost import XGBRegressor
+
+names = ["xgb", "lgbm", "ridge"]
+models = [XGBRegressor(), LGBMRegressor(verbose=-1), Ridge()]
+oof = np.column_stack([cross_val_predict(m, X_train, y_train, cv=5) for m in models])
+test = np.column_stack([m.fit(X_train, y_train).predict(X_test) for m in models])
+
+score = lambda p: -root_mean_squared_error(y_train, p)
+weights = {"xgb": 1.0, "lgbm": 0.0, "ridge": 0.0}  # start from xgb
+blend, current = oof[:, 0].copy(), score(oof[:, 0])
+while True:
+    gain, k, w = max((score(blend * (1 - w) + oof[:, k] * w), k, w)
+                     for k in range(3) for w in np.arange(-0.5, 0.5 + 1e-9, 0.01))
+    if gain - current &lt; 1e-7:
+        break
+    current, blend = gain, blend * (1 - w) + oof[:, k] * w
+    weights = {n: v * (1 - w) for n, v in weights.items()}
+    weights[names[k]] += w
+final_predictions = test @ np.array([weights[n] for n in names])</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>numpy</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="every-model">
+<h2 id="every-model">What every model shares</h2>
+
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Call</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><code>model.fit(&amp;train, "target")</code></td><td>Trains on every other column. Identifier and constant columns are left out, with one warning.</td></tr>
+<tr><td><code>model.predict(&amp;rows)</code></td><td>A <code>Series</code> of predictions.</td></tr>
+<tr><td><code>model.predict_proba(&amp;rows)</code></td><td>A classifier's probabilities: a <code>Dataset</code> with one column per class.</td></tr>
+<tr><td><code>model.score(&amp;rows, "target")</code></td><td>R² for a regressor, accuracy for a classifier, as scikit-learn.</td></tr>
+<tr><td>fields ending in <code>_</code></td><td>What the fit learned: <code>coef_</code>, <code>classes_</code>, <code>feature_importances_</code>, <code>n_iter_</code>.</td></tr>
+</tbody></table></div>
+<h3 id="model-cache">The model cache and the training journal</h3>
+<ol class="flow">
+<li><code>fit</code> hashes the model, its settings, the target and every value of the data.</li>
+<li>If <code>metadata/train.models.jsonl</code> holds that hash, it loads the weights instead of training.</li>
+<li>Otherwise it trains, saves the weights to <code>metadata/models/</code> and adds a line.</li>
+<li>Each fit and score rewrites <code>metadata/train.journal.html</code>: one card per run with its settings, loss curve and metrics. <code>ds.journal()</code> opens it.</li>
+</ol>
+<p><code>model.load_run(&amp;train, "r03")</code> puts the settings and weights of run r03 back. <code>set_cache(false)</code> turns every cache file off.</p>
+<h3 id="save-load">Save, load and export</h3>
+<pre><code class="rust">pipe.save("exam.model");
+let loaded = Pipeline::&lt;LinearRegression&gt;::load("exam.model");
+
+model.save("hgb.model");
+let hgb = HistGradientBoostingRegressor::load("hgb.model");</code></pre>
+<pre class="py"><code class="python">import joblib
+
+joblib.dump(pipe, "exam.model")
+loaded = joblib.load("exam.model")
+
+joblib.dump(model, "hgb.model")
+hgb = joblib.load("hgb.model")</code></pre>
+<p><code>save_model</code> writes the boosters in their library's own format, so Python loads them: XGBoost JSON, LightGBM text, CatBoost JSON (number features only).</p>
+<pre><code class="rust">// Binary rusmlai model (works with text categories too)
 xgb.save("exam.model");
 let reloaded = XGBRegressor::load("exam.model");
 
@@ -312,93 +1245,28 @@ let numeric_only = train_rows.select_dtypes("number");
 let mut num_xgb = XGBRegressor::new().n_estimators(200);
 num_xgb.fit(&amp;numeric_only, "exam_score");
 num_xgb.save_model("exam.json");</code></pre>
-        <p>Need classification or another booster’s split rules? Swap to <code>XGBClassifier</code> (supports <code>"binary:logistic"</code>, <code>"multi:softprob"</code>, <code>"multi:softmax"</code>, and <code>scale_pos_weight</code>), <code>LGBMRegressor</code> / <code>LGBMClassifier</code>, <code>CatBoostRegressor</code> / <code>CatBoostClassifier</code> (symmetric trees + ordered target statistics), or <code>HistGradientBoostingRegressor</code> / <code>HistGradientBoostingClassifier</code>.</p>
+<pre class="py"><code class="python">import joblib
 
-        <details class="ref-panel">
-          <summary>Full XGBRegressor &amp; XGBClassifier parameter reference</summary>
-          <div class="ref-body">
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th scope="col">Setter</th><th scope="col">Default</th><th scope="col">Description</th></tr></thead>
-                <tbody>
-                  <tr><td><code>.n_estimators(usize)</code></td><td><code>100</code></td><td>Number of boosting rounds (trees)</td></tr>
-                  <tr><td><code>.max_depth(usize)</code></td><td><code>6</code></td><td>Maximum tree depth (<code>0</code> means unlimited)</td></tr>
-                  <tr><td><code>.max_leaves(usize)</code></td><td><code>0</code></td><td>Leaf limit when > 0 (switches growth to best-first)</td></tr>
-                  <tr><td><code>.grow_policy(&amp;str)</code></td><td><code>"depthwise"</code></td><td><code>"depthwise"</code> or <code>"lossguide"</code></td></tr>
-                  <tr><td><code>.learning_rate(f64)</code></td><td><code>0.3</code></td><td>Shrinkage factor applied to each tree (<code>eta</code>)</td></tr>
-                  <tr><td><code>.min_child_weight(f64)</code></td><td><code>1.0</code></td><td>Minimum sum of instance hessians in a child leaf</td></tr>
-                  <tr><td><code>.gamma(f64)</code></td><td><code>0.0</code></td><td>Minimum loss reduction required to make a split</td></tr>
-                  <tr><td><code>.reg_alpha(f64)</code> / <code>.reg_lambda(f64)</code></td><td><code>0.0</code> / <code>1.0</code></td><td>L1 and L2 regularization weights on leaf values</td></tr>
-                  <tr><td><code>.max_delta_step(f64)</code></td><td><code>None</code></td><td>Leaf step cap (default 0.7 in <code>count:poisson</code>)</td></tr>
-                  <tr><td><code>.subsample(f64)</code></td><td><code>1.0</code></td><td>Row sampling fraction per tree in <code>(0, 1]</code></td></tr>
-                  <tr><td><code>.colsample_bytree(f64)</code> / <code>_bylevel</code> / <code>_bynode</code></td><td><code>1.0</code></td><td>Feature subsampling per tree, level, or node</td></tr>
-                  <tr><td><code>.base_score(f64)</code></td><td><code>None</code></td><td>Global initial prediction (inferred from target if unset)</td></tr>
-                  <tr><td><code>.max_bin(usize)</code></td><td><code>256</code></td><td>Histogram bins (2 to 65,536; reserves 1 bin for missing values)</td></tr>
-                  <tr><td><code>.random_state(u64)</code></td><td><code>0</code></td><td>Seed for row and column subsampling</td></tr>
-                  <tr><td><code>.early_stopping_rounds(usize)</code></td><td><code>None</code></td><td>Stop after N unimproved eval rounds in <code>fit_eval_set</code></td></tr>
-                  <tr><td><code>.scale_pos_weight(f64)</code></td><td><code>1.0</code></td><td><code>XGBClassifier</code> positive-class gradient/hessian weight</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </details>
-      </section>
+# Python's own file for the model (pickle through joblib)
+joblib.dump(xgb, "exam.model")
+reloaded = joblib.load("exam.model")
 
-      <section class="doc-section" aria-labelledby="families">
-        <h2 id="families">What there is</h2>
+# XGBoost JSON (numeric features only)
+numeric_only = X_tr.select_dtypes("number")
+num_xgb = XGBRegressor(n_estimators=200).fit(numeric_only, y_tr)
+num_xgb.save_model("exam.json")</code></pre>
+<pre><code class="rust">let mut booster = XGBRegressor::new().n_estimators(300);
+booster.fit(&amp;numbers_only, "exam_score");
+booster.save_model("exam.json"); // Python: xgboost.Booster(model_file="exam.json")</code></pre>
+<pre class="py"><code class="python">import xgboost
+from xgboost import XGBRegressor
 
-        <h3 id="families-all">Every model family</h3>
-        <div class="table-wrap">
-          <table class="types">
-            <thead><tr><th scope="col">Family</th><th scope="col">Types</th></tr></thead>
-            <tbody>
-              <tr><td>Baseline &amp; linear</td><td><code>DummyRegressor</code> <code>LinearRegression</code> <code>Ridge</code> <code>Lasso</code> <code>ElasticNet</code> <code>RidgeCV</code> <code>RidgeClassifier</code> <code>LogisticRegression</code> <code>LogisticRegressionCV</code></td></tr>
-              <tr><td>Trees</td><td><code>DecisionTreeClassifier</code> <code>DecisionTreeRegressor</code> (supports <code>max_features</code>, <code>splitter("best" | "random")</code>, <code>class_weight</code>, <code>max_bins</code>)</td></tr>
-              <tr><td>Forests &amp; bags</td><td><code>RandomForestClassifier</code> <code>RandomForestRegressor</code> <code>ExtraTreesClassifier</code> <code>ExtraTreesRegressor</code> <code>BaggingClassifier</code> <code>BaggingRegressor</code></td></tr>
-              <tr><td>Scikit-learn boosting</td><td><code>HistGradientBoostingClassifier</code> <code>HistGradientBoostingRegressor</code> <code>AdaBoostClassifier</code></td></tr>
-              <tr><td>Library boosters</td><td><code>XGBClassifier</code> <code>XGBRegressor</code> <code>LGBMClassifier</code> <code>LGBMRegressor</code> <code>CatBoostClassifier</code> <code>CatBoostRegressor</code></td></tr>
-              <tr><td>Ensembles</td><td><code>StackingClassifier</code> <code>StackingRegressor</code> <code>HillClimbing</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>Library boosters reproduce each library’s split thresholds, tie-breaking, and defaults—matching XGBoost, LightGBM, and CatBoost node-for-node on small tables.</p>
-
-        <h3 id="families-ensembles">Combining models with <code>StackingRegressor</code> and <code>HillClimbing</code></h3>
-        <p><code>StackingRegressor</code> and <code>StackingClassifier</code> fit heterogeneous models out-of-fold and feed their predictions into a meta-learner (<code>RidgeCV</code> or <code>LogisticRegression</code> by default):</p>
-        <pre><code class="rust">let mut stack = StackingRegressor::new()
-    .add("linear", LinearRegression::new())
-    .add("xgb", XGBRegressor::new().n_estimators(150).learning_rate(0.1))
-    .add("rf", RandomForestRegressor::new().n_estimators(100))
-    .cv(KFold::new().n_splits(5).shuffle(true));
-stack.fit(&amp;train, "exam_score");
-println!("Stacked R² = {:.4}", stack.score(&amp;test, "exam_score"));</code></pre>
-        <p>For Kaggle-style greedy out-of-fold blending, pass a table of out-of-fold prediction columns to <code>HillClimbing</code>:</p>
-        <pre><code class="rust">let mut blend = HillClimbing::new()
-    .scoring("neg_root_mean_squared_error")
-    .weights(-0.5, 0.5, 0.01);
-blend.fit(&amp;oof_predictions, "exam_score");
-println!("Weights: {:?}, score: {:.5}", blend.weights_, blend.score_);</code></pre>
-      </section>
-
-      <section class="doc-section" aria-labelledby="metrics">
-        <h2 id="metrics">Scoring, metrics, and model charts</h2>
-
-        <h3 id="metrics-fns">Regression and classification metrics</h3>
-        <p>Every metric takes <code>Series</code> inputs (and <code>log_loss</code> takes the probability <code>Dataset</code> from <code>predict_proba</code>) and matches scikit-learn:</p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Task</th><th scope="col">Functions in <code>rusmlai::prelude</code></th></tr></thead>
-            <tbody>
-              <tr><td>Regression</td><td><code>r2_score</code>, <code>mean_squared_error</code>, <code>root_mean_squared_error</code>, <code>mean_absolute_error</code></td></tr>
-              <tr><td>Classification</td><td><code>accuracy_score</code>, <code>balanced_accuracy_score</code>, <code>precision_score</code>, <code>recall_score</code>, <code>f1_score</code>, <code>classification_report</code>, <code>confusion_matrix</code></td></tr>
-              <tr><td>Probabilities &amp; curves</td><td><code>log_loss</code>, <code>roc_auc_score</code>, <code>roc_curve</code>, <code>precision_recall_curve</code>, <code>average_precision_score</code>, <code>calibration_curve</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3 id="metrics-displays">Model diagnostic displays</h3>
-        <p>Visualize model errors and probability calibration directly from estimators or raw prediction series using the five display structs—each returning a standard chainable <code>Figure</code>:</p>
-        <pre><code class="rust">// Regression errors
+booster = XGBRegressor(n_estimators=300).fit(numbers_only, y)
+booster.save_model("exam.json")
+loaded = xgboost.Booster(model_file="exam.json")</code></pre>
+<h3 id="check-charts">Check a model with charts</h3>
+<p>The five model charts are on the <a href="charts.html#model-charts">Charts</a> page.</p>
+<pre><code class="rust">// Regression errors
 PredictionErrorDisplay::from_estimator(&amp;xgb, &amp;test, "exam_score", "residual_vs_predicted")
     .title("XGBRegressor residuals");
 
@@ -407,72 +1275,23 @@ ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true");
 RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
 PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
 CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 5, "uniform", "");</code></pre>
-      </section>
+<pre class="py"><code class="python">from sklearn.calibration import CalibrationDisplay
+from sklearn.metrics import (ConfusionMatrixDisplay, PrecisionRecallDisplay,
+                             PredictionErrorDisplay, RocCurveDisplay)
 
-      <section class="doc-section" aria-labelledby="cv">
-        <h2 id="cv">Cross-validation and search</h2>
+# Regression errors
+PredictionErrorDisplay.from_estimator(xgb, X_test, y_test, kind="residual_vs_predicted") \
+    .ax_.set_title("XGBRegressor residuals")
 
-        <h3 id="cv-folds">Reproducible fold splitters (<code>KFold</code>, <code>StratifiedKFold</code>)</h3>
-        <p><code>KFold</code> and <code>StratifiedKFold</code> implement numpy’s MT19937 shuffler so <code>shuffle(true)</code> with default <code>random_state = 42</code> yields scikit-learn’s exact folds row-for-row.</p>
-
-        <h3 id="cv-score-predict"><code>cross_val_score</code> and <code>cross_val_predict</code></h3>
-        <p>Evaluate every fold in parallel across the Polars thread pool, or generate leak-free out-of-fold columns for stacking and <code>HillClimbing</code>:</p>
-        <pre><code class="rust">let folds = StratifiedKFold::new().n_splits(5).shuffle(true);
-let scores: Vec&lt;f64&gt; = cross_val_score(&amp;LGBMClassifier::new(), &amp;train, "passed", folds, "roc_auc");
-let oof: Dataset = cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict");</code></pre>
-
-        <h3 id="cv-grid">Hyperparameter search with <code>GridSearchCV</code></h3>
-        <pre><code class="rust">let mut search = GridSearchCV::new(RandomForestClassifier::new())
-    .param_grid("max_depth", [8, 12, 16])
-    .param_grid("min_samples_leaf", [1, 20])
-    .cv(5)
-    .scoring("roc_auc");
-search.fit(&amp;train, "passed");
-println!("{} {}", search.best_params_, search.best_score_);</code></pre>
-        <p><code>search.cv_results_</code> is a <code>Dataset</code> with scikit-learn’s columns (<code>mean_test_score</code>, <code>rank_test_score</code>, <code>param_max_depth</code>, …). After scoring every candidate, <code>best_estimator_</code> is refitted on all rows unless <code>.refit(false)</code> is set. For wrapped ensembles like <code>Bagging*</code> or <code>Stacking*</code>, address inner parameters with double underscores (e.g. <code>"estimator__max_depth"</code> or <code>"tree__max_depth"</code>).</p>
-      </section>
-
-      <section class="doc-section" aria-labelledby="cache">
-        <h2 id="cache">A second run loads, it does not train</h2>
-
-        <h3 id="cache-weights">Content-addressed model cache</h3>
-        <p>Every <code>fit</code> on a file-backed dataset hashes the rusmlai version, model type, parameters, target column/dtype, feature names, and every cell value, saving JSON metadata and binary tree weights inside <code>metadata/models/</code>. Repeating the exact same run loads the learned model instantly; changing one hyperparameter or data cell retrains automatically.</p>
-
-        <h3 id="cache-journal">Offline training journal and <code>load_run</code></h3>
-        <div class="note">
-          <span class="callout-title">Offline training journal</span>
-          <p>Each fit and score updates <code>metadata/train.journal.html</code>: a standalone offline HTML report with one card per run, training/validation loss curves, hyperparameters, and metrics. Call <code>ds.journal()</code> to open it in your browser, and reload any historical run straight into memory with <code>model.load_run(&amp;train, "r03")</code>.</p>
-        </div>
-      </section>
-
-      <section class="doc-section" aria-labelledby="save">
-        <h2 id="save">Save, load and export</h2>
-
-        <h3 id="save-native">Safe single-file persistence (<code>save</code> / <code>load</code>)</h3>
-        <p><code>save</code> writes a fitted model’s hyperparameters, learned weights, target name, and—for a <code>Pipeline</code>—its complete fitted <code>ColumnTransformer</code> preprocessing into one binary file holding only numbers and strings (never executable code):</p>
-        <pre><code class="rust">pipe.save("exam.model");
-let loaded = Pipeline::&lt;LinearRegression&gt;::load("exam.model");
-
-model.save("hgb.model");
-let hgb = HistGradientBoostingRegressor::load("hgb.model");</code></pre>
-
-        <h3 id="save-library">Exporting to XGBoost, LightGBM, and CatBoost formats</h3>
-        <p><code>XGB*</code>, <code>LGBM*</code>, and <code>CatBoost*</code> also implement <code>save_model</code> to write native XGBoost JSON, LightGBM text, and CatBoost JSON models that Python predicts identically on numeric features (categorical split exports are not yet supported):</p>
-        <pre><code class="rust">let mut booster = XGBRegressor::new().n_estimators(300);
-booster.fit(&amp;numbers_only, "exam_score");
-booster.save_model("exam.json"); // Python: xgboost.Booster(model_file="exam.json")</code></pre>
-      </section>
-
-      <section class="doc-section" aria-labelledby="speed">
-        <h2 id="speed">How fast</h2>
-
-        <h3 id="speed-sklearn">Against scikit-learn, XGBoost, LightGBM and CatBoost</h3>
-        <p>New comparisons against Python 3.14 (scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10) are being run. The first is every regressor on Kaggle S6E1, on one core and on all cores. The numbers go here when they are in.</p>
-      </section>
+# Binary or multiclass classification diagnostics
+ConfusionMatrixDisplay.from_estimator(clf, X_test, y_test, normalize="true")
+RocCurveDisplay.from_estimator(clf, X_test, y_test)
+PrecisionRecallDisplay.from_estimator(clf, X_test, y_test)
+CalibrationDisplay.from_estimator(clf, X_test, y_test, n_bins=5, strategy="uniform")</code></pre>
+</section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="preprocessing.html"><small>Previous</small><span>Preprocessing</span></a>
-        <a class="next" href="names.html"><small>Next</small><span>Python names</span></a>
+        <a href="preprocessing.html"><small>Previous</small><span>Preprocessing</span></a><a class="next" href="selection.html"><small>Next</small><span>Model selection</span></a>
       </nav>
     </main>
   </div>
@@ -484,6 +1303,7 @@ booster.save_model("exam.json"); // Python: xgboost.Booster(model_file="exam.jso
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

@@ -26,6 +26,7 @@ use crate::models::{share};
 
 /// The settings of a bag, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Params {
     n_estimators: usize,
     max_samples: f64,
@@ -68,6 +69,9 @@ fn train_copy<M: Model>(
 ) -> Result<(), ModelError> {
     let mut rng: Rng = Rng::new(p.random_state ^ ((t as u64 + 1) << 32));
     let rows: usize = dataset.height();
+    if rows == 0 {
+        return Err(ModelError::NoRows);
+    }
     let draws: usize = ((p.max_samples * rows as f64) as usize).max(1);
     let picked: Option<Vec<IdxSize>> = if p.bootstrap {
         Some((0..draws).map(|_| (rng.next_u64() % rows as u64) as IdxSize).collect())
@@ -101,7 +105,7 @@ fn train_copy<M: Model>(
         return trained;
     }
     let frame = part.dataframe.take(&IdxCa::from_vec("".into(), picked))?;
-    copy.try_train(&part.reshaped(frame, |_| false), target)
+    copy.try_train(&part.subset(frame), target)
 }
 
 /// `p.n_estimators` copies of `base`, each trained on its own sample, on the Polars pool.
@@ -127,13 +131,35 @@ fn train<M: Model + Clone + Send + Sync>(
 fn params_of<M: Model>(base: &M, p: &Params) -> Value {
     let mut params: Value = serde_json::to_value(p).unwrap_or_default();
     params["estimator"] = json!({ "model": base.name(), "params": base.params() });
+    // A pipeline's preprocessing too: bags of one Ridge on other columns are other fits.
+    // ponytail: a base fitted before it was bagged keys on its learned values too (a miss, never
+    // a wrong hit); key on the settings alone if that shows up.
+    if let Ok(Some(prep)) = base.prep_state() {
+        params["estimator"]["prep"] = prep;
+    }
     params
 }
 
-fn set_params<M: Model>(base: &mut M, p: &mut Params, params: Value) -> Result<(), ModelError> {
-    let own: Params = serde_json::from_value(params.clone())?;
+fn set_params<M: Model + Clone>(base: &mut M, p: &mut Params, params: Value) -> Result<(), ModelError> {
+    // The bag's own settings, then its model's: an unknown key is an error in either.
+    let mut own: Value = params;
+    let estimator: Value = own.as_object_mut().and_then(|o| o.remove("estimator")).unwrap_or_default();
+    let own: Params = serde_json::from_value(own)?;
     own.check()?;
-    base.try_set_params(params["estimator"]["params"].clone())?;
+    // A Lasso's settings would mostly fit an ElasticNet: the name says whose they are.
+    let model: &str = estimator["model"].as_str().unwrap_or_default();
+    crate::models::rule(model == base.name(), "estimator", model, "the settings of the bag's own model, with its name")?;
+    // A saved bag or a run (load, load_run) brings its pipeline's preprocessing, which the
+    // bag's pipeline takes as it takes the settings; a bag of plain models takes none.
+    let prep: Option<&Value> = estimator.get("prep");
+    let kinds: bool = prep.is_some() == base.prep_state()?.is_some();
+    crate::models::rule(kinds, "estimator", "prep", "a pipeline's preprocessing for a bag of pipelines only")?;
+    let mut next: M = base.clone();
+    if let Some(prep) = prep {
+        next.try_restore_prep(prep.clone())?;
+    }
+    next.try_set_params(estimator["params"].clone())?;
+    *base = next;
     *p = own;
     Ok(())
 }
@@ -149,7 +175,14 @@ fn write_all<M: Model>(copies: &[M], out: &mut dyn Write) -> io::Result<()> {
     Ok(())
 }
 
-/// The copies that [`write_all`] and each copy's `learned` gave back, as copies of `base`.
+/// Each copy's fitted preprocessing (a `Pipeline`'s, `null` for other models), which its
+/// `learned` leaves out: every copy fits its own on its own sample.
+fn preps_of<M: Model>(copies: &[M]) -> Vec<Value> {
+    copies.iter().map(|copy| copy.prep_state().ok().flatten().unwrap_or_default()).collect()
+}
+
+/// The copies that [`write_all`], each copy's `learned` and [`preps_of`] gave back, as copies
+/// of `base`.
 fn load_all<M: Model + Clone>(
     base: &M,
     learned: &Value,
@@ -161,18 +194,35 @@ fn load_all<M: Model + Clone>(
         .as_array()
         .filter(|copies| !copies.is_empty())
         .ok_or_else(|| bad_learned("a bag with no fitted model".into()))?;
-    copies
+    let preps: &[Value] = learned["preps_"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let has_prep: bool = base.prep_state()?.is_some();
+    let loaded: Vec<M> = copies
         .iter()
-        .map(|learned| {
+        .enumerate()
+        .map(|(i, learned)| {
             let (len, rest) = weights.split_first_chunk::<8>().ok_or_else(cut)?;
             let len: usize = u64::from_le_bytes(*len) as usize;
             let (bytes, rest) = rest.split_at_checked(len).ok_or_else(cut)?;
             weights = rest;
             let mut copy: M = base.clone();
+            // A copy's preprocessing first, as `Model::load` does: a record without it trains,
+            // and so does a bag of pipelines read by a bag of their bare models (the same
+            // name and settings), whose copies learned from preprocessed columns.
+            let prep: Option<&Value> = preps.get(i).filter(|p| !p.is_null());
+            match (has_prep, prep) {
+                (true, Some(prep)) => copy.try_restore_prep(prep.clone())?,
+                (true, None) => return Err(bad_learned("a bag of pipelines without each copy's preprocessing".into())),
+                (false, Some(_)) => return Err(bad_learned("a bag of pipelines, read by a bag of models without preprocessing".into())),
+                (false, None) => {}
+            }
             copy.try_load(learned.clone(), bytes, target)?;
             Ok(copy)
         })
-        .collect()
+        .collect::<Result<_, ModelError>>()?;
+    match weights.is_empty() {
+        true => Ok(loaded),
+        false => Err(bad_learned("the weights of a bag hold more than its models".into())),
+    }
 }
 
 /// The settings both bags share, as setters on `$model`.
@@ -326,7 +376,7 @@ impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
         for copy in &self.estimators_ {
             if !copy.has_predict_proba() {
                 // scikit-learn's vote: a copy without probabilities adds 1 to the class it predicts.
-                let predicted: Series = copy.try_predict(dataset)?.cast(&DataType::String)?;
+                let predicted: Series = crate::utils::series_as_text(&copy.try_predict(dataset)?)?;
                 for (row, label) in predicted.str()?.iter().enumerate() {
                     if let Some(c) = label.and_then(|label| self.classes_.iter().position(|c| c == label)) {
                         sums[row * k + c] += 1.0;
@@ -353,6 +403,22 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
         self.target.as_deref()
     }
 
+    fn cant_save(&self) -> Option<ModelError> {
+        self.estimator.cant_save()
+    }
+
+    fn picks_columns(&self) -> bool {
+        self.estimator.picks_columns()
+    }
+
+    /// A fresh copy is unfitted, as scikit-learn's `clone`.
+    fn forget(&mut self) {
+        self.estimator.forget();
+        self.estimators_.clear();
+        self.classes_.clear();
+        (self.dtype, self.target) = (None, None);
+    }
+
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let (classes, _): (Vec<String>, Series) = label_target(dataset, target)?;
         self.estimators_ = train(&self.estimator, dataset, target, &self.params)?;
@@ -371,6 +437,7 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
             "classes_": self.classes_,
             "dtype": self.dtype.clone().unwrap_or(DataType::String),
             "estimators_": self.estimators_.iter().map(Model::learned).collect::<Vec<Value>>(),
+            "preps_": preps_of(&self.estimators_),
         })
     }
 
@@ -512,6 +579,21 @@ impl<M: Regressor + Clone + Send + Sync> Model for BaggingRegressor<M> {
         self.target.as_deref()
     }
 
+    fn cant_save(&self) -> Option<ModelError> {
+        self.estimator.cant_save()
+    }
+
+    fn picks_columns(&self) -> bool {
+        self.estimator.picks_columns()
+    }
+
+    /// A fresh copy is unfitted, as scikit-learn's `clone`.
+    fn forget(&mut self) {
+        self.estimator.forget();
+        self.estimators_.clear();
+        self.target = None;
+    }
+
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         self.estimators_ = train(&self.estimator, dataset, target, &self.params)?;
         self.target = Some(target.into());
@@ -523,7 +605,10 @@ impl<M: Regressor + Clone + Send + Sync> Model for BaggingRegressor<M> {
     }
 
     fn learned(&self) -> Value {
-        json!({ "estimators_": self.estimators_.iter().map(Model::learned).collect::<Vec<Value>>() })
+        json!({
+            "estimators_": self.estimators_.iter().map(Model::learned).collect::<Vec<Value>>(),
+            "preps_": preps_of(&self.estimators_),
+        })
     }
 
     fn write_weights(&self, out: &mut dyn Write) -> io::Result<()> {
@@ -567,14 +652,21 @@ impl<M: Regressor + Clone + Send + Sync> Regressor for BaggingRegressor<M> {
         let target: &String = self.target.as_ref().ok_or(ModelError::NotFitted {
             model: "BaggingRegressor",
         })?;
+        let copies: f64 = self.estimators_.len() as f64;
         let mut sums: Vec<f64> = vec![0.0; dataset.height()];
+        // Each value over the copies, for the rows whose sum passes f64 (two copies of 1e308).
+        let mut shares: Vec<f64> = vec![0.0; dataset.height()];
         for copy in &self.estimators_ {
             let predicted: Series = copy.try_predict(dataset)?;
             let values = predicted.f64()?.into_no_null_iter();
-            sums.iter_mut().zip(values).for_each(|(sum, value)| *sum += value);
+            for ((sum, share), value) in sums.iter_mut().zip(shares.iter_mut()).zip(values) {
+                *sum += value;
+                *share += value / copies;
+            }
         }
-        let copies: f64 = self.estimators_.len() as f64;
-        sums.iter_mut().for_each(|sum| *sum /= copies);
+        for (sum, share) in sums.iter_mut().zip(&shares) {
+            *sum = if sum.is_finite() { *sum / copies } else { *share };
+        }
         Ok(Series::new(target.into(), sums))
     }
 }

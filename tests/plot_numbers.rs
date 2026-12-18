@@ -33,7 +33,7 @@ fn bar_values_are_the_group_aggregates() {
         let ds: Dataset = students();
         ds.bar("batch", "cgpa", "", estimator).svg();
         let (_, result) = only_result(&ds);
-        let PlotResult::Series { labels, values } = result else {
+        let PlotResult::Series { labels, values, .. } = result else {
             panic!("{estimator}: expected a Series");
         };
         assert_eq!(labels, ["B13", "B14", "B15"]);
@@ -86,6 +86,7 @@ fn count_with_hue_has_nan_for_a_missing_group_and_adds_up() {
         x_labels,
         hue_labels,
         grid,
+        ..
     } = result
     else {
         panic!("expected a Clustered result");
@@ -204,7 +205,11 @@ proptest! {
                     panic!("expected a Hist");
                 };
                 let stats = ds.try_numeric_stats("v").unwrap();
-                prop_assert_eq!((lo, hi), (stats.min, stats.max));
+                // One value spans it ± 0.5, as numpy does.
+                match stats.min < stats.max {
+                    true => prop_assert_eq!((lo, hi), (stats.min, stats.max)),
+                    false => prop_assert_eq!((lo, hi), (stats.min - 0.5, stats.max + 0.5)),
+                }
                 prop_assert_eq!(counts.iter().flatten().sum::<f64>(), present as f64);
                 // Fine bins: a multiple of `bins`, so regrouping is exact.
                 prop_assert!(counts.iter().all(|c| c.len() % bins == 0));
@@ -247,7 +252,7 @@ fn null_nan_and_inf_are_all_skipped_by_hand() {
     };
     let ds: Dataset = data();
     ds.bar("g", "y", "", "mean").svg();
-    let (_, PlotResult::Series { labels, values }) = only_result(&ds) else { panic!("bar") };
+    let (_, PlotResult::Series { labels, values, .. }) = only_result(&ds) else { panic!("bar") };
     assert_eq!((labels, values), (vec!["a".to_string(), "b".to_string()], vec![2.0, 5.0]));
 
     let ds: Dataset = data();

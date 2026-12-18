@@ -4,7 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Preprocessing | rusmlai</title>
-  <meta name="description" content="Scalers, imputers, encoders, discretizers, ColumnTransformer, Pipeline, and cross-fitted TargetEncoder with scikit-learn names and cached stats.">
+  <meta name="description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/preprocessing.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Preprocessing | rusmlai">
+  <meta property="og:description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/preprocessing.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/preprocessing.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Preprocessing, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Preprocessing | rusmlai">
+  <meta name="twitter:description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/preprocessing.png">
+  <meta name="twitter:image:alt" content="Preprocessing, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -39,9 +55,12 @@
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
             <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
             <li><a href="data.html">Data</a></li>
             <li><a href="charts.html">Charts</a></li>
+            <li><a href="preprocessing.html" aria-current="page">Preprocessing</a></li>
             <li><a href="models.html">Models</a></li>
+            <li><a href="selection.html">Model selection</a></li>
             <li><a href="names.html">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
@@ -64,89 +83,603 @@
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Preprocessing</a></li>
         <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html">Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
       <p class="chapter-kicker">Chapter 05 · Feature pipelines</p>
       <h1>Preprocessing</h1>
       <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">Scalers, imputers, encoders, and discretizers keep scikit-learn’s names, settings, and defaults. Most read the column statistics that <code>read_csv</code> already cached, fitting in microseconds without scanning the data again.</p>
+      <p id="chapter-lead" class="intro">Scalers, an imputer, encoders and binning, with scikit-learn's names and defaults, then <code>ColumnTransformer</code> and <code>Pipeline</code> to put them together. Each one shows what it does to a small column.</p>
 
-      <section class="doc-section" aria-labelledby="one">
-        <h2 id="one">One transformer</h2>
+<section class="doc-section" aria-labelledby="fit-transform">
+<h2 id="fit-transform">How a transformer works</h2>
 
-        <h3 id="one-fit-transform"><code>fit</code>, <code>transform</code>, and <code>fit_transform</code></h3>
-        <p>Every transformer implements the <code>Transform</code> trait with <code>fit</code>, <code>transform</code>, and <code>fit_transform</code> (plus <code>try_*</code> twins):</p>
-        <pre><code class="rust">use rusmlai::prelude::*;
+<p>Every transformer has scikit-learn's three calls: <code>fit</code> learns from a <code>Dataset</code>, <code>transform</code> applies what it learned, <code>fit_transform</code> does both. What it learns ends in <code>_</code> (<code>mean_</code>, <code>scale_</code>, <code>categories_</code>).</p>
+<ul>
+<li>Most fits read the column stats that <code>read_csv</code> cached, so they make no pass over the rows.</li>
+<li>Every <code>transform</code> is Polars expressions in one query: no copy of a column into a Rust vector.</li>
+<li>Empty cells stay empty (except in <code>SimpleImputer</code>), never a silent 0.</li>
+<li>A fit that fails changes nothing: the transformer keeps what it had.</li>
+</ul>
+<p>The tables under each name show a small column before and after. The Simple tab is that column in code; the Nerdy tab runs it on the S6E1 file with more settings.</p>
+<ul class="chips" aria-label="All transformers">
+<li><a href="#standard-scaler">StandardScaler</a></li><li><a href="#min-max-scaler">MinMaxScaler</a></li><li><a href="#max-abs-scaler">MaxAbsScaler</a></li><li><a href="#robust-scaler">RobustScaler</a></li><li><a href="#simple-imputer">SimpleImputer</a></li><li><a href="#one-hot-encoder">OneHotEncoder</a></li><li><a href="#ordinal-encoder">OrdinalEncoder</a></li><li><a href="#label-encoder">LabelEncoder</a></li><li><a href="#count-encoder">CountEncoder</a></li><li><a href="#target-encoder">TargetEncoder</a></li><li><a href="#kbins-discretizer">KBinsDiscretizer</a></li><li><a href="#quantile-transformer">QuantileTransformer</a></li><li><a href="#column-transformer">ColumnTransformer</a></li><li><a href="#pipeline">Pipeline</a></li>
+</ul>
+</section>
+
+<section class="doc-section" aria-labelledby="scale">
+<h2 id="scale">Scale numbers</h2>
+<h3 id="standard-scaler"><code>StandardScaler</code></h3>
+<p class="item-lede">Centers each number column on 0 and divides by its standard deviation. Python: <code>sklearn.preprocessing.StandardScaler</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>-1.2247</td></tr><tr><td class=new>0</td></tr><tr><td class=new>1.2247</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the mean and std from the cached stats: no pass over the rows.</li><li><code>transform</code> is one Polars expression per column, <code>(x - mean_) / scale_</code>.</li><li>The std is the population one (divided by n), as in scikit-learn.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="StandardScaler examples">
+    <button type="button" role="tab" id="standard-scaler-simple-tab" aria-controls="standard-scaler-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="standard-scaler-nerdy-tab" aria-controls="standard-scaler-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="standard-scaler-simple" aria-labelledby="standard-scaler-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("x" =&gt; [1.0, 2.0, 3.0]).unwrap(), "");
+let out: Dataset = StandardScaler::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("x")); // [-1.2247, 0.0, 1.2247]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import StandardScaler
+
+ds = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+out = StandardScaler().set_output(transform="pandas").fit_transform(ds)
+print(out["x"].tolist())  # [-1.2247, 0.0, 1.2247]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="standard-scaler-nerdy" aria-labelledby="standard-scaler-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
 
 let ds: Dataset = read_csv("train.csv");
 let mut scaler = StandardScaler::new();
 let scaled: Dataset = scaler.fit_transform(&amp;ds.select(&amp;["study_hours", "sleep_hours"]));
-println!("{:?} {:?}", scaler.mean_, scaler.scale_);</code></pre>
+println!("{:?} {:?}", scaler.mean_, scaler.scale_);
 
-        <h3 id="one-learned">Learned <code>_</code> fields and immutability</h3>
-        <p>Anything learned during <code>fit</code> ends in an underscore (<code>mean_</code>, <code>scale_</code>, <code>statistics_</code>, <code>categories_</code>, <code>classes_</code>). A transformer never mutates its input <code>Dataset</code>; it returns a new <code>Dataset</code> built as a Polars expression plan while preserving the source CSV path so downstream models still find the cache.</p>
-      </section>
+// Only divide, keep the center: for columns where 0 means something
+let spread_only = StandardScaler::new().with_mean(false).fit_transform(&amp;ds.select(&amp;["study_hours"]));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import StandardScaler
 
-      <section class="doc-section" aria-labelledby="all">
-        <h2 id="all">Every transformer</h2>
+df = pd.read_csv("train.csv")
+scaler = StandardScaler()
+scaled = scaler.fit_transform(df[["study_hours", "sleep_hours"]])
+print(scaler.mean_, scaler.scale_)
 
-        <h3 id="all-scalers">Feature scalers</h3>
-        <div class="table-wrap">
-          <table class="types">
-            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
-            <tbody>
-              <tr><td><code>StandardScaler</code></td><td>centers to mean 0 and scales to unit std</td><td><code>with_mean</code> <code>with_std</code></td></tr>
-              <tr><td><code>MinMaxScaler</code></td><td>scales each feature into <code>[min, max]</code> (0 to 1)</td><td><code>feature_range</code> <code>clip</code></td></tr>
-              <tr><td><code>MaxAbsScaler</code></td><td>divides by maximum absolute value</td><td>none</td></tr>
-              <tr><td><code>RobustScaler</code></td><td>centers on median and scales by IQR</td><td><code>with_centering</code> <code>with_scaling</code> <code>quantile_range</code> <code>unit_variance</code></td></tr>
-            </tbody>
-          </table>
-        </div>
+# Only divide, keep the center: for columns where 0 means something
+spread_only = StandardScaler(with_mean=False).fit_transform(df[["study_hours"]])</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="min-max-scaler"><code>MinMaxScaler</code></h3>
+<p class="item-lede">Maps each column's minimum to 0 and its maximum to 1 (or to the range you set). Python: <code>sklearn.preprocessing.MinMaxScaler</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>2</td></tr><tr><td>4</td></tr><tr><td>6</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the minimum and maximum from the cached stats.</li><li><code>transform</code>: <code>(x - min) / (max - min)</code>, then into <code>feature_range</code>.</li><li><code>.clip(true)</code> keeps new rows outside the training range inside it.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="MinMaxScaler examples">
+    <button type="button" role="tab" id="min-max-scaler-simple-tab" aria-controls="min-max-scaler-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="min-max-scaler-nerdy-tab" aria-controls="min-max-scaler-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="min-max-scaler-simple" aria-labelledby="min-max-scaler-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
 
-        <h3 id="all-imputers-encoders">Imputers and categorical encoders</h3>
-        <div class="table-wrap">
-          <table class="types">
-            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
-            <tbody>
-              <tr><td><code>SimpleImputer</code></td><td>fills nulls and NaN (<code>"mean"</code>, <code>"median"</code>, <code>"most_frequent"</code>, <code>"constant"</code>)</td><td><code>strategy</code> <code>fill_value</code> <code>missing_values</code> <code>add_indicator</code> <code>keep_empty_features</code></td></tr>
-              <tr><td><code>OneHotEncoder</code></td><td>binary 0/1 indicator columns per category</td><td><code>categories</code> <code>handle_unknown</code> <code>drop</code> <code>min_frequency</code> <code>max_categories</code></td></tr>
-              <tr><td><code>OrdinalEncoder</code></td><td>integer codes per category</td><td><code>categories</code> <code>handle_unknown</code> <code>unknown_value</code> <code>encoded_missing_value</code> <code>min_frequency</code> <code>max_categories</code></td></tr>
-              <tr><td><code>LabelEncoder</code></td><td>integer codes for target labels (<code>inverse_transform</code> returns labels)</td><td>none</td></tr>
-              <tr><td><code>CountEncoder</code></td><td>replaces each category with its row count or share</td><td><code>normalize</code></td></tr>
-              <tr><td><code>TargetEncoder</code></td><td>cross-fitted target means per category</td><td><code>target_type</code> <code>smooth</code> <code>cv</code> <code>shuffle</code> <code>random_state</code> <code>columns</code></td></tr>
-            </tbody>
-          </table>
-        </div>
+let ds = Dataset::new(df!("x" =&gt; [2.0, 4.0, 6.0]).unwrap(), "");
+let out: Dataset = MinMaxScaler::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("x")); // [0.0, 0.5, 1.0]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import MinMaxScaler
 
-        <h3 id="all-binning">Discretizers and quantile transforms</h3>
-        <div class="table-wrap">
-          <table class="types">
-            <thead><tr><th scope="col">Type</th><th scope="col">What it does</th><th scope="col">Settings</th></tr></thead>
-            <tbody>
-              <tr><td><code>KBinsDiscretizer</code></td><td>bins continuous columns into intervals</td><td><code>n_bins</code> <code>encode</code> <code>strategy</code> <code>quantile_method</code> <code>subsample</code> <code>random_state</code></td></tr>
-              <tr><td><code>QuantileTransformer</code></td><td>maps features to uniform or normal quantiles</td><td><code>n_quantiles</code> <code>output_distribution</code> <code>subsample</code> <code>random_state</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>Missing values always stay missing unless an imputer fills them; rusmlai never silently coerces nulls to 0.</p>
-      </section>
+ds = pd.DataFrame({"x": [2.0, 4.0, 6.0]})
+out = MinMaxScaler().set_output(transform="pandas").fit_transform(ds)
+print(out["x"].tolist())  # [0.0, 0.5, 1.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="min-max-scaler-nerdy" aria-labelledby="min-max-scaler-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
 
-      <section class="doc-section" aria-labelledby="column-transformer">
-        <h2 id="column-transformer">Different steps for different columns</h2>
+let ds: Dataset = read_csv("train.csv");
+let hours: Dataset = ds.select(&amp;["study_hours", "class_attendance"]);
+let mut scaler = MinMaxScaler::new().feature_range(-1.0, 1.0).clip(true);
+let scaled: Dataset = scaler.fit_transform(&amp;hours);
+println!("min_ {:?}, scale_ {:?}", scaler.min_, scaler.scale_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import MinMaxScaler
 
-        <h3 id="ct-steps">Building with <code>ColumnTransformer</code> and <code>steps!</code></h3>
-        <p><code>ColumnTransformer</code> applies different sequences of transformers to subsets of columns. Import <code>steps</code> alongside the prelude:</p>
-        <pre><code class="rust">use rusmlai::{prelude::*, steps};
+df = pd.read_csv("train.csv")
+hours = df[["study_hours", "class_attendance"]]
+scaler = MinMaxScaler(feature_range=(-1.0, 1.0), clip=True)
+scaled = scaler.fit_transform(hours)
+print(f"min_ {scaler.min_}, scale_ {scaler.scale_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="max-abs-scaler"><code>MaxAbsScaler</code></h3>
+<p class="item-lede">Divides each column by its largest absolute value, so it lands in [-1, 1] and 0 stays 0. Python: <code>sklearn.preprocessing.MaxAbsScaler</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>-4</td></tr><tr><td>0</td></tr><tr><td>2</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>-1</td></tr><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> takes <code>max(|min|, |max|)</code> from the cached stats.</li><li>Nothing is shifted, so zeros stay zeros.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="MaxAbsScaler examples">
+    <button type="button" role="tab" id="max-abs-scaler-simple-tab" aria-controls="max-abs-scaler-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="max-abs-scaler-nerdy-tab" aria-controls="max-abs-scaler-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="max-abs-scaler-simple" aria-labelledby="max-abs-scaler-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("x" =&gt; [-4.0, 0.0, 2.0]).unwrap(), "");
+let out: Dataset = MaxAbsScaler::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("x")); // [-1.0, 0.0, 0.5]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import MaxAbsScaler
+
+ds = pd.DataFrame({"x": [-4.0, 0.0, 2.0]})
+out = MaxAbsScaler().set_output(transform="pandas").fit_transform(ds)
+print(out["x"].tolist())  # [-1.0, 0.0, 0.5]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="max-abs-scaler-nerdy" aria-labelledby="max-abs-scaler-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut scaler = MaxAbsScaler::new();
+let scaled: Dataset = scaler.fit_transform(&amp;ds.select_dtypes("number").drop(&amp;["id"]));
+println!("{:?}", scaler.max_abs_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import MaxAbsScaler
+
+df = pd.read_csv("train.csv")
+scaler = MaxAbsScaler()
+scaled = scaler.fit_transform(df.select_dtypes("number").drop(columns="id"))
+print(scaler.max_abs_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="robust-scaler"><code>RobustScaler</code></h3>
+<p class="item-lede">Centers on the median and divides by the interquartile range, so one outlier barely moves the rest. Python: <code>sklearn.preprocessing.RobustScaler</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>100</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>-1</td></tr><tr><td class=new>-0.5</td></tr><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>48.5</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the median and the 25th and 75th percentiles from the cached stats (the default range).</li><li><code>transform</code>: <code>(x - median) / (q75 - q25)</code>.</li><li>Another <code>quantile_range</code> computes those percentiles from the rows.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RobustScaler examples">
+    <button type="button" role="tab" id="robust-scaler-simple-tab" aria-controls="robust-scaler-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="robust-scaler-nerdy-tab" aria-controls="robust-scaler-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="robust-scaler-simple" aria-labelledby="robust-scaler-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("x" =&gt; [1.0, 2.0, 3.0, 4.0, 100.0]).unwrap(), "");
+let out: Dataset = RobustScaler::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("x")); // [-1.0, -0.5, 0.0, 0.5, 48.5]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import RobustScaler
+
+ds = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0, 100.0]})
+out = RobustScaler().set_output(transform="pandas").fit_transform(ds)
+print(out["x"].tolist())  # [-1.0, -0.5, 0.0, 0.5, 48.5]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="robust-scaler-nerdy" aria-labelledby="robust-scaler-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut scaler = RobustScaler::new()
+    .quantile_range(10.0, 90.0)
+    .unit_variance(true)
+    .with_centering(true);
+let scaled: Dataset = scaler.fit_transform(&amp;ds.select(&amp;["study_hours", "sleep_hours"]));
+println!("center {:?}, scale {:?}", scaler.center_, scaler.scale_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import RobustScaler
+
+df = pd.read_csv("train.csv")
+scaler = RobustScaler(quantile_range=(10.0, 90.0), unit_variance=True, with_centering=True)
+scaled = scaler.fit_transform(df[["study_hours", "sleep_hours"]])
+print(f"center {scaler.center_}, scale {scaler.scale_}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="fill">
+<h2 id="fill">Fill empty cells</h2>
+<h3 id="simple-imputer"><code>SimpleImputer</code></h3>
+<p class="item-lede">Fills empty cells with the column's mean, median, most frequent value or a constant. Python: <code>sklearn.impute.SimpleImputer</code>.</p>
+<div class="morph" role="group" aria-label="Before and after strategy("median")"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>null</td></tr><tr><td>5</td></tr><tr><td>9</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>strategy("median")</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>1</td></tr><tr><td class=new>5</td></tr><tr><td class=new>5</td></tr><tr><td class=new>9</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the mean, median or mode from the cached stats.</li><li><code>transform</code> is <code>fill_null</code> per column; NaN counts as empty, as in pandas.</li><li><code>.add_indicator(true)</code> adds a 0 / 1 column per column that had empty cells.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="SimpleImputer examples">
+    <button type="button" role="tab" id="simple-imputer-simple-tab" aria-controls="simple-imputer-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="simple-imputer-nerdy-tab" aria-controls="simple-imputer-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="simple-imputer-simple" aria-labelledby="simple-imputer-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("x" =&gt; [Some(1.0), None, Some(5.0), Some(9.0)]).unwrap(), "");
+let out: Dataset = SimpleImputer::new().strategy("median").fit_transform(&amp;ds);
+println!("{:?}", out.to_list("x")); // [1.0, 5.0, 5.0, 9.0]</code></pre>
+<pre class="py"><code class="python">import numpy as np
+import pandas as pd
+from sklearn.impute import SimpleImputer
+
+ds = pd.DataFrame({"x": [1.0, np.nan, 5.0, 9.0]})
+out = SimpleImputer(strategy="median").set_output(transform="pandas").fit_transform(ds)
+print(out["x"].tolist())  # [1.0, 5.0, 5.0, 9.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="simple-imputer-nerdy" aria-labelledby="simple-imputer-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let students: Dataset = read_csv("students.csv");
+let mut imputer = SimpleImputer::new().strategy("most_frequent").add_indicator(true);
+let filled: Dataset = imputer.fit_transform(&amp;students.select(&amp;["age", "cgpa", "batch"]));
+println!("{:?}", filled.columns()); // the columns, then missingindicator_age, ...
+println!("{:?}", imputer.statistics_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.impute import SimpleImputer
+
+students = pd.read_csv("students.csv")
+imputer = SimpleImputer(strategy="most_frequent", add_indicator=True).set_output(transform="pandas")
+filled = imputer.fit_transform(students[["age", "cgpa", "batch"]])
+print(filled.columns.tolist())
+print(imputer.statistics_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="encode">
+<h2 id="encode">Encode categories</h2>
+<h3 id="one-hot-encoder"><code>OneHotEncoder</code></h3>
+<p class="item-lede">One 0 / 1 column per category. Python: <code>sklearn.preprocessing.OneHotEncoder</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">c</th></tr></thead><tbody><tr><td>b</td></tr><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>c_a</th><th scope="col" class=new>c_b</th></tr></thead><tbody><tr><td class=new>0</td><td class=new>1</td></tr><tr><td class=new>1</td><td class=new>0</td></tr><tr><td class=new>0</td><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> takes the categories from the cached counts, sorted as scikit-learn sorts them.</li><li><code>transform</code> writes one <code>col == category</code> column each, in one Polars query.</li><li><code>handle_unknown("ignore")</code> gives a category never seen in <code>fit</code> all zeros.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="OneHotEncoder examples">
+    <button type="button" role="tab" id="one-hot-encoder-simple-tab" aria-controls="one-hot-encoder-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="one-hot-encoder-nerdy-tab" aria-controls="one-hot-encoder-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="one-hot-encoder-simple" aria-labelledby="one-hot-encoder-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("c" =&gt; ["b", "a", "b"]).unwrap(), "");
+let out: Dataset = OneHotEncoder::new().fit_transform(&amp;ds);
+println!("{:?}", out.columns()); // ["c_a", "c_b"]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import OneHotEncoder
+
+ds = pd.DataFrame({"c": ["b", "a", "b"]})
+out = OneHotEncoder(sparse_output=False).set_output(transform="pandas").fit_transform(ds)
+print(out.columns.tolist())  # ["c_a", "c_b"]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="one-hot-encoder-nerdy" aria-labelledby="one-hot-encoder-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut encoder = OneHotEncoder::new()
+    .handle_unknown("ignore")
+    .drop("if_binary")
+    .min_frequency(0.05)
+    .max_categories(6);
+let wide: Dataset = encoder.fit_transform(&amp;ds.select(&amp;["course", "internet_access"]));
+println!("{:?}", wide.columns());</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import OneHotEncoder
+
+df = pd.read_csv("train.csv")
+encoder = OneHotEncoder(handle_unknown="ignore", drop="if_binary", min_frequency=0.05,
+                        max_categories=6, sparse_output=False).set_output(transform="pandas")
+wide = encoder.fit_transform(df[["course", "internet_access"]])
+print(wide.columns.tolist())</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ordinal-encoder"><code>OrdinalEncoder</code></h3>
+<p class="item-lede">One number per category, in the order you give (or sorted). Python: <code>sklearn.preprocessing.OrdinalEncoder</code>.</p>
+<div class="morph" role="group" aria-label="Before and after categories(poor, average, good)"><div><table><thead><tr><th scope="col">sleep</th></tr></thead><tbody><tr><td>good</td></tr><tr><td>poor</td></tr><tr><td>average</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>categories(poor, average, good)</small></div><div><table><thead><tr><th scope="col" class=new>sleep</th></tr></thead><tbody><tr><td class=new>2</td></tr><tr><td class=new>0</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> takes the categories from the cached counts.</li><li><code>transform</code> replaces each category by its place, in one Polars <code>replace</code>.</li><li>Unknown categories fail, or take <code>unknown_value</code> with <code>handle_unknown("use_encoded_value")</code>.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="OrdinalEncoder examples">
+    <button type="button" role="tab" id="ordinal-encoder-simple-tab" aria-controls="ordinal-encoder-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ordinal-encoder-nerdy-tab" aria-controls="ordinal-encoder-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ordinal-encoder-simple" aria-labelledby="ordinal-encoder-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("sleep" =&gt; ["good", "poor", "average"]).unwrap(), "");
+let out: Dataset = OrdinalEncoder::new()
+    .categories(&amp;[&amp;["poor", "average", "good"]])
+    .fit_transform(&amp;ds);
+println!("{:?}", out.to_list("sleep")); // [2.0, 0.0, 1.0]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import OrdinalEncoder
+
+ds = pd.DataFrame({"sleep": ["good", "poor", "average"]})
+out = OrdinalEncoder(categories=[["poor", "average", "good"]]).set_output(transform="pandas").fit_transform(ds)
+print(out["sleep"].tolist())  # [2.0, 0.0, 1.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ordinal-encoder-nerdy" aria-labelledby="ordinal-encoder-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut encoder = OrdinalEncoder::new()
+    .categories(&amp;[&amp;["poor", "average", "good"], &amp;["low", "medium", "high"]])
+    .handle_unknown("use_encoded_value")
+    .unknown_value(-1.0)
+    .encoded_missing_value(-2.0);
+let codes: Dataset = encoder.fit_transform(&amp;ds.select(&amp;["sleep_quality", "facility_rating"]));
+println!("{:?}", encoder.categories_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import OrdinalEncoder
+
+df = pd.read_csv("train.csv")
+encoder = OrdinalEncoder(categories=[["poor", "average", "good"], ["low", "medium", "high"]],
+                         handle_unknown="use_encoded_value", unknown_value=-1,
+                         encoded_missing_value=-2)
+codes = encoder.fit_transform(df[["sleep_quality", "facility_rating"]])
+print(encoder.categories_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="label-encoder"><code>LabelEncoder</code></h3>
+<p class="item-lede">Codes a target column 0, 1, 2, ... and turns codes back into labels. Python: <code>sklearn.preprocessing.LabelEncoder</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">passed</th></tr></thead><tbody><tr><td>yes</td></tr><tr><td>no</td></tr><tr><td>yes</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>passed</th></tr></thead><tbody><tr><td class=new>1</td></tr><tr><td class=new>0</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>classes_</code> holds the labels, sorted.</li><li><code>inverse_transform</code> maps codes back. Models take text labels as they are, so you rarely need it.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LabelEncoder examples">
+    <button type="button" role="tab" id="label-encoder-simple-tab" aria-controls="label-encoder-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="label-encoder-nerdy-tab" aria-controls="label-encoder-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="label-encoder-simple" aria-labelledby="label-encoder-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let y = Dataset::new(df!("passed" =&gt; ["yes", "no", "yes"]).unwrap(), "");
+let mut encoder = LabelEncoder::new();
+let codes: Dataset = encoder.fit_transform(&amp;y);
+println!("{:?} {:?}", encoder.classes_, codes.to_list("passed")); // ["no", "yes"] [1.0, 0.0, 1.0]</code></pre>
+<pre class="py"><code class="python">from sklearn.preprocessing import LabelEncoder
+
+encoder = LabelEncoder()
+codes = encoder.fit_transform(["yes", "no", "yes"])
+print(encoder.classes_, codes)  # ['no' 'yes'] [1 0 1]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="label-encoder-nerdy" aria-labelledby="label-encoder-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut encoder = LabelEncoder::new();
+let codes: Dataset = encoder.fit_transform(&amp;ds.select(&amp;["exam_difficulty"]));
+let back: Dataset = encoder.inverse_transform(&amp;codes);
+println!("{:?}", encoder.classes_); // ["easy", "hard", "moderate"]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import LabelEncoder
+
+df = pd.read_csv("train.csv")
+encoder = LabelEncoder()
+codes = encoder.fit_transform(df["exam_difficulty"])
+back = encoder.inverse_transform(codes)
+print(encoder.classes_)  # ['easy' 'hard' 'moderate']</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="count-encoder"><code>CountEncoder</code></h3>
+<p class="item-lede">Replaces each category by how many rows have it (or its share). Python: <code>df[c].map(df[c].value_counts())</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">city</th></tr></thead><tbody><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>a</td></tr><tr><td>null</td></tr><tr><td>a</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>city</th></tr></thead><tbody><tr><td class=new>3</td></tr><tr><td class=new>1</td></tr><tr><td class=new>3</td></tr><tr><td class=new>NaN</td></tr><tr><td class=new>3</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the counts from the cached stats.</li><li>A category never seen in <code>fit</code> gets 0; an empty cell stays empty.</li><li>scikit-learn has no class for it; the <code>category_encoders</code> package has one.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="CountEncoder examples">
+    <button type="button" role="tab" id="count-encoder-simple-tab" aria-controls="count-encoder-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="count-encoder-nerdy-tab" aria-controls="count-encoder-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="count-encoder-simple" aria-labelledby="count-encoder-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("city" =&gt; [Some("a"), Some("b"), Some("a"), None, Some("a")]).unwrap(), "");
+let out: Dataset = CountEncoder::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("city")); // [3.0, 1.0, 3.0, NaN, 3.0]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+ds = pd.DataFrame({"city": ["a", "b", "a", None, "a"]})
+out = ds["city"].map(ds["city"].value_counts())
+print(out.tolist())  # [3.0, 1.0, 3.0, nan, 3.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="count-encoder-nerdy" aria-labelledby="count-encoder-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut shares = CountEncoder::new().normalize(true);
+let out: Dataset = shares.fit_transform(&amp;ds.select(&amp;["course", "study_method"]));
+println!("{:?}", shares.counts_["course"]);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_csv("train.csv")
+out = df[["course", "study_method"]].apply(lambda c: c.map(c.value_counts(normalize=True)))
+print(df["course"].value_counts(normalize=True))</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="target-encoder"><code>TargetEncoder</code></h3>
+<p class="item-lede">Replaces each category by the mean target of its rows, pulled toward the overall mean. Python: <code>sklearn.preprocessing.TargetEncoder</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit, then transform"><div><table><thead><tr><th scope="col">city</th><th scope="col">y</th></tr></thead><tbody><tr><td>a</td><td>1</td></tr><tr><td>a</td><td>3</td></tr><tr><td>b</td><td>10</td></tr><tr><td>b</td><td>12</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit, then transform</small></div><div><table><thead><tr><th scope="col" class=new>city</th></tr></thead><tbody><tr><td class=new>2</td></tr><tr><td class=new>2</td></tr><tr><td class=new>11</td></tr><tr><td class=new>11</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> reads the target, so it makes one pass over the rows.</li><li><code>fit_transform</code> cross-fits as scikit-learn does: each fold is encoded by the other folds, so a row never sees its own target.</li><li><code>smooth</code> (default <code>"auto"</code>) pulls small categories toward the overall mean.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="TargetEncoder examples">
+    <button type="button" role="tab" id="target-encoder-simple-tab" aria-controls="target-encoder-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="target-encoder-nerdy-tab" aria-controls="target-encoder-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="target-encoder-simple" aria-labelledby="target-encoder-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(
+    df!("city" =&gt; ["a", "a", "b", "b"], "y" =&gt; [1.0, 3.0, 10.0, 12.0]).unwrap(),
+    "",
+);
+let mut encoder = TargetEncoder::new().target_type("continuous").smooth(0.0);
+encoder.fit(&amp;ds, "y");
+println!("{:?}", encoder.transform(&amp;ds).to_list("city")); // [2.0, 2.0, 11.0, 11.0]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import TargetEncoder
+
+ds = pd.DataFrame({"city": ["a", "a", "b", "b"], "y": [1.0, 3.0, 10.0, 12.0]})
+encoder = TargetEncoder(target_type="continuous", smooth=0.0).fit(ds[["city"]], ds["y"])
+print(encoder.transform(ds[["city"]]).ravel().tolist())  # [2.0, 2.0, 11.0, 11.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="target-encoder-nerdy" aria-labelledby="target-encoder-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut encoder = TargetEncoder::new().columns(&amp;["course", "study_method"]);
+let encoded: Dataset = encoder.fit_transform(&amp;train, "exam_score");
+let test_encoded: Dataset = encoder.transform(&amp;test);</code></pre>
+<pre class="py"><code class="python">from sklearn.preprocessing import TargetEncoder
+
+columns = ["course", "study_method"]
+encoder = TargetEncoder(random_state=42)
+encoded = encoder.fit_transform(train[columns], train["exam_score"])
+test_encoded = encoder.transform(test[columns])</code></pre>
+<pre><code class="rust">let mut encoder = TargetEncoder::new()
+    .columns(&amp;["course", "study_method"])
+    .cv(10)
+    .smooth(20.0)
+    .shuffle(true)
+    .random_state(7);
+let encoded: Dataset = encoder.fit_transform(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from sklearn.preprocessing import TargetEncoder
+
+columns = ["course", "study_method"]
+encoder = TargetEncoder(cv=10, smooth=20.0, shuffle=True, random_state=7)
+encoded = encoder.fit_transform(train[columns], train["exam_score"])</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="bin">
+<h2 id="bin">Bin and reshape numbers</h2>
+<h3 id="kbins-discretizer"><code>KBinsDiscretizer</code></h3>
+<p class="item-lede">Cuts a number column into bins: one 0 / 1 column per bin, or the bin number. Python: <code>sklearn.preprocessing.KBinsDiscretizer</code>.</p>
+<div class="morph" role="group" aria-label="Before and after n_bins(3)"><div><table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>10</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>n_bins(3)</small></div><div><table><thead><tr><th scope="col" class=new>a_0.0</th><th scope="col" class=new>a_1.0</th><th scope="col" class=new>a_2.0</th></tr></thead><tbody><tr><td class=new>1</td><td class=new>0</td><td class=new>0</td></tr><tr><td class=new>0</td><td class=new>1</td><td class=new>0</td></tr><tr><td class=new>0</td><td class=new>1</td><td class=new>0</td></tr><tr><td class=new>0</td><td class=new>0</td><td class=new>1</td></tr><tr><td class=new>0</td><td class=new>0</td><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> finds the edges: equal widths (<code>uniform</code>), equal counts (<code>quantile</code>, the default) or k-means.</li><li>Quantile edges use numpy's percentile and, past 200,000 rows, the same random subsample as scikit-learn.</li><li><code>bin_edges_</code> holds the edges per column.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="KBinsDiscretizer examples">
+    <button type="button" role="tab" id="kbins-discretizer-simple-tab" aria-controls="kbins-discretizer-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="kbins-discretizer-nerdy-tab" aria-controls="kbins-discretizer-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="kbins-discretizer-simple" aria-labelledby="kbins-discretizer-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("a" =&gt; [1.0, 2.0, 3.0, 4.0, 10.0]).unwrap(), "");
+let mut bins = KBinsDiscretizer::new().n_bins(3);
+let out: Dataset = bins.fit_transform(&amp;ds);
+println!("{:?} {:?}", bins.bin_edges_["a"], out.columns()); // [1, 2, 4, 10] ["a_0.0", "a_1.0", "a_2.0"]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import KBinsDiscretizer
+
+ds = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0, 10.0]})
+bins = KBinsDiscretizer(n_bins=3, encode="onehot-dense", quantile_method="averaged_inverted_cdf")
+out = bins.fit_transform(ds)
+print(bins.bin_edges_[0], bins.get_feature_names_out())</code></pre>
+  </div></div>
+  <div role="tabpanel" id="kbins-discretizer-nerdy" aria-labelledby="kbins-discretizer-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut bins = KBinsDiscretizer::new()
+    .n_bins(4)
+    .strategy("uniform")
+    .encode("ordinal");
+let binned: Dataset = bins.fit_transform(&amp;ds.select(&amp;["study_hours", "sleep_hours"]));
+println!("{:?}", bins.bin_edges_["study_hours"]);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import KBinsDiscretizer
+
+df = pd.read_csv("train.csv")
+bins = KBinsDiscretizer(n_bins=4, strategy="uniform", encode="ordinal")
+binned = bins.fit_transform(df[["study_hours", "sleep_hours"]])
+print(bins.bin_edges_[0])</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="quantile-transformer"><code>QuantileTransformer</code></h3>
+<p class="item-lede">Replaces each value by its rank between 0 and 1 (or by a normal score): outliers become just the last rank. Python: <code>sklearn.preprocessing.QuantileTransformer</code>.</p>
+<div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>100</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>a</th></tr></thead><tbody><tr><td class=new>0</td></tr><tr><td class=new>0.25</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>0.75</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
+<ul><li><code>fit</code> stores up to <code>n_quantiles</code> (1,000) reference points, from a subsample past 10,000 rows, as scikit-learn does.</li><li><code>transform</code> interpolates between those points as numpy's <code>interp</code> does.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="QuantileTransformer examples">
+    <button type="button" role="tab" id="quantile-transformer-simple-tab" aria-controls="quantile-transformer-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="quantile-transformer-nerdy-tab" aria-controls="quantile-transformer-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="quantile-transformer-simple" aria-labelledby="quantile-transformer-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("a" =&gt; [1.0, 2.0, 3.0, 4.0, 100.0]).unwrap(), "");
+let out: Dataset = QuantileTransformer::new().fit_transform(&amp;ds);
+println!("{:?}", out.to_list("a")); // [0.0, 0.25, 0.5, 0.75, 1.0]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import QuantileTransformer
+
+ds = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0, 100.0]})
+out = QuantileTransformer(n_quantiles=5).set_output(transform="pandas").fit_transform(ds)
+print(out["a"].tolist())  # [0.0, 0.25, 0.5, 0.75, 1.0]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="quantile-transformer-nerdy" aria-labelledby="quantile-transformer-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv");
+let mut q = QuantileTransformer::new()
+    .n_quantiles(500)
+    .output_distribution("normal")
+    .subsample(Some(50_000))
+    .random_state(7);
+let normal: Dataset = q.fit_transform(&amp;ds.select(&amp;["study_hours", "class_attendance"]));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.preprocessing import QuantileTransformer
+
+df = pd.read_csv("train.csv")
+q = QuantileTransformer(n_quantiles=500, output_distribution="normal", subsample=50_000, random_state=7)
+normal = q.fit_transform(df[["study_hours", "class_attendance"]])</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="combine">
+<h2 id="combine">Combine steps</h2>
+
+<h3 id="column-transformer"><code>ColumnTransformer</code></h3>
+<p class="item-lede">Runs a list of steps on each group of columns and puts the results side by side. Python: <code>sklearn.compose.ColumnTransformer</code>.</p>
+<ul>
+<li>You build it only with <code>.add(name, columns, steps![...])</code>; <code>fit</code> runs the adds in order.</li>
+<li><code>transform</code> runs every step of every add as one Polars query.</li>
+<li>Output names follow scikit-learn: <code>num__age</code>, <code>cat__course_ba</code>. <code>.verbose_feature_names_out(false)</code> keeps the plain names.</li>
+<li>Columns you don't name are dropped; <code>.remainder("passthrough")</code> keeps them.</li>
+</ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ColumnTransformer examples">
+    <button type="button" role="tab" id="column-transformer-simple-tab" aria-controls="column-transformer-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="column-transformer-nerdy-tab" aria-controls="column-transformer-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="column-transformer-simple" aria-labelledby="column-transformer-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
+
+let ds = read_csv("students.csv");
+let mut prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "cgpa"], steps![SimpleImputer::new().strategy("median"), StandardScaler::new()])
+    .add("cat", &amp;["batch"], steps![OneHotEncoder::new()]);
+let out: Dataset = prep.fit_transform(&amp;ds);
+println!("{:?}", out.columns()); // ["num__age", "num__cgpa", "cat__batch_B13", "cat__batch_B14", "cat__batch_B15"]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+ds = pd.read_csv("students.csv")
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), ["age", "cgpa"]),
+    ("cat", OneHotEncoder(sparse_output=False), ["batch"]),
+]).set_output(transform="pandas")
+out = prep.fit_transform(ds)
+print(out.columns.tolist())</code></pre>
+  </div></div>
+  <div role="tabpanel" id="column-transformer-nerdy" aria-labelledby="column-transformer-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
 
 let mut prep = ColumnTransformer::new()
     .add("num", &amp;["age", "study_hours", "sleep_hours"],
@@ -156,50 +689,104 @@ let mut prep = ColumnTransformer::new()
 
 let features: Dataset = prep.fit_transform(&amp;ds);
 println!("{:?}", prep.get_feature_names_out());</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-        <h3 id="ct-options">Passthrough, chained blocks, and feature naming</h3>
-        <ul>
-          <li>Output columns default to <code>{name}__{column}</code> (e.g. <code>num__age</code>, <code>cat__course_b.tech</code>). Call <code>.verbose_feature_names_out(false)</code> to keep bare column names.</li>
-          <li>Columns omitted from every <code>.add(...)</code> are dropped by default; call <code>.remainder("passthrough")</code> to keep them untouched.</li>
-          <li>An <code>.add(...)</code> step can read outputs produced by earlier <code>.add(...)</code> steps—pass <code>&amp;[]</code> as the column list to target all features produced so far.</li>
-          <li>Independent blocks run together in a single lazy Polars query.</li>
-        </ul>
-      </section>
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
+     ["age", "study_hours", "sleep_hours"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"),
+     ["course", "sleep_quality", "study_method"]),
+])
 
-      <section class="doc-section" aria-labelledby="pipeline">
-        <h2 id="pipeline">Preprocessing and a model together</h2>
+features = prep.fit_transform(df)
+print(prep.get_feature_names_out())</code></pre>
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
 
-        <h3 id="pipeline-split">Leak-free splitting with <code>train_test_split</code></h3>
-        <p>Split before fitting any scaler, imputer, or encoder. Pass a target column name as the fourth argument to stratify classes proportionally, or <code>""</code> for an unstratified split:</p>
-        <pre><code class="rust">let (train, test) = train_test_split(&amp;ds.drop(&amp;["id"]), 0.2, 42, "");</code></pre>
+let mut prep = ColumnTransformer::new()
+    .add("ordered", &amp;["sleep_quality"],
+         steps![OrdinalEncoder::new().categories(&amp;[&amp;["poor", "average", "good"]])])
+    .add("counts", &amp;["course"], steps![CountEncoder::new().normalize(true)])
+    .add("bins", &amp;["study_hours"], steps![KBinsDiscretizer::new().n_bins(4).encode("ordinal")])
+    .remainder("passthrough")
+    .verbose_feature_names_out(false);
+let features: Dataset = prep.fit_transform(&amp;ds.drop(&amp;["id"]));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import FunctionTransformer, KBinsDiscretizer, OrdinalEncoder
 
-        <h3 id="pipeline-wrap">Wrapping linear models in <code>Pipeline::new</code></h3>
-        <p><code>Pipeline</code> chains a <code>ColumnTransformer</code> and any model. It fits preprocessing on all non-target columns, fits the model on the transformed output, and stores both in <code>model.save(...)</code> files. Linear models (<code>LinearRegression</code>, <code>Ridge</code>, <code>Lasso</code>, <code>LogisticRegression</code>) require numeric, non-null inputs, so wrap them in a <code>Pipeline</code>:</p>
-        <pre><code class="rust">let mut pipe = Pipeline::new(prep, LinearRegression::new());
+shares = FunctionTransformer(lambda x: x.apply(lambda c: c.map(c.value_counts(normalize=True))))
+prep = ColumnTransformer([
+    ("ordered", OrdinalEncoder(categories=[["poor", "average", "good"]]), ["sleep_quality"]),
+    ("counts", shares, ["course"]),
+    ("bins", KBinsDiscretizer(n_bins=4, encode="ordinal"), ["study_hours"]),
+], remainder="passthrough", verbose_feature_names_out=False)
+features = prep.fit_transform(df.drop(columns="id"))</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+
+<h3 id="pipeline"><code>Pipeline</code></h3>
+<p class="item-lede">One <code>ColumnTransformer</code> and one model, fitted and used as one model. Python: <code>sklearn.pipeline.Pipeline</code>.</p>
+<ol class="flow">
+<li><code>fit(&amp;train, "exam_score")</code> fits the preprocessing on the training rows, then the model on its output.</li>
+<li><code>predict</code> and <code>score</code> run the same preprocessing on new rows, then the model.</li>
+<li>A step that learns from the target (<code>TargetEncoder</code>) gives the model its cross-fitted training output.</li>
+<li>The model cache keys the fit on the preprocessed data, so a second run with the same rows loads it.</li>
+</ol>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Pipeline examples">
+    <button type="button" role="tab" id="pipeline-simple-tab" aria-controls="pipeline-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="pipeline-nerdy-tab" aria-controls="pipeline-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="pipeline-simple" aria-labelledby="pipeline-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let (train, test) = train_test_split(&amp;ds.drop(&amp;["id"]), 0.2, 42, "");</code></pre>
+<pre class="py"><code class="python">from sklearn.model_selection import train_test_split
+
+train, test = train_test_split(df.drop(columns=["id"]), test_size=0.2, random_state=42)</code></pre>
+<pre><code class="rust">let mut pipe = Pipeline::new(prep, LinearRegression::new());
 pipe.fit(&amp;train, "exam_score");
 let r2: f64 = pipe.score(&amp;test, "exam_score");</code></pre>
-        <p>A <code>Pipeline</code> implements <code>Regressor</code> or <code>Classifier</code> whenever its inner model does, so it drops directly into <code>GridSearchCV</code> and <code>cross_val_score</code>—fitting preprocessing strictly inside each training fold.</p>
+<pre class="py"><code class="python">from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import Pipeline
 
-        <h3 id="pipeline-trees">When preprocessing is optional</h3>
-        <p>Tree-based and gradient boosting models (<code>DecisionTree*</code>, <code>RandomForest*</code>, <code>ExtraTrees*</code>, <code>HistGradientBoosting*</code>, <code>XGB*</code>, <code>LGBM*</code>, <code>CatBoost*</code>) handle missing values natively, and the boosting models also split text columns directly as categorical features without requiring <code>OneHotEncoder</code>.</p>
-      </section>
+pipe = Pipeline([("prep", prep), ("model", LinearRegression())])
+pipe.fit(train.drop(columns="exam_score"), train["exam_score"])
+r2 = pipe.score(test.drop(columns="exam_score"), test["exam_score"])</code></pre>
+  </div></div>
+  <div role="tabpanel" id="pipeline-nerdy" aria-labelledby="pipeline-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
 
-      <section class="doc-section" aria-labelledby="target-encoder">
-        <h2 id="target-encoder">Encoding with the target</h2>
+let prep = ColumnTransformer::new()
+    .add("target", &amp;["course", "study_method"], steps![TargetEncoder::new()])
+    .add("num", &amp;["study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()]);
+let mut pipe = Pipeline::new(prep, Ridge::new().alpha(10.0));
+pipe.fit(&amp;train, "exam_score");
+println!("R² {:.4}", pipe.score(&amp;test, "exam_score"));
+println!("{:?}", pipe.model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler, TargetEncoder
 
-        <h3 id="te-crossfit">Preventing leakage with cross-fitting</h3>
-        <p><code>TargetEncoder</code> replaces each category with a smoothed target average. On training rows, <code>fit_transform</code> computes out-of-fold estimates across <code>cv</code> folds (default 5) so the model cannot memorize a row’s own target:</p>
-        <pre><code class="rust">let mut encoder = TargetEncoder::new().columns(&amp;["course", "study_method"]);
-let encoded: Dataset = encoder.fit_transform(&amp;train, "exam_score");
-let test_encoded: Dataset = encoder.transform(&amp;test);</code></pre>
+prep = ColumnTransformer([
+    ("target", TargetEncoder(random_state=42), ["course", "study_method"]),
+    ("num", StandardScaler(), ["study_hours", "class_attendance", "sleep_hours"]),
+])
+pipe = Pipeline([("prep", prep), ("model", Ridge(alpha=10.0))])
+pipe.fit(train.drop(columns="exam_score"), train["exam_score"])
+print(f"R² {pipe.score(test.drop(columns='exam_score'), test['exam_score']):.4f}")
+print(pipe.named_steps["model"].coef_)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 
-        <h3 id="te-pipeline">Using <code>TargetEncoder</code> inside a <code>Pipeline</code></h3>
-        <p>When placed inside a <code>ColumnTransformer</code> inside a <code>Pipeline</code>, <code>Pipeline::fit</code> automatically passes the target column into <code>TargetEncoder</code> during training and uses full-data category statistics during <code>predict</code> and <code>score</code>.</p>
-      </section>
+</section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="charts.html"><small>Previous</small><span>Charts</span></a>
-        <a class="next" href="models.html"><small>Next</small><span>Models</span></a>
+        <a href="charts.html"><small>Previous</small><span>Charts</span></a><a class="next" href="models.html"><small>Next</small><span>Models</span></a>
       </nav>
     </main>
   </div>
@@ -211,6 +798,7 @@ let test_encoded: Dataset = encoder.transform(&amp;test);</code></pre>
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

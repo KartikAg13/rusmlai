@@ -9,8 +9,16 @@ pub const PLOTS_CACHE: &str = ".plots.jsonl";
 /// The version of the chart numbers in the first line of `.plots.jsonl`, after the CSV's
 /// fingerprint: raise it when a chart computes its numbers another way with the same JSON
 /// shape, so every older line is stale. 1 since 2026-12-07 (before: no version); 2 since
-/// 2026-12-08 (`corrplot` scales each column before it squares it).
-pub const PLOTS_VERSION: u32 = 2;
+/// 2026-12-08 (`corrplot` scales each column before it squares it); 3 since 2026-12-09
+/// (a one-value `hist` spans the value ± 0.5, whiskers reach the box, sums in f64); 4 since
+/// 2026-12-10 (a `hist` or `kdeplot` with a hue bins over the rows that have one); 5 since 2026-12-13 (a bar or heatmap sum of
+/// integers adds them as integers, a subnormal `hist` span); 6 since 2026-12-14 (a `Series` or
+/// `Clustered` result keeps `rest`, the groups the cap left out, so `.percent` counts them; `corrplot` centres on the
+/// minimum first); 7 since 2026-12-16 (`read_csv` skips blank lines, so a chart of a CSV that has
+/// them counts other rows); 8 since 2026-12-17 (a std estimator scaled at the ends of f64, a
+/// subnormal `hist` range split into its fine bins); 9 since 2026-12-18 (`corrplot` of values
+/// whose sum overflows or whose range is subnormal).
+pub const PLOTS_VERSION: u32 = 9;
 /// Suffix of the model cache: `{stem}.models.jsonl`, one line per fit and per score.
 pub const MODELS_CACHE: &str = ".models.jsonl";
 /// Suffix of the training journal page: `{stem}.journal.html`.

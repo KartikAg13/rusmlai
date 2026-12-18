@@ -68,13 +68,14 @@
   --card-tick: #9aa0ad;
   --card-text: #f4f2ee;
 
-  --k1: #566e3d;
-  --k2: #f5dfbb;
-  --k3: #e05e28;
-  --k4: #5a87c4;
-  --k5: #4cc2f0;
-  --k6: #e2a642;
-  --k7: #b06ca3;
+  /* the hero chart: rusmlai's one-hue greens palette */
+  --k1: #199e70;
+  --k2: #3dcf9a;
+  --k3: #0e6b4a;
+  --k4: #7ee0c0;
+  --k5: #5ba88a;
+  --k6: #c4f0de;
+  --k7: #2a8f6a;
   --k8: #8ed09c;
 
   --grid-minor: rgb(243 239 232 / 0.025);
@@ -275,11 +276,12 @@ pre {
 }
 
 :not(pre) > code {
-  font-size: 0.87em;
+  font-size: max(0.87em, 0.8125rem);
   background: var(--raise);
   border: 1px solid color-mix(in oklab, var(--rule) 75%, transparent);
   padding: 0.08em 0.36em;
   border-radius: 5px;
+  overflow-wrap: anywhere;
 }
 
 pre {
@@ -356,7 +358,7 @@ button {
   border-radius: 6px;
   background: var(--card-2);
   color: var(--card-tick);
-  font: 600 0.74rem/1 var(--sans);
+  font: 600 0.8125rem/1 var(--sans);
   cursor: pointer;
   opacity: 0;
   transition: opacity 160ms ease, color 160ms ease, border-color 160ms ease, transform 140ms var(--ease);
@@ -387,6 +389,10 @@ pre:focus-within .copy,
 @media (hover: none) {
   .copy {
     opacity: 1;
+  }
+  /* the always-visible button would cover the first line */
+  pre:has(> .copy) {
+    padding-block-start: 2.6rem;
   }
 }
 
@@ -437,29 +443,9 @@ pre:focus-within .copy,
   border-radius: 999px;
   background: var(--raise);
   color: var(--muted);
-  font: 650 0.68rem/1.1 var(--mono);
+  font: 650 0.8125rem/1.1 var(--mono);
   align-self: center;
 }
-
-/* The 5-bar logo mark */
-.mark {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2.5px;
-  block-size: 1.12rem;
-}
-
-.mark span {
-  inline-size: 4px;
-  border-radius: 1.5px 1.5px 0 0;
-  transform-origin: bottom;
-}
-
-.mark span:nth-child(1) { block-size: 100%; background: var(--c1); --bar-i: 0; }
-.mark span:nth-child(2) { block-size: 85%; background: var(--c2); --bar-i: 1; }
-.mark span:nth-child(3) { block-size: 84.5%; background: var(--c3); --bar-i: 2; }
-.mark span:nth-child(4) { block-size: 67.6%; background: var(--c4); --bar-i: 3; }
-.mark span:nth-child(5) { block-size: 57.6%; background: var(--c5); --bar-i: 4; }
 
 .header-controls {
   display: flex;
@@ -614,6 +600,65 @@ pre:focus-within .copy,
   border: 1px solid color-mix(in oklab, var(--text) 35%, transparent);
 }
 
+/* Rust / Python switch */
+
+.lang-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--raise);
+}
+
+.lang-toggle button {
+  min-block-size: 30px;
+  padding: 0.2rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.lang-toggle button:hover {
+  color: var(--text);
+}
+
+.lang-toggle button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--ground);
+}
+
+@media (max-width: 640px) {
+  .wordmark-tag,
+  .theme-label {
+    display: none;
+  }
+  .header-controls {
+    gap: 0.4rem;
+  }
+  .lang-toggle button {
+    padding: 0.2rem 0.55rem;
+  }
+}
+
+/* A Python twin hides until Python is picked; then it replaces the Rust block before it. */
+pre.py {
+  display: none;
+}
+
+html[data-lang="python"] pre:has(+ pre.py) {
+  display: none;
+}
+
+html[data-lang="python"] pre.py {
+  display: block;
+}
+
 /* Landing page */
 
 .page {
@@ -627,7 +672,7 @@ pre:focus-within .copy,
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
   gap: 2.5rem clamp(2rem, 5vw, 4rem);
-  align-items: end;
+  align-items: center;
   padding: clamp(2.8rem, 7vw, 5.5rem) 0 clamp(2.25rem, 4.5vw, 3.25rem);
 }
 
@@ -645,7 +690,7 @@ pre:focus-within .copy,
   border-radius: 999px;
   background: color-mix(in oklab, var(--c3) 10%, var(--raise));
   color: var(--text);
-  font: 600 0.78rem/1.3 var(--mono);
+  font: 600 0.8125rem/1.3 var(--mono);
   letter-spacing: 0.02em;
 }
 
@@ -726,7 +771,7 @@ pre:focus-within .copy,
   padding: 0.18rem 0.55rem;
   border-radius: 6px;
   background: rgb(255 255 255 / 0.18);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 700;
 }
 
@@ -773,7 +818,7 @@ pre:focus-within .copy,
 .specimen-title {
   margin: 0 0 0.9rem;
   color: var(--muted);
-  font: 650 0.75rem/1.3 var(--mono);
+  font: 650 0.8125rem/1.3 var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -794,13 +839,13 @@ pre:focus-within .copy,
 
 .specimen-stat dt {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   line-height: 1.35;
 }
 
 .specimen-stat dd {
   margin: 0.2rem 0 0;
-  font: 750 1.4rem/1.15 var(--display);
+  font: 750 clamp(1.15rem, 5vw, 1.4rem)/1.15 var(--display);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
@@ -911,7 +956,7 @@ pre:focus-within .copy,
     padding: 1rem;
   }
   .cell-in pre {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
   }
   .run {
     justify-self: start;
@@ -939,7 +984,6 @@ pre:focus-within .copy,
 .chart svg {
   display: block;
   width: 100%;
-  min-width: 540px;
   height: auto;
   font-family: var(--sans);
 }
@@ -1065,7 +1109,7 @@ pre:focus-within .copy,
 }
 
 .section-num {
-  font: 600 0.8rem/1 var(--mono);
+  font: 600 0.8125rem/1 var(--mono);
   color: var(--chapter);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1135,7 +1179,7 @@ pre:focus-within .copy,
 
 .names {
   width: 100%;
-  min-width: 34rem;
+  min-width: 30rem;
   font-size: 0.94rem;
 }
 
@@ -1284,7 +1328,7 @@ figure.chart-figure figcaption code {
   height: 1rem;
   margin-top: -0.55rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1414,7 +1458,7 @@ figure.chart-figure figcaption code {
   margin: 0 0 0.55rem;
   font-family: var(--mono);
   color: var(--muted);
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1495,7 +1539,7 @@ figure.chart-figure figcaption code {
   margin: 0 0 0.65rem;
   font-family: var(--mono);
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1526,7 +1570,7 @@ figure.chart-figure figcaption code {
 
 .toc a.toc-sub {
   padding-inline-start: 0.78rem;
-  font-size: 0.79rem;
+  font-size: 0.8125rem;
   border-left: 1px solid transparent;
   margin-left: 0.15rem;
 }
@@ -1570,7 +1614,7 @@ figure.chart-figure figcaption code {
 
 .chapter-kicker {
   margin: 0 0 0.45rem;
-  font: 650 0.76rem/1 var(--mono);
+  font: 650 0.8125rem/1 var(--mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--chapter);
@@ -1669,7 +1713,7 @@ figure.chart-figure figcaption code {
   border-bottom: 1px solid var(--axis);
   background: var(--raise);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-align: left;
 }
@@ -1693,6 +1737,8 @@ figure.chart-figure figcaption code {
 .article .table-wrap {
   margin: 1.35rem 0 1.6rem;
 }
+
+
 
 /* Callout & warning notes */
 .note,
@@ -1724,7 +1770,7 @@ figure.chart-figure figcaption code {
 .callout-title {
   display: block;
   margin-bottom: 0.3rem;
-  font: 700 0.8rem/1.3 var(--mono);
+  font: 700 0.8125rem/1.3 var(--mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--chapter);
@@ -1840,7 +1886,7 @@ figure.chart-figure {
 .pager small {
   display: block;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1907,7 +1953,7 @@ figure.chart-figure {
   border-radius: 999px;
   background: var(--raise);
   color: var(--muted);
-  font: 600 0.76rem/1.3 var(--mono);
+  font: 600 0.8125rem/1.3 var(--mono);
 }
 
 .badge strong {
@@ -1915,8 +1961,15 @@ figure.chart-figure {
   margin-inline-end: 0.3rem;
 }
 
-/* Sticky notes on right edge */
+/* Sticky notes on right edge: paper tabs that open into a ruled card */
 .has-notes {
+  padding-right: 44px;
+}
+
+/* The bar and the footer still span the whole window, under the note tabs. */
+.has-notes .site-header,
+.has-notes .site-footer {
+  margin-right: -44px;
   padding-right: 44px;
 }
 
@@ -1932,34 +1985,70 @@ figure.chart-figure {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .notes li {
+  --paper: linear-gradient(100deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 38%),
+    linear-gradient(var(--bg), var(--bg));
   position: relative;
   width: 44px;
   height: var(--h, 140px);
   overflow: hidden;
-  border-radius: 8px 0 0 8px;
-  background: var(--bg);
+  border-radius: 9px 0 0 9px;
+  background: var(--paper);
   color: var(--fg);
   pointer-events: auto;
-  box-shadow: -4px 6px 18px rgb(0 0 0 / 0.25);
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.22),
+    inset -6px 0 10px -6px rgb(0 0 0 / 0.35),
+    -3px 4px 10px rgb(0 0 0 / 0.28);
+  transform-origin: right center;
+}
+
+/* A dog-eared corner on the open card */
+.notes li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  background: linear-gradient(135deg, var(--ground) 50%, color-mix(in oklab, var(--bg) 70%, #000) 50%);
+  border-bottom-right-radius: 4px;
+  box-shadow: 2px 2px 4px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+
+.notes li:not([data-state="closed"])::after {
+  width: 22px;
+  height: 22px;
+}
+
+.notes li.empty[data-state="closed"] {
+  --paper: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.07) 0 6px, transparent 6px 12px),
+    linear-gradient(var(--bg), var(--bg));
 }
 
 .notes li[data-state="peek"] {
   width: 300px;
   height: max(var(--h, 140px), 200px);
-  border-radius: 10px;
+  border-radius: 12px 0 0 12px;
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.22),
+    -14px 18px 40px -10px rgb(0 0 0 / 0.55);
 }
 
 .notes li[data-state="edit"] {
-  width: 320px;
-  height: 470px;
-  border-radius: 10px;
+  width: 330px;
+  height: 480px;
+  border-radius: 12px 0 0 12px;
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.22),
+    -20px 26px 60px -12px rgb(0 0 0 / 0.65);
 }
 
 .notes :focus-visible {
@@ -1992,11 +2081,24 @@ figure.chart-figure {
   right: 0;
   bottom: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: 8px;
   width: 44px;
-  padding: 8px 0;
+  padding: 10px 0;
   transition: opacity 140ms ease;
+}
+
+/* The punched hole at the top of each tab */
+.note-face::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ground);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.25);
 }
 
 .note-face span {
@@ -2005,13 +2107,14 @@ figure.chart-figure {
   writing-mode: vertical-rl;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8rem;
-  font-weight: 700;
+  font-size: 0.8125rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
   line-height: 1;
 }
 
 .notes li.empty .note-face span {
-  opacity: 0.72;
+  opacity: 0.7;
 }
 
 .notes li:not([data-state="closed"]) .note-face {
@@ -2026,20 +2129,24 @@ figure.chart-figure {
   flex-direction: column;
   gap: 8px;
   width: 300px;
-  padding: 16px 18px;
+  padding: 22px 22px 16px 28px;
   opacity: 0;
-  transition: opacity 200ms ease;
+  transform: translateX(14px);
+  transition: opacity 200ms ease, transform 320ms var(--ease);
 }
 
 .notes li[data-state="peek"] .note-peek {
   opacity: 1;
-  transition-delay: 120ms;
+  transform: none;
+  transition-delay: 110ms;
 }
 
 .note-peek b {
-  font-size: 1.05rem;
-  font-weight: 750;
-  line-height: 1.25;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
 .note-peek span {
@@ -2053,8 +2160,14 @@ figure.chart-figure {
 }
 
 .note-peek small {
-  font-size: 0.75rem;
-  font-weight: 650;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  opacity: 0.8;
 }
 
 .note-editor {
@@ -2064,14 +2177,29 @@ figure.chart-figure {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: 320px;
-  padding: 16px 18px 14px;
-  font-size: 0.75rem;
+  width: 330px;
+  padding: 22px 20px 14px 28px;
+  font-size: 0.8125rem;
+  animation: note-fade 200ms ease both;
+}
+
+@keyframes note-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes note-open {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
 }
 
 .note-editor label,
 .note-editor legend {
-  font-weight: 650;
+  font-weight: 700;
+  opacity: 0.75;
 }
 
 .note-editor input,
@@ -2082,15 +2210,43 @@ figure.chart-figure {
   border: 0;
   background: transparent;
   color: inherit;
-  font: 400 0.95rem/1.5 var(--sans);
+  font: 400 0.95rem/1.5rem var(--sans);
   resize: none;
 }
 
 .note-editor input {
-  padding: 4px 0;
-  border-bottom: 1px solid currentColor;
-  font-size: 1.05rem;
-  font-weight: 750;
+  padding: 2px 0 6px;
+  border-bottom: 2px solid color-mix(in oklab, currentColor 45%, transparent);
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  transition: border-color 160ms ease;
+}
+
+.note-editor input:focus {
+  border-bottom-color: currentColor;
+}
+
+.note-editor input:focus-visible,
+.note-editor textarea:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* Ruled lines under the note text, one per line of type */
+.note-editor textarea {
+  height: 9rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(1.5rem - 1px),
+    color-mix(in oklab, currentColor 22%, transparent) calc(1.5rem - 1px) 1.5rem
+  );
+  background-attachment: local;
+}
+
+.note-editor textarea:focus {
+  background-color: rgb(255 255 255 / 0.06);
 }
 
 .note-editor fieldset {
@@ -2100,27 +2256,34 @@ figure.chart-figure {
 }
 
 .note-editor legend {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   padding: 0;
 }
 
 .note-swatches {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
+  justify-items: center;
 }
 
 .note-swatches button {
-  height: 32px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border: 1px solid var(--fg);
-  border-radius: 6px;
+  border: 2px solid color-mix(in oklab, var(--fg) 55%, transparent);
+  border-radius: 50%;
   background: var(--c);
   cursor: pointer;
+  transition: transform 160ms var(--ease-spring), box-shadow 160ms ease;
+}
+
+.note-swatches button:hover {
+  transform: scale(1.12);
 }
 
 .note-swatches button[aria-pressed="true"] {
-  box-shadow: 0 0 0 2px var(--fg);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg);
 }
 
 .note-foot {
@@ -2128,7 +2291,7 @@ figure.chart-figure {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2139,26 +2302,31 @@ figure.chart-figure {
 
 .note-actions button {
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: 999px;
   background: transparent;
   color: inherit;
-  font-size: 0.8rem;
-  font-weight: 650;
+  font-size: 0.8125rem;
+  font-weight: 700;
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.note-actions [data-delete]:hover {
+  background: color-mix(in oklab, currentColor 14%, transparent);
 }
 
 .note-actions [data-close] {
   border-color: var(--fg);
   background: var(--fg);
   color: var(--bg);
-  font-weight: 700;
 }
 
 .note-editor p {
   margin: 0;
   line-height: 1.4;
+  opacity: 0.72;
 }
 
 @media (max-width: 860px) {
@@ -2171,6 +2339,11 @@ figure.chart-figure {
   .has-notes {
     padding-right: 28px;
   }
+  .has-notes .site-header,
+  .has-notes .site-footer {
+    margin-right: -28px;
+    padding-right: 28px;
+  }
   .notes {
     top: 8.25rem;
   }
@@ -2178,11 +2351,15 @@ figure.chart-figure {
   .note-face {
     width: 28px;
   }
+  .note-face::before {
+    width: 5px;
+    height: 5px;
+  }
   .notes li[data-state="peek"],
   .notes li[data-state="edit"],
   .note-peek,
   .note-editor {
-    width: min(320px, calc(100vw - 2rem));
+    width: min(330px, calc(100vw - 2rem));
   }
 }
 
@@ -2236,12 +2413,6 @@ figure.chart-figure {
   }
 }
 
-@keyframes grow-y {
-  from {
-    transform: scaleY(0);
-  }
-}
-
 @keyframes grow-progress {
   from {
     transform: scaleX(0);
@@ -2277,15 +2448,6 @@ figure.chart-figure {
   }
 }
 
-@keyframes bar-wave {
-  0%, 100% {
-    transform: scaleY(1);
-  }
-  45% {
-    transform: scaleY(0.58);
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   /* Scroll progress bar via native scroll() timeline */
   @supports (animation-timeline: scroll()) {
@@ -2293,17 +2455,6 @@ figure.chart-figure {
       animation: grow-progress auto linear;
       animation-timeline: scroll();
     }
-  }
-
-  /* Logo equalizer harmonic entrance & hover wave */
-  .mark span {
-    animation: grow-y 520ms var(--ease-spring) backwards;
-    animation-delay: calc(60ms + var(--bar-i, 0) * 55ms);
-  }
-
-  .wordmark:hover .mark span {
-    animation: bar-wave 520ms var(--ease-spring);
-    animation-delay: calc(var(--bar-i, 0) * 45ms);
   }
 
   /* Staggered landing hero choreography */
@@ -2365,9 +2516,16 @@ figure.chart-figure {
 
   /* Sticky notes slide-in */
   .notes li {
-    transition: width 340ms var(--ease), height 340ms var(--ease), border-radius 340ms var(--ease);
+    transition: width 380ms var(--ease-spring), height 380ms var(--ease-spring), border-radius 340ms var(--ease),
+      box-shadow 340ms ease, translate 220ms var(--ease);
     animation: slide-in 520ms var(--ease) backwards;
     animation-delay: calc(220ms + var(--i, 0) * 65ms);
+  }
+  .notes li[data-state="closed"]:hover {
+    translate: -5px 0;
+  }
+  .note-editor {
+    animation: note-open 340ms var(--ease) both;
   }
 
   /* Chart images lift under pointer */
@@ -2391,6 +2549,8 @@ figure.chart-figure {
     .doc-section > h2,
     .doc-section > h3,
     .doc-section > pre,
+    .doc-section > .code-pair,
+    .doc-section > .morph,
     .doc-section > .note,
     .doc-section > .callout,
     .doc-section > details.ref-panel,
@@ -2448,4 +2608,482 @@ figure.chart-figure {
   .pager a {
     border: 1px solid CanvasText;
   }
+}
+
+/* Guide components: Rust / Python code pairs, hover charts, timing slots, flows, before / after */
+
+.code-pair {
+  margin: 1.15rem 0 1.5rem;
+  overflow: hidden;
+  border: 1px solid var(--card-grid);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.code-pair > pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.code-pair-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.38rem 0.5rem;
+  border-bottom: 1px solid var(--card-grid);
+  background: var(--card-2);
+}
+
+.code-pair-bar small {
+  margin-inline-start: auto;
+  padding-inline-end: 0.35rem;
+  color: var(--card-tick);
+  font-size: 0.8125rem;
+}
+
+.lang-seg {
+  position: relative;
+  display: inline-grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--card);
+}
+
+/* The thumb slides under the picked language */
+.lang-seg::before {
+  content: "";
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: calc(50% - 2px);
+  border-radius: 6px;
+  background: var(--card-axis);
+}
+
+html[data-lang="python"] .lang-seg::before {
+  translate: 100% 0;
+}
+
+.lang-seg button {
+  position: relative;
+  min-block-size: 28px;
+  padding: 0.3rem 0.85rem;
+  border: 0;
+  background: none;
+  color: var(--card-tick);
+  font: 650 0.8125rem/1 var(--sans);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.lang-seg button[aria-pressed="true"] {
+  color: var(--card-text);
+}
+
+.code-pair > pre {
+  animation: code-fade 220ms ease;
+}
+
+@keyframes code-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes code-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* Simple / Nerdy tabs around one item's examples */
+.code-tabs.variants {
+  margin: 1rem 0 0.9rem;
+}
+
+.code-tabs.variants .tabpanel-body {
+  padding: 1rem 1.1rem 1.15rem;
+}
+
+.code-tabs.variants .code-pair {
+  margin: 0 0 1rem;
+}
+
+.code-tabs.variants .code-pair:last-child {
+  margin-bottom: 0;
+}
+
+/* Charts: an <img> first, swapped for the inline SVG near the viewport so each mark can show its value */
+figure.chart {
+  margin: 0;
+}
+
+figure.chart > img,
+figure.chart > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: var(--shadow-card);
+}
+
+figure.chart figcaption {
+  margin-top: 0.55rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.chart-svg [data-tip] {
+  transition: opacity 160ms ease;
+}
+
+.chart-svg.hovering [data-tip]:not(text, .hot) {
+  opacity: 0.42;
+}
+
+.chart-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  max-width: min(20rem, calc(100vw - 1rem));
+  padding: 0.42rem 0.65rem;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--ground);
+  font: 650 0.8125rem/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% calc(-100% - 14px);
+  transition: opacity 110ms ease;
+}
+
+.chart-tip.below {
+  translate: -50% 22px;
+}
+
+.chart-tip.on {
+  opacity: 1;
+}
+
+/* Timing slots: filled in when the benches run */
+.timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.7rem 0 1.6rem;
+  font-size: 0.8125rem;
+}
+
+.timing div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px dashed var(--axis);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.timing dt {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.timing dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A numbered sequence: what happens, step by step */
+.flow {
+  display: grid;
+  gap: 0.7rem;
+  margin: 1rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: flow;
+}
+
+.flow li {
+  position: relative;
+  padding-inline-start: 2.5rem;
+  counter-increment: flow;
+}
+
+.flow li::before {
+  content: counter(flow);
+  position: absolute;
+  top: 0.1rem;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 1px solid color-mix(in oklab, var(--chapter) 60%, transparent);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--chapter) 20%, var(--raise));
+  font: 700 0.8125rem/1 var(--mono);
+}
+
+.flow li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.9rem;
+  bottom: -0.65rem;
+  left: 0.82rem;
+  width: 1px;
+  background: var(--axis);
+}
+
+/* Before / after: a column going through a transformer */
+.morph {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.morph > div {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--raise);
+}
+
+.article .morph table {
+  font: 0.82rem/1.35 var(--mono);
+}
+
+.article .morph th,
+.article .morph td {
+  padding: 0.38rem 0.7rem;
+  white-space: nowrap;
+}
+
+.article .morph .new {
+  color: var(--c8);
+}
+
+.morph-arrow {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  color: var(--chapter);
+  font: 700 1.2rem/1 var(--mono);
+}
+
+.morph-arrow small {
+  color: var(--muted);
+  font: 600 0.8125rem/1.2 var(--mono);
+}
+
+@media (max-width: 640px) {
+  .morph {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .morph-arrow {
+    rotate: 90deg;
+  }
+}
+
+/* Item index: a chip per item at the top of a long page */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chips a {
+  display: inline-block;
+  padding: 0.22rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--raise);
+  color: var(--text);
+  font: 600 0.82rem/1.4 var(--mono);
+  text-decoration: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.chips a:hover {
+  border-color: var(--chapter);
+  background: color-mix(in oklab, var(--chapter) 14%, var(--raise));
+}
+
+.item-lede {
+  margin-top: 0.35rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lang-seg::before {
+    transition: translate 300ms var(--ease-spring);
+  }
+  .code-pair > pre {
+    animation: code-in 280ms var(--ease);
+  }
+  .chart-tip {
+    transition: opacity 110ms ease, scale 160ms var(--ease);
+    scale: 0.94;
+    transform-origin: 50% 100%;
+  }
+  .chart-tip.on {
+    scale: 1;
+  }
+  /* A chart draws in from the left the first time it comes into view */
+  figure.chart > svg {
+    animation: chart-draw 900ms var(--ease) both;
+  }
+  .chips a:active {
+    scale: 0.96;
+  }
+  .flow li {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
+  }
+}
+
+@keyframes chart-draw {
+  from {
+    clip-path: inset(0 100% 0 0 round 10px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  figure.chart > svg {
+    animation: code-fade 300ms ease;
+  }
+}
+
+/* Polish pass, 2026-12-17: nothing scrolls sideways, focus rings that are never clipped,
+   tinted chart cards */
+
+/* Code wraps instead of scrolling; a wrapped line keeps its place */
+pre,
+pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre {
+  overflow-x: visible;
+}
+
+/* Tabs wrap onto a second line instead of scrolling */
+.tablist {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+/* Before / after tables fit their column */
+.morph > div {
+  overflow: visible;
+}
+.article .morph table {
+  width: 100%;
+}
+.article .morph td,
+.article .morph th {
+  overflow-wrap: anywhere;
+}
+
+/* Tables: on a phone each row is a card, each cell labelled with its column (site.js sets data-label) */
+.table-wrap {
+  overflow: visible;
+}
+.article td code,
+.names td code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .article .table-wrap > table,
+  .names {
+    min-width: 0;
+  }
+  .article .table-wrap thead,
+  .names thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .article .table-wrap tr,
+  .names tr {
+    display: block;
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .article .table-wrap td,
+  .article .table-wrap tbody th,
+  .names td {
+    display: block;
+    padding: 0.15rem 0;
+    border: 0;
+  }
+  .article .table-wrap td[data-label]::before,
+  .names td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 650;
+  }
+  /* the chapter list wraps instead of scrolling */
+  .rail {
+    overflow: visible;
+  }
+  .rail ul {
+    flex-wrap: wrap;
+    width: auto;
+    column-gap: 1.1rem;
+    row-gap: 0;
+  }
+}
+
+/* Focus: inside a box that clips or has its own edge, the ring sits just inside */
+.table-wrap :focus-visible,
+[role="tabpanel"]:focus-visible,
+pre :focus-visible,
+.code-pair :focus-visible,
+.notes :focus-visible,
+.ref-panel :focus-visible,
+.rail :focus-visible,
+.toc :focus-visible,
+.note-tab:focus-visible {
+  outline-offset: -3px;
+}
+:focus-visible {
+  outline-width: 3px;
+}
+
+/* Chart cards: the shadow leans toward the chart's own hue (--tint, set per figure) */
+figure.chart > img,
+figure.chart > svg {
+  box-shadow:
+    0 22px 48px -22px color-mix(in oklab, var(--tint, #000) 70%, transparent),
+    var(--shadow-card);
+}
+
+/* the landing page's hero chart card leans toward its green */
+.cell .chart {
+  --tint: #199e70;
+  border-radius: 10px;
+  box-shadow: 0 22px 48px -22px color-mix(in oklab, var(--tint) 70%, transparent);
 }

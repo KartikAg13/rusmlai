@@ -23,7 +23,6 @@ use crate::{
         design::{CHUNK, DesignMatrix, col, scores},
         folds::Cv,
         label_target,
-        linear::solve,
     },
 };
 use crate::models::{at_least_zero, first_best};
@@ -45,17 +44,21 @@ mod c_value {
         #[serde(untagged)]
         enum C {
             Number(f64),
-            Text(serde::de::IgnoredAny),
+            Text(String),
         }
-        Ok(match C::deserialize(d)? {
-            C::Number(c) => c,
-            C::Text(_) => f64::INFINITY,
-        })
+        // Only what `serialize` writes: a number or "inf", never any other text, nor null (NaN
+        // and -inf are null in serde_json too; a grid writes inf as "inf").
+        match C::deserialize(d)? {
+            C::Number(c) => Ok(c),
+            C::Text(t) if t == "inf" => Ok(f64::INFINITY),
+            C::Text(t) => Err(serde::de::Error::custom(format!("C is a number or \"inf\", not \"{t}\""))),
+        }
     }
 }
 
 /// The settings of a [`LogisticRegression`], with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Params {
     #[serde(rename = "C", with = "c_value")]
     c: f64,
@@ -94,6 +97,7 @@ struct Learned {
     intercept_: Vec<f64>,
     feature_names_in_: Vec<String>,
     n_iter_: usize,
+    #[serde(deserialize_with = "crate::plot::result::nan_vec")]
     loss_curve_: Vec<f64>,
     /// The target's type, so `predict` gives labels of that type.
     dtype: DataType,
@@ -234,6 +238,16 @@ impl LogisticRegression {
     }
 
     /// The linear scores of each row: one column per row of `coef_`.
+    /// scikit-learn's `decision_function`, through `try_predict_method(.., "decision_function")`:
+    /// the linear score of each class, one column (`classes_[1]`) with two classes. It keeps the
+    /// order that the sigmoid rounds away (margins 100 and 200 are both probability 1).
+    fn decision_table(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
+        let z: Vec<Vec<f64>> = self.decision(dataset)?;
+        let names: &[String] = if z.len() == 1 { &self.classes_[self.classes_.len() - 1..] } else { &self.classes_ };
+        let columns: Vec<Column> = names.iter().zip(z).map(|(class, scores)| Series::new(class.into(), scores).into()).collect();
+        Ok(dataset.reshaped(DataFrame::new_infer_height(columns)?, |_| false))
+    }
+
     fn decision(&self, dataset: &Dataset) -> Result<Vec<Vec<f64>>, ModelError> {
         if self.target.is_none() {
             return Err(ModelError::NotFitted {
@@ -262,7 +276,8 @@ pub(crate) fn softmax(z: &[f64], out: &mut [f64]) -> f64 {
     let top: f64 = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut sum: f64 = 0.0;
     for (o, zk) in out.iter_mut().zip(z) {
-        *o = (zk - top).exp();
+        // Two scores of +inf (past f64 on finite input) tie: inf - inf is no number.
+        *o = if *zk == top { 1.0 } else { (zk - top).exp() };
         sum += *o;
     }
     for o in out.iter_mut() {
@@ -441,14 +456,15 @@ impl Shape {
 /// Newton's method from `theta`, as scikit-learn's `NewtonCholeskySolver`: the step solves
 /// H·s = −g (the minimum-norm solution, so the redundant direction of the softmax intercepts
 /// costs nothing), then a backtracking line search with Armijo's rule. It stops when
-/// max |g| ≤ tol and ½·sᵀHs ≤ tol. Returns the parameters, the steps taken and the objective
-/// after each step.
+/// max |g| ≤ tol and ½·sᵀHs ≤ tol. Returns the parameters, the steps taken, the objective
+/// after each step, and whether a line search found no lower loss (the warning is the
+/// caller's).
 fn newton(
     matrix: &DesignMatrix,
     shape: &Shape,
     params: &Params,
     mut theta: Vec<f64>,
-) -> Result<(Vec<f64>, usize, Vec<f64>), ModelError> {
+) -> Result<(Vec<f64>, usize, Vec<f64>, bool), ModelError> {
     const SIGMA: f64 = 1.0 / 2048.0;
     let rows: usize = matrix.rows();
     let mut at: Point = shape.evaluate(matrix, &theta, true);
@@ -457,12 +473,23 @@ fn newton(
     for step in 1..=params.max_iter {
         steps = step;
         let minus_g: Mat<f64> = Mat::from_fn(theta.len(), 1, |t, _| -at.grad[t]);
-        let s: Vec<f64> = solve(at.hess.clone(), &minus_g, 0.0, rows, 0.0)?.coef;
+        let s: Vec<f64> = crate::models::linear::solve_with(at.hess.clone(), &minus_g, 0.0, rows, 0.0, true)?.coef;
         let slope: f64 = at.grad.iter().zip(&s).map(|(g, s)| g * s).sum();
         let hs: Vec<f64> = (0..s.len())
             .map(|a| (0..s.len()).map(|b| at.hess[(a, b)] * s[b]).sum())
             .collect();
         let decrement: f64 = 0.5 * s.iter().zip(&hs).map(|(a, b)| a * b).sum::<f64>();
+        // A warm start at the answer, by scikit-learn's two tests: no step to take (its line
+        // search finds nothing lower). A small gradient alone is not the answer: features near
+        // 1e-5 have one at the start, with a Newton decrement of 0.5.
+        if step == 1 && decrement <= params.tol && at.grad.iter().all(|g| g.abs() <= params.tol) {
+            return Ok((theta, 0, vec![at.loss], false));
+        }
+        // No descent along s (a Hessian of 0 where every |z| passes 745): scikit-learn leaves
+        // Newton for lbfgs there; a zero step would pass Armijo and stall to max_iter.
+        if slope >= 0.0 {
+            return Ok((theta, step, losses, at.grad.iter().any(|g| g.abs() > params.tol)));
+        }
         let old_l1: f64 = at.grad.iter().map(|g| g.abs()).sum();
         // A small decrement means the next point is likely the answer, and its Hessian is then
         // never used: leave it out, and make it in one more pass only if Newton goes on.
@@ -483,17 +510,13 @@ fn newton(
             t *= 0.5;
         }
         let Some((next_theta, next)) = accepted else {
-            warn(format_args!(
-                "LogisticRegression: the line search of Newton step {step} found no lower \
-                 loss; stopping there. Scale the features, or lower C"
-            ));
-            return Ok((theta, step, losses));
+            return Ok((theta, step, losses, true));
         };
         (theta, at) = (next_theta, next);
         losses.push(at.loss);
         let largest: f64 = at.grad.iter().fold(0.0, |a, g| a.max(g.abs()));
         if largest <= params.tol && last {
-            return Ok((theta, steps, losses));
+            return Ok((theta, steps, losses, false));
         }
         if last {
             at = shape.evaluate(matrix, &theta, true);
@@ -505,7 +528,7 @@ fn newton(
          {largest:.3e}, tolerance {:.3e}); raise max_iter, or scale the features",
         params.max_iter, params.tol
     ));
-    Ok((theta, steps, losses))
+    Ok((theta, steps, losses, false))
 }
 
 impl Model for LogisticRegression {
@@ -519,11 +542,14 @@ impl Model for LogisticRegression {
         let matrix: DesignMatrix = DesignMatrix::try_with_target(dataset, target, codes, 0.0)?;
         let p: &Params = &self.params;
         let features: usize = matrix.names.len();
+        let l2: f64 = 1.0 / (p.c * matrix.rows() as f64);
+        // A subnormal C makes it inf, and the loss NaN (in scikit-learn too).
+        rule(l2.is_finite(), "C", p.c, "a C whose 1 / (C × rows) is finite")?;
         let shape: Shape = Shape {
             outputs: if classes.len() == 2 { 1 } else { classes.len() },
             width: features + usize::from(p.fit_intercept),
             ones: p.fit_intercept,
-            l2: 1.0 / (p.c * matrix.rows() as f64),
+            l2,
         };
         let (m, d): (usize, usize) = (shape.outputs, shape.width);
         let warm: bool = p.warm_start
@@ -537,7 +563,20 @@ impl Model for LogisticRegression {
                 (true, false) => self.intercept_[t / d],
             })
             .collect();
-        let (mut theta, steps, losses) = newton(&matrix, &shape, p, start)?;
+        let (mut theta, mut steps, mut losses, mut stalled) = newton(&matrix, &shape, p, start)?;
+        // A warm start in a saturated region (the last answer, on flipped labels, with no
+        // penalty) has every p(1 − p) near 0, so its first Newton step is far too long and no
+        // halving finds a lower loss. scikit-learn falls back to lbfgs there; a cold start
+        // gets out the same way.
+        if warm && stalled && losses.is_empty() {
+            (theta, steps, losses, stalled) = newton(&matrix, &shape, p, vec![0.0; m * d])?;
+        }
+        if stalled {
+            warn(format_args!(
+                "LogisticRegression: the line search of Newton step {steps} found no lower \
+                 loss; stopping there. Scale the features, or lower C"
+            ));
+        }
         // scikit-learn's symmetric form of the softmax: the intercepts (and with no penalty,
         // every parameter) sum to 0 over the classes. The probabilities don't change.
         if m > 1 {
@@ -606,7 +645,10 @@ impl Model for LogisticRegression {
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
-        crate::models::predict_classifier(self, dataset, method)
+        match method {
+            "decision_function" => self.decision_table(dataset),
+            _ => crate::models::predict_classifier(self, dataset, method),
+        }
     }
 
     fn is_classifier(&self) -> bool {
@@ -622,6 +664,7 @@ impl Model for LogisticRegression {
         };
         let features: usize = l.feature_names_in_.len();
         if l.classes_.len() < 2
+            || features == 0
             || l.coef_.len() != outputs
             || l.intercept_.len() != outputs
             || l.coef_.iter().any(|row| row.len() != features)
@@ -807,6 +850,8 @@ impl CvParams {
 struct CvLearned {
     Cs_: Vec<f64>,
     C_: f64,
+    /// NaN (a fold that scores nothing, like one class under "roc_auc") is written as `null`.
+    #[serde(deserialize_with = "crate::plot::result::nan_grid")]
     scores_: Vec<Vec<f64>>,
     n_iter_: Vec<Vec<usize>>,
     model: Value,
@@ -1060,7 +1105,10 @@ impl Model for LogisticRegressionCV {
         } else {
             let picks: Vec<usize> = scores.iter().map(|fold| first_best(fold)).collect();
             (model.coef_, model.intercept_) = mean_at(&picks);
-            self.C_ = picks.iter().map(|&i| cs[i]).sum::<f64>() / picks.len() as f64;
+            let n: f64 = picks.len() as f64;
+            let sum: f64 = picks.iter().map(|&i| cs[i]).sum();
+            // Two 1e308 add to inf, their mean is 1e308: each over n then.
+            self.C_ = if sum.is_finite() { sum / n } else { picks.iter().map(|&i| cs[i] / n).sum() };
             model.params.c = self.C_;
             model.loss_curve_.clear();
         }
@@ -1087,8 +1135,16 @@ impl Model for LogisticRegressionCV {
 
     fn try_load(&mut self, learned: Value, weights: &[u8], target: &str) -> Result<(), ModelError> {
         let l: CvLearned = serde_json::from_value(learned)?;
-        if l.scores_.iter().any(|row| row.len() != l.Cs_.len()) || l.n_iter_.len() != l.scores_.len() {
+        if l.scores_.iter().any(|row| row.len() != l.Cs_.len())
+            || l.n_iter_.len() != l.scores_.len()
+            || l.n_iter_.iter().any(|row| row.len() != l.Cs_.len())
+        {
             return Err(bad_learned(format!("{} values of C and a score grid of {} folds", l.Cs_.len(), l.scores_.len())));
+        }
+        // The grid and its choice are values of C: finite and above 0, with a score row per fold.
+        let positive = |c: &f64| c.is_finite() && *c > 0.0;
+        if l.Cs_.is_empty() || !l.Cs_.iter().all(positive) || !positive(&l.C_) || l.scores_.is_empty() {
+            return Err(bad_learned(format!("C_ {} of {} values of C and {} folds", l.C_, l.Cs_.len(), l.scores_.len())));
         }
         let mut model: LogisticRegression = LogisticRegression::new().fit_intercept(self.params.fit_intercept);
         model.params.c = l.C_;
@@ -1104,12 +1160,17 @@ impl Model for LogisticRegressionCV {
         Ok(())
     }
 
+    /// `""` is the search's own `scoring`, as scikit-learn's `score` uses it.
     fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+        let scoring: &str = if scoring.is_empty() { &self.params.scoring } else { scoring };
         crate::models::evaluate_classifier(self, dataset, target, scoring)
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
-        crate::models::predict_classifier(self, dataset, method)
+        match method {
+            "decision_function" => self.model.decision_table(dataset),
+            _ => crate::models::predict_classifier(self, dataset, method),
+        }
     }
 
     fn is_classifier(&self) -> bool {
@@ -1130,6 +1191,16 @@ impl Model for LogisticRegressionCV {
 }
 
 impl Classifier for LogisticRegressionCV {
+    /// scikit-learn's `LogisticRegressionCV.score` is its `scoring` (accuracy when it has none).
+    /// The cache still records the accuracy and the log loss.
+    fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
+        let accuracy: f64 = crate::models::score_classifier(self, dataset, target)?;
+        match self.params.scoring.as_str() {
+            "" => Ok(accuracy),
+            scoring => self.try_evaluate(dataset, target, scoring),
+        }
+    }
+
     fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError> {
         if self.model.target.is_none() {
             return Err(ModelError::NotFitted { model: "LogisticRegressionCV" });

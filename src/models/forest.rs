@@ -44,6 +44,20 @@ struct Params {
 }
 
 impl Params {
+    /// The settings in `params`, refusing a name that is no setting. serde's
+    /// `deny_unknown_fields` does not work through `flatten`, so the names left after the
+    /// forest's own go through the tree's settings, which refuse unknown ones.
+    fn read(params: Value) -> Result<Self, ModelError> {
+        let mut rest: Value = params.clone();
+        if let Some(own) = rest.as_object_mut() {
+            for name in ["n_estimators", "bootstrap", "oob_score", "max_samples"] {
+                own.remove(name);
+            }
+        }
+        serde_json::from_value::<tree::Params>(rest)?;
+        Ok(serde_json::from_value(params)?)
+    }
+
     /// The rules of every setter, for a search or a loaded file.
     fn check(&self, classifier: bool) -> Result<(), ModelError> {
         self.check_shared()?;
@@ -97,7 +111,16 @@ impl Params {
             "max_samples is how many rows each tree draws, and without a bootstrap no tree draws",
         ) {
             Some(e) => Err(e),
-            None => Ok(((share * weight) as usize).max(1)),
+            // scikit-learn draws max_samples × the total class weight, which runs out of memory
+            // for weights like 1e20; here the loop would run for ever. 16 draws per row on
+            // average (or 2^24 in all) is far more than a bootstrap needs, and keeps the f32
+            // counts exact.
+            None => {
+                let draws: f64 = share * weight;
+                let limit: f64 = (16.0 * rows as f64).max(16_777_216.0);
+                rule(draws <= limit, "max_samples", format!("{share}, times a total class weight of {weight}"), "at most 16 draws per row (or 2^24 in all) for each tree: lower max_samples or the class weights")?;
+                Ok((draws as usize).max(1))
+            }
         }
     }
 
@@ -155,8 +178,8 @@ impl Bag {
                 of_class[*class as usize].push(row as u32);
             }
             let mut total: f64 = 0.0;
-            for (rows, w) in of_class.iter().zip(weight.of_classes(classes, y, None)?) {
-                total += f64::from(w) * rows.len() as f64;
+            for (rows, w) in of_class.iter().zip(weight.exact(classes, y, None)?) {
+                total += w * rows.len() as f64;
                 mass.push(total);
             }
         }
@@ -412,6 +435,20 @@ impl Model for $name {
         let p: &Params = &self.params;
         let (classes, task): (Vec<String>, Target) =
             class_target(dataset, target, &p.tree.criterion)?;
+        // Rows of a class that weighs 0 are never drawn, but quantile buckets made from them
+        // would shift every split (scikit-learn's exact splits never see them): train without them.
+        let mut left: Option<Dataset> = None;
+        let mut task: Target = task;
+        if let (Some(weight), Target::Classes { y, classes: k, entropy }) = (&p.tree.class_weight, &task) {
+            let zero: Vec<bool> = weight.exact(&classes, y, None)?.iter().map(|w| *w == 0.0).collect();
+            if zero.contains(&true) {
+                let rows: Vec<u32> = (0..y.len() as u32).filter(|r| !zero[y[*r as usize] as usize]).collect();
+                let kept_y: Vec<u32> = rows.iter().map(|r| y[*r as usize]).collect();
+                left = Some(crate::dataset::split::take(dataset, rows)?);
+                task = Target::Classes { y: kept_y, classes: *k, entropy: *entropy };
+            }
+        }
+        let dataset: &Dataset = left.as_ref().unwrap_or(dataset);
         let bins: Bins = Bins::try_new(dataset, target, p.tree.max_bins)?;
         let bag: Bag = Bag::new(p, &task, &classes)?;
         let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &classes, &bag)?;
@@ -455,7 +492,7 @@ impl Model for $name {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        let params: Params = serde_json::from_value(params)?;
+        let params: Params = Params::read(params)?;
         params.check(true)?;
         self.params = params;
         Ok(())
@@ -649,19 +686,24 @@ impl Model for $name {
         let bag: Bag = Bag::new(p, &task, &[])?;
         let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &[], &bag)?;
         self.oob_score_ = None;
-        if let (true, Target::Regression { y }) = (p.oob_score, &task) {
-            let add = |mean: &[f64], sum: &mut [f64]| sum[0] += mean[0];
+        if let (true, Target::Regression { y, offset }) = (p.oob_score, &task) {
+            // Each leaf less the offset, as `y` is: ten leaves of 1e308 summed to inf.
+            let add = |mean: &[f64], sum: &mut [f64]| sum[0] += mean[0] - offset;
             let (sums, votes) = out_of_bag(&trees, dataset, &bins.names, p, &bag, 1, add)?;
             // R² on every row as in scikit-learn: a row without a vote is predicted 0.
             let mean: f64 = y.iter().sum::<f64>() / y.len() as f64;
             let (residual, spread): (f64, f64) =
                 sums.iter().zip(y).zip(&votes).fold((0.0, 0.0), |(residual, spread), ((sum, y), votes)| {
-                    let error: f64 = y - sum / f64::from((*votes).max(1));
+                    let error: f64 = match votes {
+                        0 => y + offset,
+                        _ => y - sum / f64::from(*votes),
+                    };
                     (residual + error * error, spread + (y - mean) * (y - mean))
                 });
             // A constant target scores 1 when predicted exactly, else 0, as `r2_score` and
-            // scikit-learn do, not 0 / 0.
+            // scikit-learn do, not 0 / 0; one row has no R² (NaN, as there).
             self.oob_score_ = Some(match (spread, residual) {
+                _ if y.len() < 2 => f64::NAN,
                 (0.0, 0.0) => 1.0,
                 (0.0, _) => 0.0,
                 _ => 1.0 - residual / spread,
@@ -694,7 +736,7 @@ impl Model for $name {
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        let params: Params = serde_json::from_value(params)?;
+        let params: Params = Params::read(params)?;
         params.check(false)?;
         self.params = params;
         Ok(())
@@ -737,7 +779,13 @@ impl Regressor for $name {
         let mut predicted: Vec<f64> =
             sum_leaves(trees, dataset, names, 1, |_, mean, sum| sum[0] += mean[0])?;
         let count: f64 = trees.len() as f64;
-        predicted.iter_mut().for_each(|sum| *sum /= count);
+        // scikit-learn's order, sum then divide; leaves near f64::MAX sum to inf there, so
+        // here each is divided first.
+        if predicted.iter().any(|sum| sum.is_infinite()) {
+            predicted = sum_leaves(trees, dataset, names, 1, |_, mean, sum| sum[0] += mean[0] / count)?;
+        } else {
+            predicted.iter_mut().for_each(|sum| *sum /= count);
+        }
         Ok(Series::new(target.into(), predicted))
     }
 }

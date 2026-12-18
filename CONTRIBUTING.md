@@ -4,7 +4,7 @@ Thanks for helping. This page says where things are, the rules the code follows,
 
 ## Set up
 
-- Rust 1.95 or newer.
+- Rust 1.100 or newer.
 - On x86_64 Linux, `.cargo/config.toml` links with [mold](https://github.com/rui314/mold). Install mold, or delete that file locally.
 - Python 3 with pandas, scikit-learn and seaborn, only for the scripts in `bench-python/` that compare rusmlai with Python.
 

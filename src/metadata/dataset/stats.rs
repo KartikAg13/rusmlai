@@ -4,7 +4,7 @@ use polars::datatypes::DataType;
 use polars::frame::{DataFrame, column::Column};
 use polars::lazy::dsl::Expr;
 use polars::lazy::frame::{IntoLazy, LazyFrame};
-use polars::prelude::{DslPlan, Engine, len};
+use polars::prelude::{DslPlan, Engine, NULL, len, lit, when};
 use serde::{Deserialize, Serialize};
 
 use crate::metadata::error::MetadataError;
@@ -33,28 +33,28 @@ use crate::utils::col;
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NumericStats {
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// Arithmetic mean.
     pub mean: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// The 50% quantile.
     pub median: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// Sample standard deviation.
     pub std: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// Sample variance.
     pub variance: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// Smallest value.
     pub min: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// Largest value.
     pub max: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// The 25% quantile.
     pub quantile_25: f64,
-    #[serde(deserialize_with = "nan_if_null")]
+    #[serde(with = "stat")]
     /// The 75% quantile.
     pub quantile_75: f64,
     /// Distinct non-null values, for an integer column only: what tells a row number or an
@@ -123,11 +123,90 @@ pub enum ColumnStats {
 /// Categories a near-unique text column keeps (charts show at most 30, and cache at most 1,000).
 const KEPT_CATEGORIES: usize = 1000;
 
-fn nan_if_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+pub(crate) fn nan_if_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
     Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
 }
 
+/// A stat in JSON: ±inf as "inf" / "-inf" (serde_json writes it as `null`, which reads back
+/// as NaN: the variance of [0, 1e200] is inf), NaN as `null`.
+mod stat {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Stat {
+        Number(Option<f64>),
+        Text(String),
+    }
+
+    pub(super) fn serialize<S: Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+        match *v {
+            f64::INFINITY => Stat::Text("inf".into()),
+            f64::NEG_INFINITY => Stat::Text("-inf".into()),
+            v => Stat::Number(Some(v)),
+        }
+        .serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        match Stat::deserialize(d)? {
+            Stat::Number(v) => Ok(v.unwrap_or(f64::NAN)),
+            Stat::Text(t) => t.parse::<f64>().map_err(serde::de::Error::custom),
+        }
+    }
+}
+
 impl ColumnStats {
+    /// The std (`power` 1) or variance (2) of `x` from `f`, on x − min, halved past 1e300
+    /// (exact: the spread is the same, and [-1e308, 1e308] spans 1e308, not inf). Where the std lands past
+    /// 1e100 or below 1e-100 its squares would overflow or lose digits first ([0, 1e200] gave
+    /// inf, [0, 1e-200] gave 0): there the values are divided by their range first, and the
+    /// result scaled back.
+    /// The mean of `x` as the cached stats give it: where the sum overflows (1e308 and
+    /// 1e308) and the values are finite, the sum of each one's share, (x − min) / 2n, then back.
+    pub(crate) fn mean_of(x: &Expr) -> Expr {
+        let plain: Expr = x.clone().mean();
+        let min: Expr = x.clone().min();
+        let n: Expr = x.clone().count().cast(DataType::Float64);
+        let wide: Expr = (((x.clone() * lit(0.5) - min.clone() * lit(0.5)) / n).sum() + min.clone() * lit(0.5)) * lit(2.0);
+        let overflowed: Expr = plain.clone().is_infinite().and(min.is_finite()).and(x.clone().max().is_finite());
+        when(overflowed).then(wide).otherwise(plain)
+    }
+
+    /// The linear quantile `q` of `x` (the median at 0.5); past 1e300 of the halves, doubled
+    /// (exact), where the gap between two values overflows ([-1e308, 1e308] gave inf).
+    pub(crate) fn quantile_of(x: &Expr, q: f64) -> Expr {
+        let big: Expr = x.clone().max().abs().gt(lit(1e300)).or(x.clone().min().abs().gt(lit(1e300)));
+        let h: Expr = when(big).then(lit(0.5)).otherwise(lit(1.0));
+        let halved: Expr = x.clone() * h.clone();
+        let of: Expr = if q == 0.5 { halved.median() } else { halved.quantile(lit(q), polars::prelude::QuantileMethod::Linear) };
+        of / h
+    }
+
+    pub(crate) fn spread(x: &Expr, f: impl Fn(Expr) -> Expr, power: i32) -> Expr {
+        // Halved only where x − min may overflow: a half of 5e-324 rounds to 0, and the std
+        // of [0, 5e-324] came out 0.
+        let big: Expr = x.clone().max().abs().gt(lit(1e300)).or(x.clone().min().abs().gt(lit(1e300)));
+        let h: Expr = when(big.clone()).then(lit(0.5)).otherwise(lit(1.0));
+        let grow: Expr = when(big).then(lit(2.0)).otherwise(lit(1.0));
+        let back: Expr = (0..power).fold(lit(1.0), |b, _| b * grow.clone());
+        let half: Expr = x.clone() * h.clone() - x.clone().min() * h.clone();
+        let range: Expr = x.clone().max() * h.clone() - x.clone().min() * h;
+        let unit: Expr = when(range.clone().gt(lit(0.0))).then(range).otherwise(lit(1.0));
+        let std: Expr = half.clone().std(1) * grow;
+        let tame: Expr = std.clone().gt(lit(1e-100)).and(std.lt(lit(1e100)));
+        // The 2^power first: [0, 3e-162] has the variance 4.5e-324, a subnormal that
+        // 0.5 · unit · unit (1e-324) would round to 0 before the 4.
+        // Polars divides by a scalar as a product with its inverse, which is inf for a subnormal
+        // range (0 / 5e-324 gave NaN): both sides go up by 2^600 first.
+        let up: Expr = when(unit.clone().lt(lit(1e-250))).then(lit(2f64.powi(600))).otherwise(lit(1.0));
+        let mut scaled: Expr = f((half.clone() * up.clone()) / (unit.clone() * up)) * back.clone();
+        for _ in 0..power {
+            scaled = scaled * unit.clone(); // one factor at a time: unit² alone may overflow
+        }
+        when(tame).then(f(half) * back).otherwise(scaled)
+    }
+
     /// The stats of every column of `dataframe`, in column order, from one Polars plan.
     ///
     /// ```
@@ -146,11 +225,15 @@ impl ColumnStats {
         for (i, column) in columns.iter().enumerate() {
             let name: &str = column.name().as_str();
             if column.dtype().is_numeric() {
-                let x: Expr = col(name).cast(DataType::Float64);
+                // NaN is missing, as in pandas: the stats skip it like a null.
+                let x: Expr = col(name).cast(DataType::Float64).fill_nan(lit(NULL).cast(DataType::Float64));
                 aggregates.extend([
                     x.clone().mean().alias(format!("{i}:mean")),
-                    x.clone().std(1).alias(format!("{i}:std")),
-                    x.clone().var(1).alias(format!("{i}:var")),
+                    // On x − min: the spread is the same, and [b, b, b + 1] at b = 7e14 is then
+                    // [0, 0, 1], exact, where Polars' variance of the raw values was 1% off.
+                    // Halved first, which is exact, so [-1e308, 1e308] spans 1e308, not inf.
+                    Self::spread(&x, |v| v.std(1), 1).alias(format!("{i}:std")),
+                    Self::spread(&x, |v| v.var(1), 2).alias(format!("{i}:var")),
                     x.clone().min().alias(format!("{i}:min")),
                     x.max().alias(format!("{i}:max")),
                 ]);
@@ -159,12 +242,19 @@ impl ColumnStats {
                     aggregates.push(distinct.alias(format!("{i}:unique")));
                 }
             } else {
-                let counts: LazyFrame = lazy
+                // A time groups by its integer: Polars' streaming group_by on a duration of 40
+                // rows or more panics ("entered unreachable code", hot_groups/row_encoded.rs).
+                let temporal: bool = column.dtype().is_temporal();
+                let key: Expr = if temporal { col(name).to_physical() } else { col(name) };
+                let mut counts: LazyFrame = lazy
                     .clone()
-                    .select([col(name)])
+                    .select([key])
                     .drop_nulls(None)
                     .group_by([col(name)])
-                    .agg([len().alias("\0count")]); // not a name a column of the user's can have
+                    .agg([len().alias(crate::utils::count_name(name))]);
+                if temporal {
+                    counts = counts.with_columns([col(name).cast(column.dtype().clone())]);
+                }
                 plans.push(counts.logical_plan);
             }
         }
@@ -205,8 +295,15 @@ impl ColumnStats {
             .map(|(i, column)| {
                 if column.dtype().is_numeric() {
                     let [median, q25, q75] = quartiles.next().unwrap();
+                    let (min, max): (f64, f64) = (unwrap_f64(&aggregated, &format!("{i}:min"))?, unwrap_f64(&aggregated, &format!("{i}:max"))?);
+                    let mut mean: f64 = unwrap_f64(&aggregated, &format!("{i}:mean"))?;
+                    // The sum of 1e308 and 1e308 is inf, but their mean is not: between two finite
+                    // values the mean is finite, so the sum is redone as a running mean.
+                    if !mean.is_finite() && min.is_finite() && max.is_finite() {
+                        mean = NumericStats::wide_mean(column, min)?;
+                    }
                     Ok(ColumnStats::Numeric(NumericStats {
-                        mean: unwrap_f64(&aggregated, &format!("{i}:mean"))?,
+                        mean,
                         median,
                         std: unwrap_f64(&aggregated, &format!("{i}:std"))?,
                         variance: unwrap_f64(&aggregated, &format!("{i}:var"))?,
@@ -229,17 +326,27 @@ impl ColumnStats {
 }
 
 impl NumericStats {
+    /// The mean of a column whose sum overflows: a running mean of the halves, taken from
+    /// `min` (each step stays within the range of the values).
+    fn wide_mean(column: &Column, min: f64) -> Result<f64, MetadataError> {
+        let column: Column = column.cast(&DataType::Float64)?;
+        let mut mean: f64 = 0.0;
+        let mut seen: f64 = 0.0;
+        for v in column.f64()?.iter().flatten().filter(|v| !v.is_nan()) {
+            seen += 1.0;
+            mean += ((v * 0.5 - min * 0.5) - mean) / seen;
+        }
+        Ok(2.0 * (mean + min * 0.5))
+    }
+
     fn quartiles(column: &Column) -> Result<[f64; 3], MetadataError> {
         let column: Column = column.cast(&DataType::Float64)?;
         let ca = column.f64()?;
-        // Polars sorts every NaN last. `f64::total_cmp` sorts a NaN with the sign bit set first,
-        // and that is the NaN that 0.0 / 0.0 gives on x86, so every NaN gets a clear sign here.
-        // (A comparison that tests for NaN instead costs 1.2 ms more per 630,000 values.)
-        let plain = |v: f64| if v.is_nan() { f64::NAN } else { v };
+        // NaN is missing, as in pandas: left out like a null.
         let mut values: Vec<f64> = if ca.null_count() == 0 {
-            ca.into_no_null_iter().map(plain).collect()
+            ca.into_no_null_iter().filter(|v| !v.is_nan()).collect()
         } else {
-            ca.iter().flatten().map(plain).collect()
+            ca.iter().flatten().filter(|v| !v.is_nan()).collect()
         };
         Ok([
             Self::quantile(&mut values, 0.5),
@@ -248,7 +355,7 @@ impl NumericStats {
         ])
     }
 
-    fn quantile(values: &mut [f64], q: f64) -> f64 {
+    pub(crate) fn quantile(values: &mut [f64], q: f64) -> f64 {
         if values.is_empty() {
             return f64::NAN;
         }
@@ -261,7 +368,19 @@ impl NumericStats {
             return low;
         }
         let high: f64 = above.iter().copied().min_by(f64::total_cmp).unwrap_or(low);
-        low + (high - low) * frac
+        if high == low {
+            return low; // [inf, inf]: inf − inf would be NaN (pandas: inf)
+        }
+        match high - low {
+            // [-1e308, 1e308]: the gap overflows, the weighted sum does not (pandas: 0).
+            gap if gap.is_infinite() && low.is_finite() && high.is_finite() => low * (1.0 - frac) + high * frac,
+            // One end infinite, as pandas: its median is the mean of the two, that end ([-inf, 0]
+            // gave -inf + inf · 0.5 = NaN), and a quartile numpy's two-sided lerp ([-inf, 0]:
+            // q25 NaN, q75 -inf).
+            _ if low.is_infinite() != high.is_infinite() && q == 0.5 => if low.is_infinite() { low } else { high },
+            gap if low.is_infinite() != high.is_infinite() && frac >= 0.5 => high - gap * (1.0 - frac),
+            gap => low + gap * frac,
+        }
     }
 }
 
@@ -291,8 +410,8 @@ impl CategoricalStats {
     }
 
     fn categorical(counts: &DataFrame, name: &str) -> Result<CategoricalStats, MetadataError> {
-        let labels: Column = counts.column(name)?.cast(&DataType::String)?;
-        let n: Column = counts.column("\0count")?.cast(&DataType::UInt64)?;
+        let labels: Column = crate::utils::as_text(counts.column(name)?)?;
+        let n: Column = counts.column(crate::utils::count_name(name))?.cast(&DataType::UInt64)?;
         let mut categories: Vec<(String, u64)> = labels
             .str()?
             .iter()
@@ -354,11 +473,12 @@ mod tests {
     }
 
     #[test]
-    fn a_nan_with_the_sign_bit_set_sorts_last_too() {
-        // 0.0 / 0.0 on x86 is this NaN. Sorted first, it would shift every quartile down.
+    fn nan_is_left_out_of_every_stat() {
+        // pandas skips NaN, any NaN (0.0 / 0.0 on x86 has the sign bit set): describe() of
+        // [-nan, 3, 1, 2] gives mean 2, 25% 1.5, 50% 2, 75% 2.5.
         let s: NumericStats = numeric(&df!("x" => [-f64::NAN, 3.0, 1.0, 2.0]).unwrap());
-        assert_eq!((s.quantile_25, s.median), (1.75, 2.5));
-        assert!(s.quantile_75.is_nan());
+        assert_eq!((s.mean, s.quantile_25, s.median, s.quantile_75), (2.0, 1.5, 2.0, 2.5));
+        assert_eq!((s.min, s.max, s.std), (1.0, 3.0, 1.0));
     }
 
     #[test]

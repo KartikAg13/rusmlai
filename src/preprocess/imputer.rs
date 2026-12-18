@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    AnyValue, Column, DataFrame, DataType, Expr, IntoLazy, Literal, NULL, Scalar,
+    AnyValue, Column, DataFrame, DataType, Expr, IntoLazy, Literal, NULL, PolarsResult, Scalar,
     SortMultipleOptions, len, lit, when,
 };
 
@@ -10,7 +10,7 @@ use crate::utils::col;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::{OrFatal, warn},
-    metadata::dataset::{info::ColumnInfo, stats::ColumnStats},
+    metadata::dataset::info::ColumnInfo,
     preprocess::{Exprs, PreprocessError, Transform, all_fitted, apply, finite, identity, no_infinity, one_of},
 };
 
@@ -20,7 +20,7 @@ use crate::{
 /// - `"mean"` (the default) or `"median"`, for numeric columns;
 /// - `"most_frequent"`, for any column. A tie goes to the smallest value, as in scikit-learn;
 /// - `"constant"`, which fills with `fill_value`: by default 0 for numeric columns and
-///   `"missing_value"` for text columns.
+///   `"missing_value"` for text columns (`false` for true/false ones, which keep their type).
 ///
 /// `fit` reads the cached stats (`"most_frequent"` on a numeric column makes one pass over it) and
 /// learns a fill for every column, so `transform` also fills a column that had no nulls in the
@@ -32,7 +32,8 @@ use crate::{
 ///   float column that holds NaN then does not fit, as in scikit-learn. When a column may
 ///   hold the value, `fit` makes one pass for the stats.
 /// - `add_indicator(true)`: adds a 0/1 column `missingindicator_{column}` for each column that
-///   had missing values in `fit`, after the filled columns.
+///   had missing values in `fit`, after the filled columns (`missingindicator_{column}.1` when
+///   a column already has that name, as pandas names a repeated column).
 /// - A column with no value at all in `fit` is dropped with a warning, as in scikit-learn
 ///   (`"constant"` too, as in scikit-learn 1.9), unless `keep_empty_features(true)`, which
 ///   fills it with 0 (with `"constant"`, its fill).
@@ -151,10 +152,35 @@ impl SimpleImputer {
     fn marked(&self, name: &str, x: Expr) -> Expr {
         match &self.missing_values {
             Some(v) if self.marked_columns.iter().any(|c| c == name) => {
+                // Through float64: a column whole in `fit` may hold NaN in `transform`.
                 let missing: Expr = if is_nan(v) {
-                    x.clone().is_nan()
+                    // Text is never read as a number here: "NaN" in a text column is a word, and
+                    // only a number column holds a NaN (scikit-learn: an object array keeps it).
+                    x.clone().map(
+                        |c: Column| {
+                            let flags: Vec<bool> = match c.dtype() {
+                                DataType::String => vec![false; c.len()],
+                                _ => c.cast(&DataType::Float64)?.f64()?.iter().map(|v| v.is_some_and(f64::is_nan)).collect(),
+                            };
+                            Ok(Column::new(c.name().clone(), flags))
+                        },
+                        |_, field| Ok(polars::prelude::Field::new(field.name().clone(), DataType::Boolean)),
+                    )
                 } else {
-                    x.clone().eq(v.clone())
+                    // A number marker is compared in the column's own type, as numpy does: an
+                    // integer column as integers (in float64, 2^53 would be 2^53 + 1 too, and
+                    // 2^63 would be i64::MAX), a float32 column in float32 (0.1f32 is 0.1).
+                    let marker: Option<Marker> = match v {
+                        Expr::Literal(l) => l.to_any_value().and_then(|a| Marker::of(&a)),
+                        _ => None,
+                    };
+                    match marker {
+                        Some(marker) => x.clone().map(
+                            move |c: Column| Ok(Column::new(c.name().clone(), marker.matches(&c)?)),
+                            |_, field| Ok(polars::prelude::Field::new(field.name().clone(), DataType::Boolean)),
+                        ),
+                        None => x.clone().eq(v.clone()),
+                    }
                 };
                 when(missing).then(lit(NULL)).otherwise(x)
             }
@@ -163,11 +189,11 @@ impl SimpleImputer {
     }
 
     /// Whether column `name` may hold `missing_values`: a value other than NaN always may; NaN
-    /// may unless the column's cached mean shows none (a NaN makes Polars' mean NaN).
+    /// when the column's missing count is above its null count.
     fn may_hold(&self, name: &str, info: &ColumnInfo) -> bool {
         self.marked_columns.iter().any(|c| c == name)
             && match &self.missing_values {
-                Some(v) if is_nan(v) => !matches!(info.stats.get(), Some(ColumnStats::Numeric(n)) if !n.mean.is_nan()),
+                Some(v) if is_nan(v) => info.missing_count > info.null_count,
                 _ => true,
             }
     }
@@ -189,23 +215,22 @@ fn can_hold(value: &Expr, dtype: &DataType) -> bool {
     }
 }
 
-/// Whether `value` is a NaN literal.
-fn is_nan(value: &Expr) -> bool {
-    matches!(value, Expr::Literal(v) if v.to_any_value().and_then(|a| a.extract::<f64>()).is_some_and(f64::is_nan))
+/// Whether every value of text column `name` reads as a number.
+fn all_numbers(dataset: &Dataset, name: &str) -> bool {
+    let read = |column: &Column| Some(column.cast(&DataType::Float64).ok()?.null_count() == column.null_count());
+    dataset.column(name).ok().and_then(read).unwrap_or(false)
 }
 
-impl Transform for SimpleImputer {
-    fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+impl SimpleImputer {
+    /// [`Transform::try_fit`] in place: an error can leave it half refit.
+    fn fit_in_place(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         finite(dataset, "SimpleImputer")?;
-        // Another missing value leaves NaN in the stats, which would then fill with NaN:
-        // refused, as scikit-learn does ("Input X contains NaN"). A NaN makes the mean NaN.
+        // With another missing value a NaN is refused, as scikit-learn does ("Input X contains
+        // NaN"): it would stay in the output.
         if self.missing_values.as_ref().is_some_and(|v| !is_nan(v)) {
             for column in dataset.columns() {
                 let info = dataset.try_column_info(&column)?;
-                if info.dtype.is_float()
-                    && info.null_count < dataset.height()
-                    && dataset.try_numeric_stats(&column)?.mean.is_nan()
-                {
+                if info.missing_count > info.null_count {
                     return Err(PreprocessError::Nan { transformer: "SimpleImputer", column });
                 }
             }
@@ -222,7 +247,13 @@ impl Transform for SimpleImputer {
                 .filter(|c| {
                     dataset
                         .try_column_info(c)
-                        .is_ok_and(|info| can_hold(v, &info.dtype))
+                        // A whole-number column, or text of numbers, too for NaN: scikit-learn
+                        // imputes a NaN that comes in `transform` (the column is float there).
+                        // Text of words is never parsed on transform.
+                        .is_ok_and(|info| {
+                            can_hold(v, &info.dtype)
+                                || (is_nan(v) && (info.dtype.is_primitive_numeric() || info.dtype.is_null() || info.dtype.is_string() && all_numbers(dataset, c)))
+                        })
                 })
                 .collect(),
             None => Vec::new(),
@@ -258,15 +289,26 @@ impl Transform for SimpleImputer {
                 self.dropped.push(column);
                 continue;
             }
+            // 0 of a true/false column is false, so it stays true/false; a number column's 0 is
+            // of its own type (lit(0) beside u64 made the column float64, and u64::MAX moved).
+            let zero: Expr = match dtype {
+                _ if dtype.is_bool() => lit(false),
+                _ if dtype.is_primitive_numeric() || matches!(dtype, DataType::Duration(_)) => lit(0).cast(dtype.clone()),
+                _ => lit(0),
+            };
             let fill: Expr = match self.strategy.as_str() {
+                // scikit-learn: "Cannot use mean strategy with non-numeric data", values or not.
+                "mean" | "median" if dtype.is_string() || (empty && !dtype.is_primitive_numeric() && !dtype.is_null()) => {
+                    return Err(DatasetError::ColumnNotNumeric { column, actual_dtype: dtype.to_string() }.into());
+                }
                 "constant" => match &self.fill_value {
                     Some(value) => value.clone(),
-                    None if dtype.is_primitive_numeric() => lit(0),
+                    None if dtype.is_primitive_numeric() || dtype.is_bool() || matches!(dtype, DataType::Duration(_)) => zero,
                     None => lit("missing_value"),
                 },
                 // scikit-learn: 0 for an all-missing number column; a text column stays missing.
                 _ if empty && dtype.is_string() => lit(polars::prelude::NULL).cast(DataType::String),
-                _ if empty => lit(0),
+                _ if empty => zero,
                 "mean" => lit(dataset.try_numeric_stats(&column)?.mean),
                 "median" => lit(dataset.try_numeric_stats(&column)?.median),
                 "most_frequent" => match dataset.try_categorical_stats(&column) {
@@ -280,7 +322,14 @@ impl Transform for SimpleImputer {
                     }
                     Err(error) => return Err(error.into()),
                 },
-                other => unreachable!("strategy() only takes known values, got {other}"),
+                // Only from a hand-edited file or a set_params: the setter takes known values.
+                other => {
+                    return Err(PreprocessError::InvalidOption {
+                        option: "strategy",
+                        value: other.into(),
+                        expected: "\"mean\", \"median\", \"most_frequent\" or \"constant\"".into(),
+                    });
+                }
             };
             self.statistics_.insert(column, fill);
         }
@@ -291,6 +340,23 @@ impl Transform for SimpleImputer {
             ));
         }
         Ok(())
+    }
+}
+
+/// Whether `value` is a NaN literal.
+fn is_nan(value: &Expr) -> bool {
+    matches!(value, Expr::Literal(v) if v.to_any_value().and_then(|a| a.extract::<f64>()).is_some_and(f64::is_nan))
+}
+
+impl Transform for SimpleImputer {
+    fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
+        // A refit that fails partway (a text column for "mean") leaves the imputer as it was.
+        let before: SimpleImputer = self.clone();
+        let fitted: Result<(), PreprocessError> = self.fit_in_place(dataset);
+        if fitted.is_err() {
+            *self = before;
+        }
+        fitted
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
@@ -313,14 +379,20 @@ impl Transform for SimpleImputer {
         }
         for name in &self.indicator_features_ {
             if let Some(expr) = inputs.get(name) {
-                // A column of that name would be overwritten, or overwrite the indicator.
-                let indicator: String = format!("missingindicator_{name}");
-                if inputs.contains_key(&indicator) || out.contains_key(&indicator) {
-                    return Err(PreprocessError::InvalidOption {
-                        option: "add_indicator",
-                        value: "true".into(),
-                        expected: format!("a dataset with no column named '{indicator}', the indicator of '{name}'"),
-                    });
+                // scikit-learn keeps a feature that has the indicator's name and adds the
+                // indicator too; a table can't hold two columns of one name, so the indicator
+                // takes pandas' name for the second one: `.1`, `.2`, ...
+                let base: String = format!("missingindicator_{name}");
+                let mut indicator: String = base.clone();
+                let taken = |n: &String| inputs.contains_key(n) || out.contains_key(n);
+                for k in 1.. {
+                    if !taken(&indicator) {
+                        break;
+                    }
+                    indicator = format!("{base}.{k}");
+                }
+                if indicator != base {
+                    warn(format_args!("SimpleImputer: a column is named '{base}', so the indicator of '{name}' is '{indicator}'"));
                 }
                 let missing: Expr = self
                     .marked(name, expr.clone())
@@ -336,12 +408,27 @@ impl Transform for SimpleImputer {
         self.statistics_.keys().chain(&self.dropped).cloned().collect()
     }
 
+    /// With another missing value a NaN is refused, as in `fit` (scikit-learn: "Input X
+    /// contains NaN"): it would pass through unimputed.
+    fn check_input(&self, dataset: &Dataset, columns: &[String]) -> Result<(), PreprocessError> {
+        if self.missing_values.as_ref().is_some_and(|v| !is_nan(v)) {
+            for name in self.statistics_.keys().filter(|name| columns.contains(name)) {
+                let info = dataset.try_column_info(name)?;
+                if info.missing_count > info.null_count {
+                    return Err(PreprocessError::Nan { transformer: "SimpleImputer", column: name.clone() });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A column with no nulls in `dataset` is left as it is, so it keeps its cached stats.
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
         all_fitted(dataset, &self.fitted_columns())?;
         let mut outputs: Exprs = self.exprs(&identity(dataset))?;
         // Infinity is refused as in `fit` (scikit-learn: "Input X contains infinity").
-        no_infinity(dataset, &outputs, "SimpleImputer")?;
+        no_infinity(dataset, &outputs, "SimpleImputer", false)?;
+        self.check_input(dataset, &self.statistics_.keys().cloned().collect::<Vec<String>>())?;
         for (name, expr) in &mut outputs {
             if self.statistics_.contains_key(name) {
                 let info = dataset.try_column_info(name)?;
@@ -358,15 +445,18 @@ impl Transform for SimpleImputer {
 /// value, and a column with no values gives null (nothing to fill with).
 // ponytail: one group_by pass, since the cache keeps counts only as text.
 fn mode(dataset: &Dataset, column: &str) -> Result<Expr, PreprocessError> {
+    let (integers, back): (Vec<Expr>, Vec<Expr>) = dataset.time_keys(&[column])?;
     let counts: DataFrame = dataset
         .dataframe
         .clone()
         .lazy()
         .select([col(column).drop_nulls()])
+        .with_columns(integers)
         .group_by([col(column)])
-        .agg([len().alias("\0count")])
+        .agg([len().alias(crate::utils::count_name(column))])
+        .with_columns(back)
         .sort_by_exprs(
-            [col("\0count"), col(column)],
+            [col(crate::utils::count_name(column)), col(column)],
             SortMultipleOptions::default().with_order_descending_multi([true, false]),
         )
         .limit(1)
@@ -573,12 +663,15 @@ mod tests {
     }
 
     #[test]
-    fn an_indicator_name_already_in_use_is_refused() {
+    fn an_indicator_name_already_in_use_takes_the_next_free_name() {
         // scikit-learn's array is [[2, 90, 0], [2, 91, 1]], two columns named
-        // missingindicator_x; a table can't hold both, so rusmlai refuses.
+        // missingindicator_x; the indicator here is missingindicator_x.1, as pandas names a repeat.
         let ds: Dataset = Dataset::new(df!("x" => [Some(2.0), None], "missingindicator_x" => [90.0, 91.0]).unwrap(), "");
-        let error = SimpleImputer::new().add_indicator(true).try_fit_transform(&ds).unwrap_err();
-        assert!(error.to_string().contains("no column named 'missingindicator_x'"), "{error}");
+        let out: Dataset = SimpleImputer::new().add_indicator(true).fit_transform(&ds);
+        assert_eq!(out.columns(), ["x", "missingindicator_x", "missingindicator_x.1"]);
+        assert_eq!(floats(&out, "x"), [Some(2.0), Some(2.0)]);
+        assert_eq!(floats(&out, "missingindicator_x"), [Some(90.0), Some(91.0)]);
+        assert_eq!(floats(&out, "missingindicator_x.1"), [Some(0.0), Some(1.0)]);
         let ds: Dataset = Dataset::new(df!("x" => [Some(2.0), None], "z" => [90.0, 91.0]).unwrap(), "");
         let out: Dataset = SimpleImputer::new().add_indicator(true).fit_transform(&ds);
         assert_eq!(out.columns(), ["x", "z", "missingindicator_x"]);
@@ -656,5 +749,56 @@ mod tests {
         let ds: Dataset = Dataset::new(df!("count" => [Some(2.0), Some(2.0), Some(1.0), None]).unwrap(), "");
         let out: Dataset = SimpleImputer::new().strategy("most_frequent").fit_transform(&ds);
         assert_eq!(floats(&out, "count"), [Some(2.0), Some(2.0), Some(1.0), Some(2.0)]);
+    }
+}
+
+/// A number `missing_values`, compared with a column in the column's own type.
+#[derive(Clone, Copy)]
+enum Marker {
+    Whole(i128),
+    Float(f64),
+}
+
+impl Marker {
+    fn of(value: &AnyValue) -> Option<Self> {
+        Some(match value {
+            AnyValue::Float64(f) => Self::Float(*f),
+            AnyValue::Float32(f) => Self::Float(f64::from(*f)),
+            other if other.dtype().is_integer() => Self::Whole(other.extract::<i128>()?),
+            _ => return None,
+        })
+    }
+
+    /// Which values of `c` are the marker; a null is not.
+    fn matches(self, c: &Column) -> PolarsResult<Vec<bool>> {
+        let dtype: &DataType = c.dtype();
+        Ok(if dtype.is_integer() {
+            let whole: Option<i128> = match self {
+                Self::Whole(i) => Some(i),
+                // Exactly that integer, or none: 2^63 is past i64 and below u64::MAX.
+                Self::Float(f) if f.fract() == 0.0 && f.abs() < 2f64.powi(127) => Some(f as i128),
+                Self::Float(_) => None,
+            };
+            let unsigned: bool = dtype.is_unsigned_integer();
+            let values: Column = c.cast(if unsigned { &DataType::UInt64 } else { &DataType::Int64 })?;
+            match unsigned {
+                true => values.u64()?.iter().map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole)).collect(),
+                false => values.i64()?.iter().map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole)).collect(),
+            }
+        } else if *dtype == DataType::Float32 {
+            let marker: f32 = match self {
+                Self::Whole(i) => i as f32,
+                Self::Float(f) => f as f32,
+            };
+            c.f32()?.iter().map(|v| v == Some(marker)).collect()
+        } else if dtype.is_float() {
+            let marker: f64 = match self {
+                Self::Whole(i) => i as f64,
+                Self::Float(f) => f,
+            };
+            c.cast(&DataType::Float64)?.f64()?.iter().map(|v| v == Some(marker)).collect()
+        } else {
+            vec![false; c.len()]
+        })
     }
 }

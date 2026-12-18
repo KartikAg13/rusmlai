@@ -18,7 +18,7 @@ use crate::{
     dataset::Dataset,
     error::OrFatal,
     metadata::models::CachedRun,
-    models::{Classifier, Model, ModelError, Regressor, bad_learned, check, folds::Cv, trainable},
+    models::{Classifier, Model, ModelError, Regressor, bad_learned, check, folds::Cv},
 };
 
 /// Every scorer name a search takes, besides the precision, recall and F1 scorers
@@ -37,7 +37,9 @@ const SCORERS: [&str; 9] = [
 
 /// `f(0)` to `f(n - 1)`, in that order: all at once on the Polars pool, or with `limit` at most
 /// that many at once, each on the pool (so its own parallel work spreads over every thread).
-/// The first error stops the jobs not yet started.
+/// The first error stops the jobs not yet started. The `limit` workers are tasks of the pool's
+/// own scope, never threads that wait on it: a search run by a pool thread (in
+/// `cross_val_score`) once waited forever there for a pool it held.
 fn run_jobs<T: Send>(
     n: usize,
     limit: Option<usize>,
@@ -49,15 +51,15 @@ fn run_jobs<T: Send>(
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::atomic::AtomicBool::new(false);
     let done: Vec<std::sync::Mutex<Option<Result<T, ModelError>>>> = (0..n).map(|_| std::sync::Mutex::new(None)).collect();
-    std::thread::scope(|scope| {
+    THREAD_POOL.scope(|scope| {
         for _ in 0..limit {
-            scope.spawn(|| {
+            scope.spawn(|_| {
                 loop {
                     let i: usize = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if i >= n || failed.load(std::sync::atomic::Ordering::Relaxed) {
                         break;
                     }
-                    let result: Result<T, ModelError> = THREAD_POOL.install(|| f(i));
+                    let result: Result<T, ModelError> = f(i);
                     if result.is_err() {
                         failed.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -167,7 +169,7 @@ pub fn try_cross_val_score<M: Model + Clone + Send + Sync>(
 ) -> Result<Vec<f64>, ModelError> {
     check_scoring(scoring)?;
     let cv: Cv = cv.into();
-    let reduced: Option<Dataset> = trainable(dataset, target)?;
+    let reduced: Option<Dataset> = crate::models::trainable_for(model, dataset, target)?;
     let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
     let folds: Vec<(Dataset, Dataset)> = cv.datasets(dataset, target, model.is_classifier())?;
     let params: Value = model.params();
@@ -198,10 +200,10 @@ pub(crate) fn check_scoring(scoring: &str) -> Result<(), ModelError> {
 /// `estimator__name` for a setting of the model inside a bag or AdaBoost, like scikit-learn's
 /// paths. A JSON pointer.
 fn pointer(name: &str) -> String {
-    match name.split_once("__") {
-        Some((outer, inner)) => format!("/{outer}/params/{inner}"),
-        None => format!("/{name}"),
-    }
+    // `a__b__c`: setting `c` of model `b` inside model `a`, at any depth. A name may hold
+    // "/" or "~" (a stack's models are named by the user), which a JSON pointer escapes.
+    let parts: Vec<String> = name.split("__").map(|part| part.replace('~', "~0").replace('/', "~1")).collect();
+    format!("/{}", parts.join("/params/"))
 }
 
 /// Sets the setting `name` of `params` to `value`, adding it when `params()` left it out;
@@ -211,10 +213,63 @@ fn set(params: &mut Value, name: &str, value: Value) -> bool {
     let (parent, key): (&str, &str) = path.rsplit_once('/').unwrap_or_default();
     match params.pointer_mut(parent).and_then(Value::as_object_mut) {
         Some(object) => {
-            object.insert(key.into(), value);
+            // The pointer's escapes, undone: the object holds the name as the user wrote it.
+            object.insert(key.replace("~1", "/").replace("~0", "~"), value);
             true
         }
         None => false,
+    }
+}
+
+/// Refuses `name` unless it is a setting of `estimator`. `params()` can leave a setting at its
+/// default out (scikit-learn's own default there), so a name it lacks is one when a copy given
+/// one of `values` shows it, or when the model takes it but refuses a made-up name in the same
+/// place (`splitter: ["best"]`, the default alone). A path through no model (`oops__alpha`) is
+/// never one.
+fn setting<M: Model + Clone>(estimator: &M, name: &str, values: &[Value]) -> Result<(), ModelError> {
+    let params: Value = estimator.params();
+    let known = |params: &Value| params.pointer(&pointer(name)).is_some();
+    let takes = |name: &str, value: &Value| -> Option<M> {
+        let (mut tried, mut copy): (Value, M) = (params.clone(), estimator.clone());
+        (set(&mut tried, name, value.clone()) && copy.try_set_params(tried).is_ok()).then_some(copy)
+    };
+    let probe: String = match name.rsplit_once("__") {
+        Some((path, _)) => format!("{path}__\u{1}unknown"),
+        None => "\u{1}unknown".into(),
+    };
+    let strict: bool = takes(&probe, &Value::Null).is_none();
+    let valid: bool = known(&params)
+        || values.iter().any(|value| takes(name, value).is_some_and(|copy| known(&copy.params()) || strict));
+    if !valid {
+        return Err(ModelError::InvalidSetting {
+            setting: "param_grid",
+            value: format!("{name} (the settings of {} are {})", estimator.name(), names(&params).join(", ")),
+            expected: "a setting of the model",
+        });
+    }
+    match values.iter().find(|value| matches!(value.as_str(), Some("nan" | "inf" | "-inf")) && takes(name, value).is_none()) {
+        Some(value) => Err(ModelError::InvalidSetting {
+            setting: "param_grid",
+            value: format!("{name} = {value}"),
+            expected: "a value the setting takes (of NaN and ±inf, only C = inf)",
+        }),
+        None => Ok(()),
+    }
+}
+
+/// A grid value as JSON. serde_json writes NaN and ±inf as null, which a setting read as its
+/// default (`None`) or C as inf: they go in as "nan", "inf" and "-inf", which only a setting
+/// that takes them accepts.
+fn grid_value<V: Into<Value> + 'static>(value: V) -> Value {
+    let any: &dyn std::any::Any = &value;
+    let float: Option<f64> = (any.downcast_ref::<f64>().copied())
+        .or_else(|| any.downcast_ref::<f32>().map(|f| f64::from(*f)))
+        .or_else(|| any.downcast_ref::<Option<f64>>().copied().flatten())
+        .or_else(|| any.downcast_ref::<Option<f32>>().copied().flatten().map(f64::from));
+    match float {
+        Some(f) if f.is_nan() => Value::from("nan"),
+        Some(f) if f.is_infinite() => Value::from(if f > 0.0 { "inf" } else { "-inf" }),
+        _ => value.into(),
     }
 }
 
@@ -358,33 +413,14 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
     /// `.param_grid("max_depth", [Some(4), None])`. A setting given twice keeps the last
     /// values.
     #[track_caller]
-    pub fn param_grid<V: Into<Value>>(
+    pub fn param_grid<V: Into<Value> + 'static>(
         mut self,
         name: &str,
         values: impl IntoIterator<Item = V>,
     ) -> Self {
-        let values: Vec<Value> = values.into_iter().map(Into::into).collect();
+        let values: Vec<Value> = values.into_iter().map(grid_value).collect();
         check(!values.is_empty(), "param_grid", name, "one value or more for each setting");
-        let params: Value = self.estimator.params();
-        // A setting at its default can be left out of `params()` (scikit-learn's own default
-        // there), so a name it lacks is one when a copy given one of the values shows it.
-        let known = |params: &Value| params.pointer(&pointer(name)).is_some();
-        let shown = |value: &Value| {
-            let mut copy: M = self.estimator.clone();
-            let mut tried: Value = params.clone();
-            set(&mut tried, name, value.clone()) && copy.try_set_params(tried).is_ok() && known(&copy.params())
-        };
-        // ponytail: a grid of only a left-out setting's default (`splitter: ["best"]`) is
-        // refused; list such settings per model if a search ever needs it.
-        if !known(&params) && !values.iter().any(shown) {
-            let valid: String = names(&params).join(", ");
-            Err::<(), ModelError>(ModelError::InvalidSetting {
-                setting: "param_grid",
-                value: format!("{name} (the settings of {} are {valid})", self.estimator.name()),
-                expected: "a setting of the model",
-            })
-            .or_fatal();
-        }
+        setting(&self.estimator, name, &values).or_fatal();
         self.grid.retain(|(kept, _)| kept != name);
         self.grid.push((name.into(), values));
         self.grid.sort_by(|a, b| a.0.cmp(&b.0));
@@ -432,10 +468,13 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
     }
 
     /// Every combination of the grid, as the model's whole settings, in scikit-learn's order.
-    fn candidates(&self) -> Vec<(Value, Value)> {
+    /// A setting with no place in the model is an error, never a row that names a value the
+    /// model did not get.
+    fn candidates(&self) -> Result<Vec<(Value, Value)>, ModelError> {
         let base: Value = self.estimator.params();
         let mut out: Vec<(Value, Value)> = vec![(base, json!({}))];
         for (name, values) in &self.grid {
+            setting(&self.estimator, name, values)?;
             out = out
                 .into_iter()
                 .flat_map(|(params, chosen)| {
@@ -448,7 +487,7 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
                 })
                 .collect();
         }
-        out
+        Ok(out)
     }
 
     /// The fitted model, or the error of a search that was not refit.
@@ -462,9 +501,19 @@ impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
 /// The mean and the population standard deviation, like numpy's.
 fn mean_std(values: &[f64]) -> (f64, f64) {
     let n: f64 = values.len() as f64;
-    let mean: f64 = values.iter().sum::<f64>() / n;
+    let sum: f64 = values.iter().sum::<f64>();
+    // A sum past f64::MAX: divide each value first (two folds of -1e308 and -9.8e307 tied at -inf).
+    let mean: f64 = if sum.is_finite() { sum / n } else { values.iter().map(|v| v / n).sum::<f64>() };
     let var: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n;
-    (mean, var.sqrt())
+    // The deviations can overflow too: the std from deviations over the largest one.
+    let std: f64 = match var.is_finite() {
+        true => var.sqrt(),
+        false => {
+            let top: f64 = values.iter().map(|v| (v - mean).abs()).fold(0.0, f64::max);
+            (values.iter().map(|v| ((v - mean) / top).powi(2)).sum::<f64>() / n).sqrt() * top
+        }
+    };
+    (mean, std)
 }
 
 /// The column `param_{name}` of `cv_results_`: whole numbers, numbers, booleans or text, as
@@ -493,6 +542,27 @@ fn param_column(name: &str, values: Vec<&Value>) -> Column {
     Series::new(name.into(), text).into()
 }
 
+/// A copy, as `cross_val_score` and the other fold helpers make of a model (nested
+/// cross-validation). `Dataset` is not `Clone`, so the results table is made again from its rows.
+impl<M: Clone> Clone for GridSearchCV<M> {
+    fn clone(&self) -> Self {
+        Self {
+            estimator: self.estimator.clone(),
+            grid: self.grid.clone(),
+            cv: self.cv,
+            scoring: self.scoring.clone(),
+            refit: self.refit,
+            n_jobs: self.n_jobs,
+            cv_results_: Dataset::new(self.cv_results_.dataframe().clone(), ""),
+            best_params_: self.best_params_.clone(),
+            best_score_: self.best_score_,
+            best_index_: self.best_index_,
+            best_estimator_: self.best_estimator_.clone(),
+            n_splits_: self.n_splits_,
+        }
+    }
+}
+
 /// A search over the default `M`, so that it has [`Model::load`] like every model (which
 /// refuses a search for now: a search is not kept in the model cache).
 impl<M: Model + Clone + Send + Sync + Default> Default for GridSearchCV<M> {
@@ -501,21 +571,17 @@ impl<M: Model + Clone + Send + Sync + Default> Default for GridSearchCV<M> {
     }
 }
 
-impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
-    fn target(&self) -> Option<&str> {
-        self.best_estimator_.as_ref().and_then(Model::target)
-    }
-
-    /// Runs the search, then (with `refit`) trains the best combination on every row.
-    fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
+impl<M: Model + Clone + Send + Sync> GridSearchCV<M> {
+    /// [`Model::try_train`], whose refit goes through the model cache when `cached`.
+    fn search(&mut self, dataset: &Dataset, target: &str, cached: bool) -> Result<(), ModelError> {
         self.cv.check()?;
         check_scoring(&self.scoring)?;
         // Left out once here, so the folds and the refit train on the same columns.
-        let reduced: Option<Dataset> = trainable(dataset, target)?;
+        let reduced: Option<Dataset> = crate::models::trainable_for(&self.estimator, dataset, target)?;
         let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
         let folds: Vec<(Dataset, Dataset)> =
             self.cv.datasets(dataset, target, self.estimator.is_classifier())?;
-        let candidates: Vec<(Value, Value)> = self.candidates();
+        let candidates: Vec<(Value, Value)> = self.candidates()?;
         let jobs: Vec<(usize, usize)> = (0..candidates.len())
             .flat_map(|c| (0..folds.len()).map(move |f| (c, f)))
             .collect();
@@ -559,23 +625,44 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         number("mean_test_score", scores.iter().map(|s| s.0).collect());
         number("std_test_score", scores.iter().map(|s| s.1).collect());
         columns.push(Series::new("rank_test_score".into(), ranks).into());
-        self.cv_results_ = Dataset::new(DataFrame::new_infer_height(columns)?, "");
+        let cv_results: Dataset = Dataset::new(DataFrame::new_infer_height(columns)?, "");
+        // The refit first: one that fails leaves the last search's results whole.
+        let refit: Option<M> = match self.refit {
+            false => None,
+            true => {
+                let mut model: M = crate::models::fresh(&self.estimator);
+                model.try_set_params(candidates[best].0.clone())?;
+                match cached {
+                    true => model.try_fit(dataset, target)?,
+                    false => model.try_train(dataset, target)?,
+                }
+                Some(model)
+            }
+        };
+        self.cv_results_ = cv_results;
         (self.best_index_, self.best_score_, self.n_splits_) = (best, scores[best].0, k);
         self.best_params_ = candidates[best].1.clone();
-        self.best_estimator_ = None;
-        if self.refit {
-            let mut model: M = crate::models::fresh(&self.estimator);
-            model.try_set_params(candidates[best].0.clone())?;
-            model.try_fit(dataset, target)?;
-            self.best_estimator_ = Some(model);
-        }
+        self.best_estimator_ = refit;
         Ok(())
+    }
+}
+
+impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
+    fn target(&self) -> Option<&str> {
+        self.best_estimator_.as_ref().and_then(Model::target)
+    }
+
+    /// Runs the search, then (with `refit`) trains the best combination on every row. A
+    /// search that trains inside folds (`cross_val_score`, a bag, a stack) refits there too,
+    /// out of the model cache, as every fold's model does.
+    fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
+        self.search(dataset, target, false)
     }
 
     /// The search itself is not kept in the model cache: it only trains. Its best model, the
     /// refit, goes through the cache and into the journal.
     fn try_fit(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        self.try_train(dataset, target)
+        self.search(dataset, target, true)
     }
 
     fn params(&self) -> Value {
@@ -593,11 +680,16 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
     }
 
     fn learned(&self) -> Value {
-        json!({
+        let mut learned: Value = json!({
             "best_params_": self.best_params_,
             "best_score_": self.best_score_,
             "best_index_": self.best_index_,
-        })
+        });
+        // The best model's classes, which the model charts read (scikit-learn: `classes_`).
+        if let Some(classes) = self.best_estimator_.as_ref().map(|m| m.learned()["classes_"].clone()).filter(|c| !c.is_null()) {
+            learned["classes_"] = classes;
+        }
+        learned
     }
 
     fn try_load(&mut self, _: Value, _: &[u8], _: &str) -> Result<(), ModelError> {
@@ -607,11 +699,21 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
     }
 
     /// A search is not saved: save its best model, `best_estimator_`.
-    fn try_save(&self, _: impl AsRef<std::path::Path>) -> Result<(), ModelError> {
-        Err(ModelError::CantSave { model: self.name(), hint: "save its best model, best_estimator_" })
+    fn picks_columns(&self) -> bool {
+        self.estimator.picks_columns()
+    }
+
+    fn cant_save(&self) -> Option<ModelError> {
+        Some(ModelError::CantSave { model: self.name(), hint: "save its best model, best_estimator_" })
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
+        // `params()`'s keys only, and the settings of this search's own model.
+        let known: [&str; 6] = ["estimator", "param_grid", "cv", "scoring", "refit", "n_jobs"];
+        let unknown: Option<&String> = params.as_object().and_then(|o| o.keys().find(|key| !known.contains(&key.as_str())));
+        crate::models::rule(unknown.is_none(), "params", unknown.cloned().unwrap_or_default(), "estimator, param_grid, cv, scoring, refit or n_jobs")?;
+        let model: &str = params["estimator"]["model"].as_str().unwrap_or_default();
+        crate::models::rule(model == self.estimator.name(), "estimator", model, "the settings of the search's own model, with its name")?;
         let grid: IndexMap<String, Vec<Value>> =
             serde_json::from_value(params["param_grid"].clone())?;
         let cv: Cv = serde_json::from_value(params["cv"].clone())?;
@@ -619,17 +721,35 @@ impl<M: Model + Clone + Send + Sync> Model for GridSearchCV<M> {
         let refit: bool = serde_json::from_value(params["refit"].clone())?;
         check_scoring(&scoring)?;
         cv.check()?;
-        self.estimator
-            .try_set_params(params["estimator"]["params"].clone())?;
+        // The setters' checks: a value for each setting, one fit or more at a time.
+        let n_jobs: Option<usize> = serde_json::from_value(params.get("n_jobs").cloned().unwrap_or_default())?;
+        let empty: Option<&String> = grid.iter().find(|(_, values)| values.is_empty()).map(|(name, _)| name);
+        crate::models::rule(empty.is_none(), "param_grid", empty.cloned().unwrap_or_default(), "one value or more for each setting")?;
+        crate::models::rule(n_jobs != Some(0), "n_jobs", 0, "1 fit or more")?;
+        let mut estimator: M = self.estimator.clone();
+        estimator.try_set_params(params["estimator"]["params"].clone())?;
+        for (name, values) in &grid {
+            setting(&estimator, name, values)?;
+        }
+        self.estimator = estimator;
         self.grid = grid.into_iter().collect();
         self.grid.sort_by(|a, b| a.0.cmp(&b.0));
-        (self.cv, self.scoring, self.refit) = (cv, scoring, refit);
-        self.n_jobs = serde_json::from_value(params.get("n_jobs").cloned().unwrap_or_default())?;
+        (self.cv, self.scoring, self.refit, self.n_jobs) = (cv, scoring, refit, n_jobs);
         Ok(())
     }
 
+    /// `""` is the search's own `scoring`, as `score` uses it (scikit-learn's search scores by
+    /// its scorer), not the best model's R² or accuracy.
     fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+        let scoring: &str = if scoring.is_empty() { &self.scoring } else { scoring };
         self.best()?.try_evaluate(dataset, target, scoring)
+    }
+
+    /// A fresh copy is unfitted, as scikit-learn's `clone`: no results, no best model.
+    fn forget(&mut self) {
+        self.estimator.forget();
+        (self.cv_results_, self.best_params_, self.best_score_) = (Dataset::new(DataFrame::empty(), ""), Value::Null, f64::NAN);
+        (self.best_index_, self.best_estimator_, self.n_splits_) = (0, None, 0);
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -697,11 +817,11 @@ impl<M: Classifier + Clone + Send + Sync> Classifier for GridSearchCV<M> {
 }
 
 /// scikit-learn's rank of each mean score: 1 for the best, ties share the best rank of their run,
-/// and a NaN mean (a model that predicts NaN) ties with the worst, below every number.
+/// and a NaN mean (a model that predicts NaN) ranks below every number, -inf too. scikit-learn
+/// puts NaN at the lowest mean minus 1, which is that mean itself from -2^53 down.
 fn ranks(means: &[f64]) -> Vec<i64> {
-    let floor: f64 = means.iter().copied().filter(|m| !m.is_nan()).fold(f64::INFINITY, f64::min) - 1.0;
-    let mean = |m: f64| if m.is_nan() { floor } else { m };
-    means.iter().map(|m| 1 + means.iter().filter(|other| mean(**other) > mean(*m)).count() as i64).collect()
+    let better = |other: f64, m: f64| !other.is_nan() && (m.is_nan() || other > m);
+    means.iter().map(|m| 1 + means.iter().filter(|other| better(**other, *m)).count() as i64).collect()
 }
 
 #[cfg(test)]
@@ -711,10 +831,55 @@ mod tests {
     use crate::models::tree::tests::assert_close;
 
     #[test]
+    fn a_limited_search_on_every_pool_thread_finishes() {
+        // `cross_val_score` of a search with `n_jobs(1)` on a pool of one thread, on any pool:
+        // every pool thread runs a limited search, whose fits then need a pool thread too.
+        let jobs: usize = 2 * THREAD_POOL.current_num_threads();
+        let (sent, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runs: Result<Vec<Vec<usize>>, ModelError> = THREAD_POOL.install(|| {
+                (0..jobs)
+                    .into_par_iter()
+                    .map(|_| run_jobs(3, Some(1), |i| Ok((0..100usize).into_par_iter().map(|k| k * i).sum())))
+                    .collect()
+            });
+            let _ = sent.send(runs.map(|runs| runs.len()));
+        });
+        let done = got.recv_timeout(std::time::Duration::from_secs(60)).expect("the searches waited forever");
+        assert_eq!(done.unwrap(), jobs);
+    }
+
+    #[test]
+    fn a_setting_path_nests_at_any_depth() {
+        assert_eq!(pointer("max_depth"), "/max_depth");
+        assert_eq!(pointer("estimator__estimator__max_depth"), "/estimator/params/estimator/params/max_depth");
+    }
+
+    #[test]
+    fn a_setting_name_with_a_slash_or_tilde_is_set_as_written() {
+        // A stack's models are named by the user; `pointer` escapes them, `set` must undo it.
+        let mut params: Value = serde_json::json!({ "lr/v2": 1, "a~b": 1, "plain": 1 });
+        for name in ["lr/v2", "a~b", "plain", "new/one"] {
+            assert!(set(&mut params, name, serde_json::json!(7)));
+        }
+        assert_eq!(params, serde_json::json!({ "lr/v2": 7, "a~b": 7, "plain": 7, "new/one": 7 }));
+    }
+
+    #[test]
+    fn fold_means_past_f64_max_still_rank() {
+        let (a, b) = (mean_std(&[-1e308, -1e308]), mean_std(&[-9.801e307, -9.801e307]));
+        assert!(a.0 < b.0 && a.0.is_finite() && b.0.is_finite() && a.1 == 0.0);
+        assert_eq!(ranks(&[a.0, b.0]), [2, 1]);
+    }
+
+    #[test]
     fn a_nan_mean_ranks_with_the_worst() {
         // scikit-learn's _store: NaN becomes nanmin - 1, then rankdata(-means, "min").
         assert_eq!(ranks(&[f64::NAN, 0.5, 0.9, 0.5, f64::NAN]), [4, 2, 1, 2, 4]);
         assert_eq!(ranks(&[f64::NAN, f64::NAN]), [1, 1]);
+        // Below -2^53, the lowest mean minus 1 is that mean: NaN still ranks last.
+        assert_eq!(ranks(&[f64::NAN, -1e17]), [2, 1]);
+        assert_eq!(ranks(&[f64::NAN, f64::NEG_INFINITY]), [2, 1]);
     }
 
 
@@ -763,7 +928,7 @@ mod tests {
         let plain = grid(DecisionTreeClassifier::new());
         let random = grid(DecisionTreeClassifier::new().splitter("random"));
         let picked = |s: &GridSearchCV<DecisionTreeClassifier>| -> Vec<Value> {
-            s.candidates().iter().map(|(p, _)| p.get("splitter").cloned().unwrap_or(json!("best"))).collect()
+            s.candidates().unwrap().iter().map(|(p, _)| p.get("splitter").cloned().unwrap_or(json!("best"))).collect()
         };
         assert_eq!(picked(&plain), [json!("best"), json!("random")]);
         assert_eq!(picked(&plain), picked(&random));

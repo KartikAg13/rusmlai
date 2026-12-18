@@ -195,12 +195,24 @@ impl Truth {
             }
             (Truth::Number(y), _) => {
                 let error = |f: fn(f64) -> f64| y.iter().zip(p).map(|(y, p)| f(y - p)).sum::<f64>() / n;
+                // numpy's sums, as the climb is checked against numpy; the scaled ones of the
+                // metrics where those overflow or underflow (2e200 and 1e200 both scored -inf,
+                // and the first, worse, won).
                 match scoring {
-                    "neg_mean_absolute_error" => -error(f64::abs),
-                    "neg_mean_squared_error" => -error(|d| d * d),
+                    "neg_mean_absolute_error" => match error(f64::abs) {
+                        mae if mae.is_finite() => -mae,
+                        _ => -crate::metrics::mae(y, p),
+                    },
+                    "neg_mean_squared_error" => match error(|d| d * d) {
+                        mse if mse.is_finite() => -mse,
+                        _ => -crate::metrics::mse_rmse(y, p).0,
+                    },
                     // The public R²'s: a constant target scores 1 when it is hit, else 0.
-                    "r2" => crate::metrics::r2(y, error(|d| d * d) * n),
-                    _ => -error(|d| d * d).sqrt(),
+                    "r2" => crate::metrics::r2(y, p),
+                    _ => match error(|d| d * d) {
+                        mse if mse.is_normal() => -mse.sqrt(),
+                        _ => -crate::metrics::mse_rmse(y, p).1,
+                    },
                 }
             }
         }
@@ -213,9 +225,12 @@ impl HillClimbing {
         Self::default()
     }
 
-    /// What the blend maximizes, a scikit-learn scorer name: `"roc_auc"` or
-    /// `"neg_log_loss"` (a target of two classes, the columns scores or probabilities of
-    /// the second class), or `"neg_root_mean_squared_error"` (the default),
+    /// What the blend maximizes, a scikit-learn scorer name: `"roc_auc"` (a target of two
+    /// classes, the columns scores of the second class) or `"neg_log_loss"` (the columns its
+    /// probabilities, in [0, 1] as scikit-learn's `log_loss` wants them; each step weighs 0 to
+    /// 1, so the blend of probabilities is a probability, never the 1.1 a weight of −0.5 can
+    /// make), or
+    /// `"neg_root_mean_squared_error"` (the default),
     /// `"neg_mean_squared_error"`, `"neg_mean_absolute_error"` or `"r2"` (a number target).
     #[track_caller]
     pub fn scoring(mut self, scoring: &str) -> Self {
@@ -229,10 +244,11 @@ impl HillClimbing {
     }
 
     /// The grid of step weights: `start` to `stop` by `step`. Default −0.5 to 0.5 by 0.01.
-    /// A negative weight takes some of a model away.
+    /// A negative weight takes some of a model away (not with `"neg_log_loss"`, which keeps
+    /// the weights of the grid from 0 to 1).
     #[track_caller]
     pub fn weights(mut self, start: f64, stop: f64, step: f64) -> Self {
-        let ok: bool = start.is_finite() && stop.is_finite() && start <= stop && step > 0.0 && (stop - start) / step < 1e6;
+        let ok: bool = start.is_finite() && stop.is_finite() && start <= stop && step > 0.0 && step.is_finite() && (stop - start) / step < 1e6;
         check(ok, "weights", format!("({start}, {stop}, {step})"), "start ≤ stop and a step above 0");
         (self.start, self.stop, self.step) = (start, stop, step);
         self
@@ -297,8 +313,17 @@ impl HillClimbing {
         let y: Series = dataset.column(target)?.as_materialized_series().clone();
         let truth: Truth = match self.scoring.as_str() {
             "roc_auc" | "neg_log_loss" => {
-                if y.null_count() > 0 {
-                    return Err(ModelError::TargetNulls { column: target.into(), nulls: y.null_count() });
+                // NaN is missing too, never a class.
+                let nan: usize = match y.dtype().is_float() {
+                    true => y.is_nan()?.sum().unwrap_or(0) as usize,
+                    false => 0,
+                };
+                if y.null_count() + nan > 0 {
+                    return Err(ModelError::TargetNulls { column: target.into(), nulls: y.null_count() + nan });
+                }
+                // Nor is infinity: `roc_auc_score` refuses it.
+                if y.dtype().is_float() && y.cast(&DataType::Float64)?.f64()?.iter().flatten().any(f64::is_infinite) {
+                    return Err(ModelError::NotFinite { column: target.into() });
                 }
                 Truth::Binary(positive(&y, "")?)
             }
@@ -308,33 +333,54 @@ impl HillClimbing {
             }
         };
         let x: Vec<Vec<f64>> = self.columns(dataset, &names)?;
+        // scikit-learn's log_loss refuses values outside [0, 1]: scored clipped, such a column
+        // would win a blend whose predictions are no probabilities.
+        if self.scoring == "neg_log_loss"
+            && let Some((name, v)) = names.iter().zip(&x).find_map(|(n, c)| c.iter().find(|v| !(0.0..=1.0).contains(*v)).map(|v| (n, *v)))
+        {
+            return Err(ModelError::InvalidSetting { setting: "neg_log_loss", value: format!("{v} in column '{name}'"), expected: "probabilities in [0, 1]" });
+        }
         let scoring: &str = &self.scoring;
         let singles: Vec<f64> = THREAD_POOL.install(|| x.par_iter().map(|c| truth.score(scoring, c)).collect());
         let start: usize = match self.first.as_str() {
-            "" => (0..names.len()).fold(0, |best, k| if singles[k] > singles[best] { k } else { best }),
+            "" => crate::models::first_best(&singles), // a NaN score never wins
             first => names.iter().position(|n| n == first).ok_or_else(|| ModelError::InvalidSetting {
                 setting: "first",
                 value: first.into(),
                 expected: "one of the model columns, or \"\" for the best single model",
             })?,
         };
-        let grid: Vec<f64> = (0..).map(|j| self.start + j as f64 * self.step).take_while(|w| *w <= self.stop + 1e-9).collect();
+        // The steps that fit, with a relative allowance for rounding (0.5 / 0.01 is 100 − ε),
+        // and no weight past `stop`: a step of 1e-10 over [0, 0] gives 0 alone.
+        let steps: usize = ((self.stop - self.start) / self.step + 1e-9).floor() as usize;
+        let grid: Vec<f64> = (0..=steps).map(|j| (self.start + j as f64 * self.step).min(self.stop)).collect();
+        // Log loss reads probabilities: only a mix (0 ≤ w ≤ 1) of two keeps one.
+        let grid: Vec<f64> = match self.scoring.as_str() {
+            "neg_log_loss" => grid.into_iter().filter(|w| (0.0..=1.0).contains(w)).collect(),
+            _ => grid,
+        };
         let mut blend: Vec<f64> = x[start].clone();
         let mut score: f64 = singles[start];
         let mut steps: Vec<(usize, f64)> = Vec::new();
         self.history_ = vec![(names[start].clone(), 1.0, score)];
         let mut used: Vec<bool> = vec![false; names.len()];
         used[start] = true;
-        while used.iter().filter(|u| **u).count() < self.max_models {
-            // Every (model, weight), scored in parallel; the first best wins.
-            let candidates: Vec<(usize, f64)> = (0..names.len()).flat_map(|k| grid.iter().map(move |w| (k, *w))).collect();
+        loop {
+            // Every (model, weight), scored in parallel; the first best wins. With `max_models`
+            // distinct models in the blend the climb goes on among them, reweighting.
+            let full: bool = used.iter().filter(|u| **u).count() >= self.max_models;
+            let open: Vec<usize> = (0..names.len()).filter(|k| !full || used[*k]).collect();
+            let candidates: Vec<(usize, f64)> = open.iter().flat_map(|k| grid.iter().map(move |w| (*k, *w))).collect();
+            if candidates.is_empty() {
+                break; // a log-loss grid with no weight in [0, 1]
+            }
             let scores: Vec<f64> = THREAD_POOL.install(|| {
                 candidates.par_iter().map(|(k, w)| {
                     let mixed: Vec<f64> = blend.iter().zip(&x[*k]).map(|(b, v)| b * (1.0 - w) + v * w).collect();
                     truth.score(scoring, &mixed)
                 }).collect()
             });
-            let best: usize = (0..scores.len()).fold(0, |best, i| if scores[i] > scores[best] { i } else { best });
+            let best: usize = crate::models::first_best(&scores); // a NaN score never wins
             // `!(gain > 0)` also stops a NaN score and a plateau under `tol(0.0)`, which would
             // pick the same model forever.
             let gain: f64 = scores[best] - score;

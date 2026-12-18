@@ -9,9 +9,10 @@ use crate::{
     error::OrFatal,
     metadata::dataset::{
         role::ColumnRole,
-        stats::{CategoricalStats, NumericStats},
+        stats::{CategoricalStats, ColumnStats, NumericStats},
     },
     plot::{
+        own,
         MAX_GROUPS, VALUE,
         chart::{Body, Texts},
         error::PlotError,
@@ -155,7 +156,7 @@ impl Dataset {
 
         let result: PlotResult = match (x_stats, &spec.y, &spec.hue) {
             // A plain count of a text column is already in the metadata: no group-by, no cache line.
-            (Some(stats), None, None) => top_counts(stats),
+            (Some(stats), None, None) => top_counts(stats, self.metadata.height - nulls),
             _ => self
                 .metadata
                 .plot(PlotSpec::Bar(spec.clone()), || compute(self, &spec))?,
@@ -179,7 +180,7 @@ impl Dataset {
             return Err(PlotError::EmptyResult(columns.join(", ")));
         }
         let name: &'static str = if spec.y.is_none() { "countplot" } else { "bar" };
-        Ok(self.figure(name, bar_texts(&spec, x_stats, nulls), Body::Bar(result)))
+        Ok(self.figure(name, bar_texts(&spec, x_stats, nulls, self.height()), Body::Bar(result)))
     }
 
     /// The number of rows in each `x` category, split by `hue`. (seaborn: `countplot`)
@@ -413,7 +414,11 @@ impl Dataset {
             };
             (texts, labels, values)
         };
-        let result: PlotResult = PlotResult::Series { labels, values };
+        // A bar the axis can't hold is left out, as `plot::rows` leaves out such values: a sum
+        // past f64::MAX, the std of one row (NaN), a min of -1e308 beside a max of 1e308.
+        let (labels, values): (Vec<String>, Vec<f64>) =
+            labels.into_iter().zip(values).filter(|(_, v)| v.is_finite() && v.abs() <= crate::plot::BOUND).unzip();
+        let result: PlotResult = PlotResult::Series { labels, values, rest: 0.0 };
         if result.is_empty() {
             return Err(PlotError::EmptyResult(if column.is_empty() {
                 "the numeric columns".to_string()
@@ -527,7 +532,7 @@ impl Dataset {
         let mut figure: Figure = self.figure(
             "missing",
             texts,
-            Body::Bar(PlotResult::Series { labels, values }),
+            Body::Bar(PlotResult::Series { labels, values, rest: 0.0 }),
         );
         figure.style.horizontal = true;
         Ok(figure)
@@ -633,7 +638,7 @@ impl Dataset {
     pub fn try_pie(&self, x: &str) -> Result<Figure, PlotError> {
         self.try_column_info(x)?;
         let result: PlotResult = match self.try_categorical_stats(x) {
-            Ok(stats) => top_counts(stats),
+            Ok(stats) => top_counts(stats, self.metadata.height - self.try_column_info(x)?.null_count),
             Err(_) => {
                 let spec: BarSpec = BarSpec::new(x, "", "", "")?;
                 self.metadata
@@ -649,13 +654,22 @@ impl Dataset {
             value: "count".to_string(),
             ..Texts::default()
         };
-        Ok(self.figure("pie", texts, Body::Pie(result)))
+        // The rows a chart keeps (no null, NaN or inf); counted only when the cache cut groups.
+        let total: f64 = match &result {
+            PlotResult::Series { labels, .. } if labels.len() >= MAX_GROUPS => {
+                let counted: DataFrame = crate::plot::rows(self, &[x]).select([len()]).collect()?;
+                counted.column("len")?.get(0)?.extract::<f64>().unwrap_or(0.0)
+            }
+            PlotResult::Series { values, .. } => values.iter().filter(|v| v.is_finite()).sum(),
+            _ => 0.0,
+        };
+        Ok(self.figure("pie", texts, Body::Pie(result, total)))
     }
 }
 
 /// The old texts: `Bar: gender vs exam_score` / `Count: course vs count`, and for a text `x`
 /// the subtitle `unique=7,  mode='b.tech' (14%),  entropy=1.94,  n=630000,  nulls=0,  hue=gender`.
-fn bar_texts(spec: &BarSpec, x_stats: Option<&CategoricalStats>, nulls: usize) -> Texts {
+fn bar_texts(spec: &BarSpec, x_stats: Option<&CategoricalStats>, nulls: usize, rows: usize) -> Texts {
     let (title, y, value): (String, String, String) = match &spec.y {
         Some(y) => (
             format!("Bar: {} vs {y}", spec.x),
@@ -676,7 +690,8 @@ fn bar_texts(spec: &BarSpec, x_stats: Option<&CategoricalStats>, nulls: usize) -
     let subtitle: String = match x_stats {
         None => hue,
         Some(stats) => {
-            let n: u64 = stats.categories.iter().map(|(_, count)| count).sum();
+            // The rows, not the sum of the kept categories: a near-unique column keeps 1,000.
+            let n: u64 = rows.saturating_sub(nulls) as u64;
             let mode_count: u64 = stats.categories.first().map_or(0, |&(_, count)| count);
             let facts: String = format!(
                 "unique={},  mode='{}' ({:.0}%),  entropy={:.2},  n={n},  nulls={nulls}",
@@ -720,7 +735,7 @@ fn stat((s, n): &(NumericStats, f64), est: Estimator) -> f64 {
 fn finite_stats(dataset: &Dataset, column: &str) -> Result<(NumericStats, f64), PlotError> {
     let s: &NumericStats = dataset.try_numeric_stats(column)?;
     if s.mean.is_finite() {
-        let n: usize = dataset.metadata.height - dataset.try_column_info(column)?.null_count;
+        let n: usize = dataset.metadata.height - dataset.try_column_info(column)?.missing_count;
         return Ok((s.clone(), n as f64));
     }
     let v = || col(column).cast(DataType::Float64);
@@ -729,8 +744,8 @@ fn finite_stats(dataset: &Dataset, column: &str) -> Result<(NumericStats, f64), 
         .select([
             v().mean().alias("mean"),
             v().median().alias("median"),
-            v().std(1).alias("std"),
-            v().var(1).alias("var"),
+            ColumnStats::spread(&v(), |x| x.std(1), 1).alias("std"),
+            ColumnStats::spread(&v(), |x| x.var(1), 2).alias("var"),
             v().min().alias("min"),
             v().max().alias("max"),
             q(0.25).alias("q25"),
@@ -753,12 +768,15 @@ fn finite_stats(dataset: &Dataset, column: &str) -> Result<(NumericStats, f64), 
     Ok((stats, get("n")?))
 }
 
-/// The cached category counts of a text column, at most `MAX_GROUPS`.
-fn top_counts(stats: &CategoricalStats) -> PlotResult {
+/// The cached category counts of a text column, at most `MAX_GROUPS`; `rows` is the rows with
+/// a value, so the share of a category counts the ones left out too.
+fn top_counts(stats: &CategoricalStats, rows: usize) -> PlotResult {
     let top: &[(String, u64)] = &stats.categories[..stats.categories.len().min(MAX_GROUPS)];
+    let shown: u64 = top.iter().map(|&(_, n)| n).sum();
     PlotResult::Series {
         labels: top.iter().map(|(name, _)| name.clone()).collect(),
         values: top.iter().map(|&(_, n)| n as f64).collect(),
+        rest: (rows as u64).saturating_sub(shown) as f64,
     }
 }
 
@@ -772,12 +790,13 @@ fn compute(dataset: &Dataset, spec: &BarSpec) -> Result<PlotResult, PlotError> {
     let mut columns: Vec<&str> = keys.clone();
     columns.extend(spec.y.as_deref());
     let value: Expr = match &spec.y {
-        Some(y) => spec.estimator.expr(y),
+        Some(y) => spec.estimator.expr(y, dataset.try_column_info(y).ok().filter(|i| i.dtype.is_integer()).map(|i| i.dtype.is_unsigned_integer())),
         None => len(),
     };
+    let name: String = own(dataset, VALUE);
     let grouped: DataFrame = rows(dataset, &columns)
         .group_by(keys.iter().map(|k| col(*k)).collect::<Vec<Expr>>())
-        .agg([value.cast(DataType::Float64).alias(VALUE)])
+        .agg([value.cast(DataType::Float64).alias(name.as_str())])
         .collect()?;
 
     let x_labels: Vec<String> = labels(dataset, &grouped, &spec.x)?;
@@ -789,9 +808,12 @@ fn compute(dataset: &Dataset, spec: &BarSpec) -> Result<PlotResult, PlotError> {
     let cells = slots(&grouped, Some(&spec.x), &x_labels)?
         .into_iter()
         .zip(slots(&grouped, spec.hue.as_deref(), &hue_labels)?);
-    for ((i, j), value) in cells.zip(f64s(&grouped, VALUE)?) {
-        if let (Some(i), Some(j)) = (i, j) {
-            grid[i][j] = value;
+    let mut rest: f64 = 0.0;
+    for ((i, j), value) in cells.zip(f64s(&grouped, &name)?) {
+        match (i, j) {
+            (Some(i), Some(j)) => grid[i][j] = value,
+            _ if value.is_finite() => rest += value,
+            _ => {}
         }
     }
     Ok(match spec.hue {
@@ -799,10 +821,12 @@ fn compute(dataset: &Dataset, spec: &BarSpec) -> Result<PlotResult, PlotError> {
             x_labels,
             hue_labels,
             grid,
+            rest,
         },
         None => PlotResult::Series {
             labels: x_labels,
             values: grid.into_iter().map(|row| row[0]).collect(),
+            rest,
         },
     })
 }
@@ -826,11 +850,11 @@ pub(crate) fn render(
         Vec<&String>,
         Vec<Vec<f64>>,
     ) = match result {
-        PlotResult::Series { labels, values } => {
+        PlotResult::Series { labels, values, rest } => {
             let rows: Vec<usize> = pick(labels, style, values, top);
             (
                 labels.len(),
-                percent_factor(style, values.iter().copied()),
+                percent_factor(style, values.iter().copied().chain([*rest])),
                 rows.iter().map(|&i| &labels[i]).collect(),
                 Vec::new(),
                 rows.iter().map(|&i| vec![values[i]]).collect(),
@@ -840,16 +864,18 @@ pub(crate) fn render(
             x_labels,
             hue_labels,
             grid,
+            rest,
         } => {
+            // Sorted by the shown groups only: a hidden one never decides which bars appear.
+            let cols: Vec<usize> = ordered(hue_labels, style.hue_order.as_deref());
             let totals: Vec<f64> = grid
                 .iter()
-                .map(|row| row.iter().filter(|v| v.is_finite()).sum())
+                .map(|row| cols.iter().map(|&j| row[j]).filter(|v| v.is_finite()).sum())
                 .collect();
             let rows: Vec<usize> = pick(x_labels, style, &totals, top);
-            let cols: Vec<usize> = ordered(hue_labels, style.hue_order.as_deref());
             (
                 x_labels.len(),
-                percent_factor(style, grid.iter().flatten().copied()),
+                percent_factor(style, grid.iter().flatten().copied().chain([*rest])),
                 rows.iter().map(|&i| &x_labels[i]).collect(),
                 cols.iter().map(|&j| &hue_labels[j]).collect(),
                 rows.iter()
@@ -1124,7 +1150,7 @@ pub(crate) fn render(
             l.left - 24.0,
         );
     }
-    for (v, label) in &style.hlines {
+    for (v, label) in style.hlines.iter().filter(|(v, _)| scale.holds(*v)) {
         svg::ref_line(
             &mut out,
             &theme,
@@ -1141,20 +1167,29 @@ pub(crate) fn render(
 }
 
 /// The old pie: slices on the left, a legend with counts and shares on the right.
-pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, style: &Style) -> String {
-    let PlotResult::Series { labels, values } = result else {
+pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, total: f64, style: &Style) -> String {
+    let PlotResult::Series { labels, values, .. } = result else {
         unreachable!("pie charts hold Series results");
     };
     let theme = style.theme();
-    let rows: Vec<usize> = pick(labels, style, values, style.top.unwrap_or(PIE_TOP));
+    // The largest slices, unless `.order` or `.sort` says otherwise: numbers come in rising
+    // order, so `.top(1)` of one 0 and nine 1s showed the 0.
+    let by_size: Style;
+    let picking: &Style = match style.order.is_none() && style.sort.is_none() {
+        true => {
+            by_size = Style { sort: Some(crate::plot::style::Sort::Value), ..style.clone() };
+            &by_size
+        }
+        false => style,
+    };
+    let rows: Vec<usize> = pick(labels, picking, values, style.top.unwrap_or(PIE_TOP));
     let mut slices: Vec<(&str, f64)> = rows
         .iter()
         .map(|&i| (labels[i].as_str(), values[i]))
         .collect();
-    let other: f64 = (0..labels.len())
-        .filter(|i| !rows.contains(i))
-        .map(|i| values[i])
-        .sum();
+    // The rest of the rows, past the cached groups too.
+    let shown: f64 = slices.iter().map(|&(_, v)| v).filter(|v| v.is_finite()).sum();
+    let other: f64 = (total - shown).max(0.0);
     if other > 0.0 {
         slices.push(("Other", other));
     }
@@ -1162,6 +1197,8 @@ pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, style: &Style) -> S
 
     let (width, height): (f64, f64) = style.size.unwrap_or((WIDTH, HEIGHT));
     let (sx, sy): (f64, f64) = (width / WIDTH, height / HEIGHT);
+    // A long legend (`.top(n)` past 10) grows the card, not the pie.
+    let height: f64 = height.max(140.0 * sy + slices.len() as f64 * 28.0 + 16.0);
     let (cx, cy, r): (f64, f64, f64) = (250.0 * sx, 270.0 * sy, 130.0 * sx.min(sy));
     let title: String = texts.title(style);
     let subtitle: &str = texts.subtitle(style);
@@ -1233,7 +1270,7 @@ mod tests {
         let spec: BarSpec = BarSpec::new("c", "", "", "").unwrap();
         // scipy.stats.entropy([3, 1]) = 0.5623
         assert_eq!(
-            bar_texts(&spec, Some(&stats), 2).subtitle,
+            bar_texts(&spec, Some(&stats), 2, 6).subtitle,
             "unique=2,  mode='a' (75%),  entropy=0.56,  n=4,  nulls=2"
         );
     }

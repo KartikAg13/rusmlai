@@ -9,7 +9,7 @@ use crate::{
     dataset::Dataset,
     error::OrFatal,
     metadata::models::CachedRun,
-    models::{Model, ModelError, Regressor, numeric_target},
+    models::{Model, ModelError, Regressor, check, numeric_target, rule},
     preprocess::one_of,
     utils::col,
 };
@@ -62,7 +62,7 @@ pub struct DummyRegressor {
     quantile: Option<f64>,
     /// The value predicted for every row, learned by `fit`.
     pub constant_: Option<f64>,
-    target: String,
+    target: Option<String>,
     run: Option<CachedRun>,
     /// ½ · mean squared error on the training rows, for the journal.
     loss: Option<f64>,
@@ -75,7 +75,7 @@ impl Default for DummyRegressor {
             constant: None,
             quantile: None,
             constant_: None,
-            target: String::new(),
+            target: None,
             run: None,
             loss: None,
         }
@@ -99,14 +99,7 @@ impl DummyRegressor {
     /// The quantile that `strategy("quantile")` predicts, from 0 (the min) to 1 (the max).
     #[track_caller]
     pub fn quantile(mut self, quantile: f64) -> Self {
-        if !(0.0..=1.0).contains(&quantile) {
-            Err::<(), ModelError>(ModelError::InvalidSetting {
-                setting: "quantile",
-                value: quantile.to_string(),
-                expected: "a number from 0 to 1",
-            })
-            .or_fatal();
-        }
+        check((0.0..=1.0).contains(&quantile), "quantile", quantile, "a number from 0 to 1");
         self.quantile = Some(quantile);
         self
     }
@@ -114,14 +107,7 @@ impl DummyRegressor {
     /// The value `strategy("constant")` predicts: a finite number, as in scikit-learn.
     #[track_caller]
     pub fn constant(mut self, value: f64) -> Self {
-        if !value.is_finite() {
-            Err::<(), ModelError>(ModelError::InvalidSetting {
-                setting: "constant",
-                value: value.to_string(),
-                expected: "a finite number",
-            })
-            .or_fatal();
-        }
+        check(value.is_finite(), "constant", value, "a finite number");
         self.constant = Some(value);
         self
     }
@@ -129,7 +115,7 @@ impl DummyRegressor {
 
 impl Model for DummyRegressor {
     fn target(&self) -> Option<&str> {
-        (!self.target.is_empty()).then_some(self.target.as_str())
+        self.target.as_deref()
     }
 
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
@@ -159,7 +145,7 @@ impl Model for DummyRegressor {
         // One row has no sample variance (NaN) and a population variance of 0.
         let variance: f64 = if n > 1.0 { stats.variance * (n - 1.0) / n } else { 0.0 };
         self.loss = Some(0.5 * (variance + (stats.mean - value).powi(2)));
-        self.target = target.into();
+        self.target = Some(target.into());
         Ok(())
     }
 
@@ -168,17 +154,25 @@ impl Model for DummyRegressor {
     }
 
     fn learned(&self) -> Value {
-        json!({ "constant_": self.constant_ })
+        // serde_json writes inf and NaN as `null`, which reads back as no loss: as text instead.
+        let loss: Option<Value> = self.loss.map(|l| if l.is_finite() { json!(l) } else { json!(l.to_string()) });
+        json!({ "constant_": self.constant_, "loss_": loss })
     }
 
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct Params {
             strategy: String,
             constant: Option<f64>,
             quantile: Option<f64>,
         }
         let p: Params = serde_json::from_value(params)?;
+        // The setters' checks, as errors.
+        one_of("strategy", &p.strategy, &["mean", "median", "quantile", "constant"])?;
+        let (q, c): (f64, f64) = (p.quantile.unwrap_or(0.5), p.constant.unwrap_or(0.0));
+        rule((0.0..=1.0).contains(&q), "quantile", q, "a number from 0 to 1")?;
+        rule(c.is_finite(), "constant", c, "a finite number")?;
         (self.strategy, self.constant, self.quantile) = (p.strategy, p.constant, p.quantile);
         Ok(())
     }
@@ -195,12 +189,15 @@ impl Model for DummyRegressor {
         #[derive(serde::Deserialize)]
         struct Learned {
             constant_: Option<f64>,
+            // A record from before 2026-12-09 has none: no loss, never the last fit's.
+            #[serde(default)]
+            loss_: Option<Value>,
         }
-        let constant: f64 = serde_json::from_value::<Learned>(learned)?
-            .constant_
-            .ok_or_else(|| crate::models::bad_learned("constant_ is null".into()))?;
-        self.constant_ = Some(constant);
-        self.target = target.into();
+        let learned: Learned = serde_json::from_value(learned)?;
+        let constant: f64 = learned.constant_.ok_or_else(|| crate::models::bad_learned("constant_ is null".into()))?;
+        let loss: Option<f64> = learned.loss_.and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
+        (self.constant_, self.loss) = (Some(constant), loss);
+        self.target = Some(target.into());
         Ok(())
     }
 
@@ -222,7 +219,7 @@ impl Regressor for DummyRegressor {
         let value: f64 = self.constant_.ok_or(ModelError::NotFitted {
             model: "DummyRegressor",
         })?;
-        let target: &str = self.target.as_str();
+        let target: &str = self.target.as_deref().unwrap_or_default();
         Ok(Float64Chunked::full(target.into(), value, dataset.height()).into_series())
     }
 }

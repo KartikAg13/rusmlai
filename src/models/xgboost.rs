@@ -32,6 +32,7 @@ use crate::models::{above_zero, at_least_zero, share};
 
 /// XGBoost's settings, with its names and defaults (xgboost 3.4).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)] // a misspelled setting is an error, never ignored
 pub(crate) struct XgbParams {
     objective: String,
     n_estimators: usize,
@@ -135,7 +136,10 @@ impl Library for XgbParams {
         rule(base.is_finite(), "base_score", base, "a finite number")?;
         above_zero("scale_pos_weight", self.scale_pos_weight)?;
         rule((2..=65_536).contains(&self.max_bin), "max_bin", self.max_bin, "2 to 65,536")?;
-        above_zero("huber_slope", self.huber_slope)?;
+        // XGBoost parses its float settings as float32 and refuses one past its normal range
+        // ("Out of range value for huber_slope"): a slope of 1e-200 made every hessian 0.
+        let slope: f64 = self.huber_slope;
+        rule((f64::from(f32::MIN_POSITIVE)..=f64::from(f32::MAX)).contains(&slope), "huber_slope", slope, "a number from 1.2e-38 to 3.4e38 (float32's), as XGBoost reads it")?;
         let alpha: f64 = self.quantile_alpha;
         rule(alpha > 0.0 && alpha < 1.0, "quantile_alpha", alpha, "a number above 0 and below 1")?;
         let power: f64 = self.tweedie_variance_power;
@@ -155,9 +159,9 @@ impl Library for XgbParams {
                 ..Step::new(self.reg_lambda, self.learning_rate)
             },
             max_depth: (self.max_depth > 0).then_some(self.max_depth),
-            // ponytail: "depthwise" with a leaf limit grows best leaf first, as "lossguide"
-            // does; XGBoost then splits by depth. A depth-ordered queue if anyone needs it.
+            // "depthwise" with a leaf limit splits the shallowest leaf first, as XGBoost does.
             max_leaf_nodes: leaves,
+            depth_wise: self.grow_policy == "depthwise",
             min_samples_leaf: 1,
             max_features: 1.0,
             by_tree: self.colsample_bytree,
@@ -177,9 +181,15 @@ impl Library for XgbParams {
         }
     }
 
+    /// The library reads every feature as float32.
+    fn float32(&self) -> bool {
+        true
+    }
+
     fn max_bins(&self) -> usize {
-        // One bucket holds the missing values.
-        self.max_bin - 1
+        // XGBoost's `max_bin` value bins, missing values aside (max_bin 2: one split point);
+        // two-byte codes hold 65,535 and the missing code.
+        self.max_bin.min(65_535)
     }
 
     fn categorical(&self, dataset: &Dataset, target: &str) -> Result<Vec<String>, ModelError> {
@@ -192,6 +202,10 @@ impl Library for XgbParams {
             value: self.objective.clone(),
             expected,
         };
+        // XGBoost reads the target as float32: "Label contains NaN, infinity or a value too large".
+        if let Some(v) = y.iter().find(|v| !(**v as f32).is_finite()) {
+            return Err(ModelError::InvalidSetting { setting: "target", value: v.to_string(), expected: "values within ±3.4e38, which XGBoost's float32 holds" });
+        }
         Ok(match self.objective.as_str() {
             "reg:squarederror" => Loss::Squared(y),
             "reg:absoluteerror" => Loss::XgbAbsolute(y),
@@ -208,16 +222,18 @@ impl Library for XgbParams {
                     expected: "a number above 0 for \"reg:gamma\", as in XGBoost",
                 });
             }
-            "reg:gamma" if y.iter().all(|v| *v > 0.0) => Loss::Gamma(y),
-            "reg:gamma" => return Err(refuse("\"reg:gamma\" only with a target above 0 in every row")),
+            // Above 0 as float32: 1e-50 is 0 there, and XGBoost refuses its start.
+            "reg:gamma" if y.iter().all(|v| *v as f32 > 0.0) => Loss::Gamma(y),
+            "reg:gamma" => return Err(refuse("\"reg:gamma\" only with a target above 0 in every row (as float32: from 1e-45)")),
             "reg:tweedie" if y.iter().all(|v| *v >= 0.0) => Loss::Tweedie(y, self.tweedie_variance_power),
             "reg:tweedie" => return Err(refuse("\"reg:tweedie\" only with a target of 0 or more")),
             _ => return Err(refuse(REGRESSION)),
         })
     }
 
-    fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
-        if self.objective == "binary:logistic" && self.base_score.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
+    fn classification<'a>(&self, y: &'a [u32], classes: usize, _train: usize) -> Result<Loss<'a>, ModelError> {
+        // Past two classes the objective is the softmax, whose probabilities no `base_score` moves.
+        if self.objective == "binary:logistic" && classes <= 2 && self.base_score.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
             return Err(ModelError::InvalidSetting {
                 setting: "base_score",
                 value: self.base_score.unwrap_or_default().to_string(),
@@ -227,6 +243,12 @@ impl Library for XgbParams {
         match (self.objective.as_str(), classes) {
             // One class boosts as two, as XGBoost's wrapper does.
             ("binary:logistic", 1 | 2) => Ok(Loss::Binary(y, [1.0, self.scale_pos_weight])),
+            // XGBoost refuses a softmax over fewer than three classes.
+            ("multi:softprob" | "multi:softmax", 1 | 2) => Err(ModelError::InvalidSetting {
+                setting: "objective",
+                value: format!("{} with {classes} classes", self.objective),
+                expected: "\"binary:logistic\" for one or two classes, as in XGBoost",
+            }),
             // Like XGBoost's scikit-learn wrapper: more than two classes take softprob.
             ("binary:logistic" | "multi:softprob" | "multi:softmax", k) => Ok(Loss::Classes(y, k, 2.0)),
             _ => Err(ModelError::InvalidSetting {
@@ -389,8 +411,8 @@ macro_rules! xgb_settings {
                 self
             }
 
-            /// The most buckets per feature, 2 to 65,536. Default 256; rusmlai keeps one of
-            /// them for the missing values, so 256 gives 255 buckets of values.
+            /// The most buckets of values per feature, 2 to 65,536, as XGBoost's (missing
+            /// values have their own). Default 256. Past 65,535, 65,535.
             #[track_caller]
             pub fn max_bin(mut self, max_bin: usize) -> Self {
                 self.params.max_bin = max_bin;
@@ -420,8 +442,8 @@ boosted_model! {
     /// XGBoost settings with no setter: `n_jobs`, `device`, `tree_method` (always `"hist"`),
     /// `verbosity`, `validate_parameters`, `callbacks`, `importance_type`, `missing` (NaN and
     /// nulls are missing), `eval_metric`. Not yet: `booster="dart"`, `monotone_constraints`, `interaction_constraints`,
-    /// XGBoost's own split of categories (a text column is split as LightGBM splits it) and a
-    /// depth-wise order for `max_leaves`. `"reg:absoluteerror"` and `"reg:quantileerror"` are
+    /// XGBoost's own split of categories (a text column is split as LightGBM splits it).
+    /// `"reg:absoluteerror"` and `"reg:quantileerror"` are
     /// XGBoost 3's smooth surrogates, whose hessian falls as the residual grows, with Newton
     /// leaves (XGBoost 2 took the median or the quantile of each leaf's residuals).
     ///
@@ -642,6 +664,7 @@ macro_rules! xgb_export {
                     trees: &self.estimators_,
                     baseline: &self.baseline,
                     names: &self.feature_names_in_,
+                    categorical: &self.is_categorical_,
                     objective: &self.params.objective,
                     settings: serde_json::to_value(&self.params)?,
                 };

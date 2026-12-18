@@ -184,7 +184,7 @@ if (
 ) {
   document.documentElement.classList.add("js-io");
   const revealTargets = document.querySelectorAll(
-    ".section > h2, .section > p, .sub-card, .table-wrap, .gallery figure, .split > div, .doc-section > h2, .doc-section > h3, .doc-section > pre, .doc-section > .note, .doc-section > .callout, .doc-section > details.ref-panel, .doc-section > .code-tabs, figure.chart-figure",
+    ".section > h2, .section > p, .sub-card, .table-wrap, .gallery figure, .split > div, .doc-section > h2, .doc-section > h3, .doc-section > pre, .doc-section > .code-pair, .doc-section > .morph, .doc-section > .note, .doc-section > .callout, .doc-section > details.ref-panel, .doc-section > .code-tabs, figure.chart-figure",
   );
   const fillTargets = document.querySelectorAll(".speed .fill");
 
@@ -396,12 +396,12 @@ if (cell) {
       status.textContent = "read_csv: parsing 630,000 rows…";
       setTimeout(() => {
         status.innerHTML =
-          "<b>120 ms</b> read_csv parsed 630,000 rows, computed stats for 13 columns and saved them to metadata/train.json. count() drew from those stats.";
+          "<b>read_csv</b> parsed 630,000 rows, computed stats for 13 columns and saved them to metadata/train.json. count() drew from those stats.";
       }, 120);
       grow(120, 70, 700);
     } else {
       status.innerHTML =
-        "<b>62 ms</b> read_csv parsed the file and loaded the stats from metadata/train.json in 21 µs. Nothing was computed again.";
+        "<b>read_csv</b> parsed the file and loaded the stats from metadata/train.json. Nothing was computed again.";
       grow(0, 0, 220);
     }
   };
@@ -431,13 +431,17 @@ const NOTE_COLORS = [
   ["c7", "Plum", "#ffffff"],
   ["c8", "Sage", "#15171c"],
 ];
-const blankNote = (i) => ({ title: "", text: "", color: NOTE_COLORS[i % 8][0] });
+const MAX_NOTES = 50;
+// An id per note: another tab may delete or add notes before this one, so an index would point at the wrong one.
+const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+const blankNote = (i) => ({ id: newId(), title: "", text: "", color: NOTE_COLORS[i % 8][0] });
 const isEmptyNote = (note) => !note.title.trim() && !note.text.trim();
 
 function tidyNotes(list) {
   const notes = list.slice();
   while (notes.length > 3 && isEmptyNote(notes.at(-1)) && isEmptyNote(notes.at(-2))) notes.pop();
-  if (notes.length && !isEmptyNote(notes.at(-1))) notes.push(blankNote(notes.length));
+  // Never past what loadNotes reads back: a 51st note was saved and then dropped.
+  if (notes.length && notes.length < MAX_NOTES && !isEmptyNote(notes.at(-1))) notes.push(blankNote(notes.length));
   while (notes.length < 3) notes.push(blankNote(notes.length));
   return notes;
 }
@@ -447,13 +451,19 @@ function loadNotes() {
     const saved = JSON.parse(localStorage.getItem(NOTE_KEY) || "[]");
     if (!Array.isArray(saved)) return tidyNotes([]);
     const ids = NOTE_COLORS.map(([id]) => id);
-    return tidyNotes(
-      saved.slice(0, 50).map((note, i) => ({
-        title: typeof note?.title === "string" ? note.title.slice(0, 40) : "",
-        text: typeof note?.text === "string" ? note.text.slice(0, 1000) : "",
-        color: ids.includes(note?.color) ? note.color : blankNote(i).color,
-      })),
-    );
+    const kept = saved.slice(0, MAX_NOTES);
+    const loaded = kept.map((note, i) => ({
+      id: typeof note?.id === "string" ? note.id : newId(),
+      title: typeof note?.title === "string" ? note.title.slice(0, 40) : "",
+      text: typeof note?.text === "string" ? note.text.slice(0, 1000) : "",
+      color: ids.includes(note?.color) ? note.color : blankNote(i).color,
+    }));
+    // Notes saved before ids existed get theirs now and keep them: a new id on every read would
+    // make an edit look like a note that another tab deleted.
+    // The blank notes tidyNotes adds too, or each read would give them new ids.
+    const tidy = tidyNotes(loaded);
+    if (kept.length && (tidy.length !== kept.length || kept.some((note) => typeof note?.id !== "string"))) saveNotes(tidy);
+    return tidy;
   } catch {
     return tidyNotes([]);
   }
@@ -576,9 +586,31 @@ function renderNotes() {
   });
 }
 
+// What is saved now, which another tab may have changed since this one loaded (the notes in
+// memory when nothing is saved or storage is blocked).
+function freshNotes() {
+  try {
+    return localStorage.getItem(NOTE_KEY) === null ? notes : loadNotes();
+  } catch {
+    return notes;
+  }
+}
+
+// The place of note `i` of this tab in the saved list, which another tab may have reordered:
+// a note deleted there is added again at the end, so what is being typed is not lost.
+function placeOf(i, list) {
+  const at = list.findIndex((note) => note.id === notes[i]?.id);
+  if (at >= 0) return at;
+  if (list.length >= MAX_NOTES && isEmptyNote(list.at(-1))) list.pop(); // room, or loadNotes drops it
+  list.push(notes[i] ?? blankNote(list.length));
+  return list.length - 1;
+}
+
 function updateNote(i, patch) {
-  const list = notes.slice();
-  list[i] = { ...list[i], ...patch };
+  const list = freshNotes().slice();
+  const at = placeOf(i, list);
+  if (openNote === i) openNote = at;
+  list[at] = { ...list[at], ...patch };
   notes = tidyNotes(list);
   noteStatus = saveNotes(notes);
   confirmDelete = false;
@@ -591,8 +623,9 @@ function deleteNote(i) {
     renderNotes();
     return;
   }
-  const list = notes.slice();
-  list.splice(i, 1);
+  const list = freshNotes().slice();
+  const at = list.findIndex((note) => note.id === notes[i]?.id);
+  if (at >= 0) list.splice(at, 1);
   notes = tidyNotes(list);
   noteStatus = saveNotes(notes);
   closeNote();
@@ -608,10 +641,139 @@ function closeNote() {
 }
 
 addEventListener("storage", (event) => {
-  if (event.key === NOTE_KEY && openNote < 0) {
+  if (event.key === NOTE_KEY) {
+    // Every keystroke is saved already, so an open editor can close: its index may be another
+    // note's now (a note deleted or added in the other tab).
     notes = loadNotes();
-    renderNotes();
+    if (openNote >= 0) closeNote();
+    else renderNotes();
   }
 });
 
 renderNotes();
+
+// Rust / Python switch: each Rust example has a Python twin (pre.py) right after it. The header
+// switch and the small bar on every pair set the same choice, so every example follows it.
+const LANG_KEY = "rusmlai-lang";
+function setLang(lang, persist) {
+  document.documentElement.dataset.lang = lang;
+  for (const b of document.querySelectorAll(".lang-toggle button, .lang-seg button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(LANG_KEY, lang);
+    } catch {
+      // Ignore blocked storage
+    }
+  }
+}
+
+for (const py of document.querySelectorAll("pre.py")) {
+  const rust = py.previousElementSibling;
+  if (rust?.tagName !== "PRE") continue;
+  const pair = document.createElement("div");
+  pair.className = "code-pair";
+  pair.innerHTML =
+    '<div class="code-pair-bar"><span class="lang-seg" role="group" aria-label="Language of the examples">' +
+    '<button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button></span></div>';
+  rust.before(pair);
+  pair.append(rust, py);
+}
+
+const headerControls = document.querySelector(".header-controls");
+if (headerControls && document.querySelector("pre.py")) {
+  const group = document.createElement("div");
+  group.className = "lang-toggle";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Language of the examples");
+  group.title = "Show every example in Rust or as the pandas / scikit-learn / seaborn version";
+  group.innerHTML =
+    '<button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>';
+  headerControls.prepend(group);
+}
+setLang(document.documentElement.dataset.lang === "python" ? "python" : "rust", false);
+
+document.addEventListener("click", (event) => {
+  const b = event.target.closest(".lang-toggle button, .lang-seg button");
+  if (!b || b.dataset.lang === document.documentElement.dataset.lang) return;
+  // Keep the block that was clicked where it is: blocks above it change height.
+  const anchor = b.closest(".code-pair");
+  const before = anchor?.getBoundingClientRect().top;
+  setLang(b.dataset.lang, true);
+  if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
+});
+
+// Charts: each starts as an <img>; near the viewport it becomes the inline SVG, whose marks carry
+// their value (the library's <title>), shown in a tooltip as in a notebook.
+const chartTip = document.createElement("div");
+chartTip.className = "chart-tip";
+chartTip.setAttribute("aria-hidden", "true");
+document.body.append(chartTip);
+
+async function inlineChart(img) {
+  try {
+    const response = await fetch(img.currentSrc || img.src);
+    if (!response.ok) return;
+    const svg = new DOMParser().parseFromString(await response.text(), "image/svg+xml").documentElement;
+    if (svg.nodeName !== "svg") return;
+    for (const title of svg.querySelectorAll("title")) {
+      title.parentElement.dataset.tip = title.textContent;
+      title.remove();
+    }
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", img.alt);
+    svg.classList.add("chart-svg");
+    img.replaceWith(document.importNode(svg, true));
+  } catch {
+    // Keep the image: no hover, same picture (file:// pages can't fetch)
+  }
+}
+
+const chartImages = document.querySelectorAll("figure.chart > img");
+if (chartImages.length && "IntersectionObserver" in window) {
+  const chartObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        chartObserver.unobserve(entry.target);
+        inlineChart(entry.target);
+      }
+    },
+    { rootMargin: "300px 0px" },
+  );
+  for (const img of chartImages) chartObserver.observe(img);
+}
+
+let hotMark = null;
+function showTip(event) {
+  const mark = event.target.closest?.(".chart-svg [data-tip]") ?? null;
+  if (mark !== hotMark) {
+    hotMark?.classList.remove("hot");
+    hotMark?.closest(".chart-svg")?.classList.remove("hovering");
+    hotMark = mark;
+    chartTip.classList.toggle("on", !!mark);
+    if (!mark) return;
+    mark.classList.add("hot");
+    mark.closest(".chart-svg").classList.add("hovering");
+    chartTip.textContent = mark.dataset.tip;
+  }
+  if (!mark) return;
+  const half = chartTip.offsetWidth / 2 + 8;
+  chartTip.style.left = `${Math.min(Math.max(event.clientX, half), innerWidth - half)}px`;
+  chartTip.style.top = `${event.clientY}px`;
+  chartTip.classList.toggle("below", event.clientY < chartTip.offsetHeight + 24);
+}
+document.addEventListener("pointermove", showTip, { passive: true });
+document.addEventListener("pointerdown", showTip, { passive: true });
+addEventListener("scroll", () => hotMark && showTip({ target: document.body }), { passive: true });
+
+// Phone tables stack each row as a card: label every cell with its column's heading (style.css)
+for (const table of document.querySelectorAll(".table-wrap table, table.names")) {
+  const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+  for (const row of table.querySelectorAll("tbody tr")) {
+    [...row.children].forEach((cell, i) => heads[i] && cell.setAttribute("data-label", heads[i]));
+  }
+}

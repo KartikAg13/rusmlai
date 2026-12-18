@@ -346,30 +346,52 @@ pub(crate) fn y_tick(svg: &mut String, theme: &Theme, label: &str, x: f64, y: f6
 pub(crate) fn format_value(v: f64) -> String {
     if v.is_nan() {
         "nan".to_string()
-    } else if v.is_infinite() || v.abs() >= 1e15 {
-        format!("{v:.2e}") // `as i64` below saturates past 9.2e18
+    } else if v.is_infinite() || v.abs() >= 1e15 || (v != 0.0 && v.abs() < 0.01) {
+        // `as i64` below saturates past 9.2e18; a small value goes here before the rounding
+        // below, which made 1e-11 a 0.
+        format!("{v:.2e}")
     } else if (v - v.round()).abs() < 1e-9 {
         format!("{}", v.round() as i64)
-    } else if v.abs() < 0.01 {
-        format!("{v:.2e}")
     } else {
         format!("{v:.2}")
     }
 }
 
-/// Axis ticks: like `format_value`, with one decimal from 100 up.
-pub(crate) fn format_tick(v: f64) -> String {
-    if v.abs() >= 100.0 && (v - v.round()).abs() >= 1e-9 {
-        format!("{v:.1}")
-    } else {
+/// Axis ticks `step` apart: like `format_value`, with as many digits as the step needs, so two
+/// ticks never print alike (100.002 and 100.004 were both "100.0").
+pub(crate) fn format_tick(v: f64, step: f64) -> String {
+    let v: f64 = v + 0.0; // -0.0 prints as 0
+    let place: i32 = (step.abs().log10() + 1e-9).floor() as i32; // the step's leading digit
+    // A step of 0 (a subnormal span) puts the place at i32::MIN, which `-` overflows.
+    let decimals: usize = place.saturating_neg().clamp(0, 17) as usize;
+    if !v.is_finite() || !step.is_finite() || step <= 0.0 {
         format_value(v)
+    } else if v == 0.0 && step < 0.01 {
+        "0".into() // its neighbours print in e-notation; 17 zeros overflowed the margin
+    } else if v != 0.0 && (v.abs() >= 1e15 || v.abs() < 0.01) {
+        let digits: usize = ((v.abs().log10().floor() as i32) - place).clamp(2, 15) as usize;
+        format!("{v:.digits$e}")
+    } else if decimals == 0 || (decimals <= 2 && v.abs() < 100.0) {
+        format_value(v)
+    } else {
+        format!("{v:.decimals$}")
     }
 }
 
-fn nice_step(span: f64, target_ticks: usize) -> f64 {
+/// (hi − v) / (hi − lo), the share of the axis below `hi`, with `lo ≤ v ≤ hi`. The share comes
+/// before the pixels: [-1e307, 1e307] times 300 px is inf. In halves when hi − lo itself
+/// overflows (±1e308); not in halves otherwise, where 5e-324 · 0.5 is 0.
+fn share_below(hi: f64, v: f64, lo: f64) -> f64 {
+    let span: f64 = hi - lo;
+    if span.is_finite() { (hi - v) / span } else { (hi * 0.5 - v * 0.5) / (hi * 0.5 - lo * 0.5) }
+}
+
+pub(crate) fn nice_step(span: f64, target_ticks: usize) -> f64 {
     if !span.is_finite() || span <= 0.0 {
         return 1.0;
     }
+    // A subnormal span: worked in at 2^600 times its size, or `span / 4` is 0 and its log is -inf.
+    let (span, down): (f64, f64) = if span < 1e-290 { (span * 2f64.powi(600), 2f64.powi(-600)) } else { (span, 1.0) };
     let rough: f64 = span / target_ticks as f64;
     let magnitude: f64 = 10f64.powi(rough.log10().floor() as i32);
     let nice: f64 = match rough / magnitude {
@@ -378,7 +400,7 @@ fn nice_step(span: f64, target_ticks: usize) -> f64 {
         r if r > 1.0 => 2.0,
         _ => 1.0,
     };
-    nice * magnitude
+    (nice * magnitude * down).max(f64::from_bits(1))
 }
 
 /// About `target` round tick values inside [lo, hi] (for small panels that draw their own axes).
@@ -392,16 +414,16 @@ fn multiples(lo: f64, hi: f64, step: f64) -> Vec<f64> {
     let first: f64 = (lo / step).ceil();
     let mut ticks: Vec<f64> = (0..50)
         .map(|k| (first + f64::from(k)) * step)
-        .take_while(|t| *t <= hi + step * 1e-9)
+        .take_while(|t| t.is_finite() && *t <= hi + step * 1e-9) // `.xlim(0, f64::MAX)` reached inf
         .collect();
     ticks.dedup(); // equal when the step is below the precision of lo
     ticks
 }
 
 /// `hi`, or a little above `lo` for an empty range (a constant column), so no scale divides by 0.
-/// `lo + 1.0` alone equals `lo` past 2^53.
+/// `lo + 1.0` alone equals `lo` past 2^53. A range of 2e-11 is a range, not a constant.
 fn top_of(lo: f64, hi: f64) -> f64 {
-    if hi - lo > 1e-9 {
+    if hi > lo {
         hi
     } else {
         lo + lo.abs().max(1e9) * 1e-9
@@ -437,10 +459,26 @@ impl YScale {
         }
     }
 
+    /// Whether `v` is on the axis: a reference line off it (past `.ylim`) is not drawn.
+    pub(crate) fn holds(&self, v: f64) -> bool {
+        (self.lo..=self.hi).contains(&v)
+    }
+
+    /// The values the axis shows, bottom to top.
+    pub(crate) fn window(&self) -> (f64, f64) {
+        (self.lo, self.hi)
+    }
+
+    /// Whether [low, high] lies wholly past one end: a box drawn there sat flat on the edge.
+    pub(crate) fn misses(&self, low: f64, high: f64) -> bool {
+        high < self.lo || low > self.hi
+    }
+
     /// Pixel row of a value. Values outside `.ylim` stick to the edge.
     pub(crate) fn y(&self, v: f64) -> f64 {
         let usable: f64 = (self.height - HEADROOM).max(1.0);
-        self.top + HEADROOM + usable * (self.hi - v.clamp(self.lo, self.hi)) / (self.hi - self.lo)
+        let share: f64 = share_below(self.hi, v.clamp(self.lo, self.hi), self.lo);
+        self.top + HEADROOM + usable * share
     }
 
     /// Where bars start: 0, or the nearest edge when `.ylim` leaves 0 out.
@@ -478,10 +516,12 @@ impl YScale {
             } else {
                 (theme.grid, "1")
             };
-            let label: String = if t == self.lo || t == self.hi {
+            // An end off the grid in 2 decimals, unless the step is finer: then 100.001 and
+            // 100.004 would both print "100.00".
+            let label: String = if (t == self.lo || t == self.hi) && self.step >= 0.01 {
                 format_value(t)
             } else {
-                format_tick(t)
+                format_tick(t, self.step)
             };
             svg.push_str(&format!(
                 r##"<line x1="{left}" y1="{y}" x2="{right}" y2="{y}" stroke="{stroke}" stroke-width="{width}"/><text x="{}" y="{}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="end">{label}</text>"##,
@@ -557,9 +597,15 @@ impl XScale {
         }
     }
 
+    /// Whether `v` is on the axis: a reference line off it (past `.xlim`) is not drawn.
+    pub(crate) fn holds(&self, v: f64) -> bool {
+        (self.lo..=self.hi).contains(&v)
+    }
+
     /// Pixel column of a value. Values outside `.xlim` stick to the edge.
     pub(crate) fn x(&self, v: f64) -> f64 {
-        self.left + self.width * (v.clamp(self.lo, self.hi) - self.lo) / (self.hi - self.lo)
+        let share: f64 = 1.0 - share_below(self.hi, v.clamp(self.lo, self.hi), self.lo);
+        self.left + self.width * share
     }
 
     fn ticks(&self) -> Vec<f64> {
@@ -573,7 +619,7 @@ impl XScale {
                 r##"<text x="{}" y="{y}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="middle">{}</text>"##,
                 self.x(t),
                 theme.tick,
-                format_tick(t)
+                format_tick(t, self.step)
             ));
         }
     }
@@ -635,7 +681,7 @@ pub(crate) fn colorbar(
     }
     let span: f64 = hi - lo;
     let mut ticks: Vec<f64> = vec![lo];
-    if span > 1e-12 {
+    if span > 0.0 {
         let inside = |t: &f64| *t > lo + span * 0.06 && *t < hi - span * 0.06;
         ticks.extend(
             multiples(lo, hi, nice_step(span, 4))
@@ -645,7 +691,7 @@ pub(crate) fn colorbar(
         ticks.push(hi);
     }
     for t in ticks {
-        let y: f64 = if span > 1e-12 {
+        let y: f64 = if span > 0.0 {
             top + height * (hi - t) / span
         } else {
             top + height / 2.0
@@ -658,7 +704,7 @@ pub(crate) fn colorbar(
             x + w + 7.0,
             y + 4.0,
             theme.tick,
-            format_tick(t)
+            format_tick(t, nice_step(span, 4))
         ));
     }
 }
@@ -686,12 +732,14 @@ fn rgb(hex: &str) -> [f64; 3] {
 
 /// The lowest and highest finite value; (inf, -inf) when there is none.
 pub(crate) fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
-    values
+    let (lo, hi): (f64, f64) = values
         .filter(|v| v.is_finite())
         .map(|v| v.clamp(-BOUND, BOUND))
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
-        })
+        });
+    // No value: matplotlib's empty axis, 0 to 1, never ±inf ticks and NaN places.
+    if lo > hi { (0.0, 1.0) } else { (lo, hi) }
 }
 
 /// Padding, card size and plot area shared by the charts. `legend_h` is the room a bottom
@@ -732,7 +780,7 @@ pub(crate) fn layout(
         right,
         top,
         plot_w,
-        plot_h: height - top - 70.0 - legend_h,
+        plot_h: (height - top - 70.0 - legend_h).max(1.0), // a tall legend never flips the plot
         width,
         height,
         legend_h,
@@ -784,7 +832,7 @@ pub(crate) fn range(style: &Style, values: impl Iterator<Item = f64>) -> (f64, f
 
 /// `.hline` lines across the plot.
 pub(crate) fn hlines(out: &mut String, theme: &Theme, style: &Style, scale: &YScale, l: &Layout) {
-    for (v, label) in &style.hlines {
+    for (v, label) in style.hlines.iter().filter(|(v, _)| scale.holds(*v)) {
         ref_line(
             out,
             theme,
@@ -878,10 +926,16 @@ pub(crate) fn pick(labels: &[String], style: &Style, keys: &[f64], top: usize) -
 /// `order` (names missing from `labels` are skipped), else every label in the stored order.
 pub(crate) fn ordered(labels: &[String], order: Option<&[String]>) -> Vec<usize> {
     match order {
-        Some(order) => order
-            .iter()
-            .filter_map(|name| labels.iter().position(|label| label == name))
-            .collect(),
+        Some(order) => {
+            // A name given twice counts once: a pie would count its slice twice.
+            let mut rows: Vec<usize> = Vec::new();
+            for i in order.iter().filter_map(|name| labels.iter().position(|label| label == name)) {
+                if !rows.contains(&i) {
+                    rows.push(i);
+                }
+            }
+            rows
+        }
         None => (0..labels.len()).collect(),
     }
 }

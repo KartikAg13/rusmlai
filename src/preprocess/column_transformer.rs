@@ -9,7 +9,7 @@ use crate::utils::col;
 use crate::{
     dataset::Dataset,
     error::OrFatal,
-    preprocess::{Exprs, PreprocessError, Transform, apply, identity, one_of},
+    preprocess::{Exprs, PreprocessError, Transform, apply, identity, no_infinity, one_of},
 };
 
 /// Runs a list of steps on chosen columns, joins the outputs, and can run more steps on them.
@@ -62,6 +62,10 @@ pub struct ColumnTransformer {
     passthrough: bool,
     plain_names: bool,
     input_columns: Vec<String>,
+    /// The hash of the rows a step trained its own (cross-fitted) output on, for a `Pipeline`'s
+    /// journal to know them again.
+    #[serde(default)]
+    crossfit: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -72,6 +76,14 @@ struct Add {
 }
 
 impl ColumnTransformer {
+    pub(crate) fn crossfit(&self) -> Option<&str> {
+        self.crossfit.as_deref()
+    }
+
+    pub(crate) fn set_crossfit(&mut self, hash: Option<String>) {
+        self.crossfit = hash;
+    }
+
     /// An empty column transformer.
     pub fn new() -> Self {
         Self::default()
@@ -116,26 +128,21 @@ impl ColumnTransformer {
 
     /// The expression of every output column, built from the `inputs` expressions.
     fn plan(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
-        self.plan_with(inputs, &[])
+        self.plan_with(inputs, &[], None)
     }
 
     /// [`Self::plan`], with each output `(add, name)` of `fitted` read from its [`hidden`]
     /// column instead.
-    fn plan_with(&self, inputs: &Exprs, fitted: &[(usize, String)]) -> Result<Exprs, PreprocessError> {
+    fn plan_with(&self, inputs: &Exprs, fitted: &[(usize, String)], data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
         let mut produced: Exprs = IndexMap::new();
         // What later adds read: earlier outputs leave the result, inputs leave the remainder.
         let (mut read_outputs, mut read_inputs): (HashSet<String>, HashSet<String>) =
             (HashSet::new(), HashSet::new());
         for (i, add) in self.adds.iter().enumerate() {
-            let x: Exprs = reads(add, inputs, &produced)?;
-            for name in x.keys() {
-                if produced.contains_key(name) {
-                    read_outputs.insert(name.clone());
-                } else {
-                    read_inputs.insert(name.clone());
-                }
-            }
-            for (name, mut expr) in run(add, x, self.plain_names)? {
+            let x: Exprs = reads(add, i == 0, inputs, &produced, &read_outputs)?;
+            taken_by(&x, &produced, &mut read_outputs);
+            read_inputs.extend(x.keys().filter(|name| !produced.contains_key(*name)).cloned());
+            for (name, mut expr) in run(add, x, self.plain_names, data)? {
                 if fitted.iter().any(|(a, n)| *a == i && *n == name) {
                     expr = col(hidden(i, &name));
                 }
@@ -162,18 +169,25 @@ impl ColumnTransformer {
         Ok(outputs)
     }
 
-    /// With plain names, two outputs can get one name, which scikit-learn refuses too.
+    /// Two outputs of one name, which scikit-learn refuses too: with plain names, or with
+    /// prefixed ones from two adds of one name, or a passed-through column named like an output
+    /// ("a" + "x" and a column "a__x").
     fn unique(&self, outputs: &Exprs, name: &str) -> Result<(), PreprocessError> {
-        if self.plain_names && outputs.contains_key(name) {
-            return Err(PreprocessError::InvalidOption {
+        if !outputs.contains_key(name) {
+            return Ok(());
+        }
+        Err(match self.plain_names {
+            true => PreprocessError::InvalidOption {
                 option: "verbose_feature_names_out",
                 value: "false".into(),
-                expected: format!(
-                    "true, or adds whose outputs have unique names: '{name}' comes out twice"
-                ),
-            });
-        }
-        Ok(())
+                expected: format!("true, or adds whose outputs have unique names: '{name}' comes out twice"),
+            },
+            false => PreprocessError::InvalidOption {
+                option: "add",
+                value: name.into(),
+                expected: format!("adds and columns whose names give unique outputs: '{name}' comes out twice (rename an add or a column)"),
+            },
+        })
     }
 }
 
@@ -183,13 +197,26 @@ impl ColumnTransformer {
     /// output, not `transform`'s, to the adds that read it, as a scikit-learn `Pipeline` gives
     /// `fit_transform`'s output to its next step. Returns `dataset` with those outputs as
     /// [`hidden`] columns, and which outputs they are; `None` when no step made its own.
+    /// A fit that fails leaves every add as it was: a refit whose second add refuses its data
+    /// must not keep the first add's new scale.
     fn fit_adds(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
+        let before: ColumnTransformer = self.clone();
+        let fitted = self.fit_adds_in_place(dataset, y);
+        if fitted.is_err() {
+            *self = before;
+        }
+        fitted
+    }
+
+    fn fit_adds_in_place(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
         let inputs: Exprs = identity(dataset);
         let mut produced: Exprs = IndexMap::new();
         let mut work: Option<Dataset> = None;
         let mut fitted: Fitted = Vec::new();
+        let mut taken: HashSet<String> = HashSet::new();
         for (i, add) in self.adds.iter_mut().enumerate() {
-            let x: Exprs = reads(add, &inputs, &produced)?;
+            let x: Exprs = reads(add, i == 0, &inputs, &produced, &taken)?;
+            taken_by(&x, &produced, &mut taken);
             let base: &Dataset = work.as_ref().unwrap_or(dataset);
             let mut data: Dataset = if x.keys().any(|name| produced.contains_key(name)) {
                 // Earlier outputs: computed here, their stats on first use.
@@ -220,7 +247,7 @@ impl ColumnTransformer {
                     data = step.try_transform(&data)?;
                 }
             }
-            let mut outputs: Exprs = run(add, x, self.plain_names)?;
+            let mut outputs: Exprs = run(add, x, self.plain_names, None)?;
             if let Some(trained) = trained {
                 let base: &Dataset = work.as_ref().unwrap_or(dataset);
                 let mut frame: DataFrame = base.dataframe().clone();
@@ -232,12 +259,21 @@ impl ColumnTransformer {
                 // `reshaped` keeps the CSV's path, so a `Pipeline`'s model still finds the model cache.
                 work = Some(base.reshaped(frame, |_| true));
             }
+            // With plain names, a step that rewrites an earlier output gives a new one.
+            for name in outputs.keys() {
+                taken.remove(name);
+            }
             produced.extend(outputs);
         }
         self.input_columns = dataset.columns();
         self.plan(&inputs)?; // names that clash fail here, not at transform
         Ok((work, fitted))
     }
+}
+
+/// Marks the earlier outputs (`produced`) that an add reads (`x`) as `taken`.
+fn taken_by(x: &Exprs, produced: &Exprs, taken: &mut HashSet<String>) {
+    taken.extend(x.keys().filter(|name| produced.contains_key(*name)).cloned());
 }
 
 /// The outputs `(add, name)` whose training rows' values a step made itself.
@@ -261,12 +297,35 @@ impl Transform for ColumnTransformer {
         let Some(work) = work else {
             return Ok(None);
         };
-        Ok(Some(apply(&work, &self.plan_with(&identity(dataset), &fitted)?)?))
+        Ok(Some(apply(&work, &self.plan_with(&identity(dataset), &fitted, None)?)?))
+    }
+
+    /// Every step's own input checks too, which `exprs` skips, each on what it reads: text
+    /// "inf" for a scaler, NaN for a `SimpleImputer` of another missing value, after a scaler
+    /// too.
+    fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
+        let outputs: Exprs = self.known_plan(&identity(dataset), Some(dataset))?;
+        no_infinity(dataset, &outputs, "ColumnTransformer", false)?;
+        apply(dataset, &outputs)
     }
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
+        self.known_plan(inputs, None)
+    }
+
+    /// Inside another `ColumnTransformer`: the checks of every step, as `try_transform` runs
+    /// them, on what this one reads.
+    fn check_input(&self, dataset: &Dataset, _: &[String]) -> Result<(), PreprocessError> {
+        let outputs: Exprs = self.known_plan(&identity(dataset), Some(dataset))?;
+        no_infinity(dataset, &outputs, "ColumnTransformer", false)
+    }
+}
+
+impl ColumnTransformer {
+    /// [`Transform::exprs`], with `data` to check each step's input against ([`run`]).
+    fn known_plan(&self, inputs: &Exprs, data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
         if self.input_columns.is_empty() {
-            return self.plan(inputs); // not fitted: the steps say so
+            return self.plan_with(inputs, &[], data); // not fitted: the steps say so
         }
         // The columns fit saw, like scikit-learn: `&[]` and the remainder never pick up a column
         // that only the new data has, for example the target in a test set. A column fit saw
@@ -287,19 +346,36 @@ impl Transform for ColumnTransformer {
                 None => {}
             }
         }
-        self.plan(&known)
+        self.plan_with(&known, &[], data)
     }
 }
 
-/// The columns `add` reads, each as an input column or an earlier output.
-fn reads(add: &Add, inputs: &Exprs, produced: &Exprs) -> Result<Exprs, PreprocessError> {
+/// The columns `add` reads, each as an input column or an earlier output. `taken` are the
+/// earlier outputs that a later add read, which leave the result ([`taken_by`]).
+fn reads(add: &Add, first: bool, inputs: &Exprs, produced: &Exprs, taken: &HashSet<String>) -> Result<Exprs, PreprocessError> {
+    // `&[]` is every input for the first add, and after it the earlier outputs still in the
+    // result (none, when the adds before made no column), never the inputs again.
     if add.columns.is_empty() {
-        return Ok(if produced.is_empty() {
-            inputs
-        } else {
-            produced
+        let all: Exprs = match first {
+            true => inputs.clone(),
+            false => produced.iter().filter(|(name, _)| !taken.contains(*name)).map(|(n, x)| (n.clone(), x.clone())).collect(),
+        };
+        if all.is_empty() {
+            return Err(PreprocessError::InvalidOption {
+                option: "add",
+                value: add.name.clone(),
+                expected: "an add with a column to read: `&[]` reads the earlier outputs that no add took, and there are none".into(),
+            });
         }
-        .clone());
+        return Ok(all);
+    }
+    // scikit-learn: "Expected unique column names".
+    if let Some(name) = add.columns.iter().enumerate().find(|(i, n)| add.columns[..*i].contains(n)).map(|(_, n)| n) {
+        return Err(PreprocessError::InvalidOption {
+            option: "add",
+            value: format!("{} reads column '{name}' twice", add.name),
+            expected: "each column once".into(),
+        });
     }
     add.columns
         .iter()
@@ -336,9 +412,20 @@ fn reads(add: &Add, inputs: &Exprs, produced: &Exprs) -> Result<Exprs, Preproces
 
 /// Chains the steps of `add` on `x` and prefixes the outputs with the add's name, unless
 /// `plain_names`.
-fn run(add: &Add, x: Exprs, plain_names: bool) -> Result<Exprs, PreprocessError> {
+/// With `data` (a transform), each step first runs its own input checks on what it reads: the
+/// input columns themselves, or what the steps before made of them, computed here.
+// ponytail: a later step's input is computed once more for its check; check expressions in
+// place of a dataset if a long chain on a large table shows it.
+fn run(add: &Add, x: Exprs, plain_names: bool, data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
     let mut out: Exprs = x;
     for step in &add.steps {
+        if let Some(data) = data {
+            let names: Vec<String> = out.keys().cloned().collect();
+            match out.iter().all(|(name, expr)| *expr == col(name.as_str())) {
+                true => step.check_input(data, &names)?,
+                false => step.check_input(&apply(data, &out)?, &names)?,
+            }
+        }
         out = step.exprs(&out)?;
     }
     if plain_names {

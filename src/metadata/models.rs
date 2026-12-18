@@ -81,7 +81,7 @@ pub struct ScoreRecord {
 
 /// A curve read back with `null` as NaN: serde_json writes NaN and ±inf as `null`, and a line
 /// that doesn't parse would drop the whole run.
-fn nan_curve<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<f64>>, D::Error> {
+pub(crate) fn nan_curve<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<f64>>, D::Error> {
     let curve: Option<Vec<Option<f64>>> = Option::deserialize(d)?;
     Ok(curve.map(|c| c.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect()))
 }
@@ -149,10 +149,13 @@ impl ModelCache {
     /// Every record, oldest first. A missing file is empty; a line that doesn't parse (from an
     /// older version, or cut by a crash) is skipped.
     pub fn entries(&self) -> Vec<Entry> {
-        fs::read_to_string(&self.path)
-            .map(|text| {
-                text.lines()
-                    .filter_map(|line| serde_json::from_str(line).ok())
+        // As bytes: a line cut inside a multibyte character is not UTF-8, and would take every
+        // other line with it.
+        fs::read(&self.path)
+            .map(|bytes| {
+                bytes
+                    .split(|b| *b == b'\n')
+                    .filter_map(|line| serde_json::from_slice(line).ok())
                     .collect()
             })
             .unwrap_or_default()
@@ -170,6 +173,13 @@ impl ModelCache {
         self.learned_path(id).with_extension("bin")
     }
 
+    /// Where a `Pipeline` keeps the fitted preprocessing of its last fit with run `id`:
+    /// `{csv dir}/metadata/models/{id}.prep.json`. `None` for an id that is not 16 hex digits.
+    pub(crate) fn prep_path(&self, id: &str) -> Option<PathBuf> {
+        let hex: bool = id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        hex.then(|| self.learned_path(id).with_extension("prep.json"))
+    }
+
     /// What the run `id` learned, and its weights (empty without a weights file); `None` when
     /// the JSON file is missing or broken. An id is 16 hex digits: anything else (a tampered
     /// index line) is not a file name.
@@ -182,15 +192,19 @@ impl ModelCache {
     }
 
     /// Writes what `model`, the run `id`, learned: the JSON file, and the weights file when
-    /// the model writes weights. A failure is only a warning, like [`Self::append`].
-    fn save_learned<R: Model + ?Sized>(&self, id: &str, model: &R) {
-        let path: PathBuf = self.learned_path(id);
+    /// the model writes weights. A failure is only a warning, like [`Self::append`], and
+    /// leaves neither file: returns whether the run was kept.
+    fn save_learned<R: Model + ?Sized>(&self, id: &str, model: &R) -> bool {
+        let json: PathBuf = self.learned_path(id);
         let written: io::Result<()> = serde_json::to_vec(&model.learned())
             .map_err(io::Error::from)
-            .and_then(|bytes| write_cache(&path, &bytes));
+            .and_then(|bytes| write_cache(&json, &bytes));
         match written {
-            Ok(()) => print_saved(&path),
-            Err(e) => return warn(format_args!("could not write {}: {e}", path.display())),
+            Ok(()) => print_saved(&json),
+            Err(e) => {
+                warn(format_args!("could not write {}: {e}", json.display()));
+                return false;
+            }
         }
         let path: PathBuf = self.weights_path(id);
         let mut out: Limited = Limited {
@@ -200,26 +214,34 @@ impl ModelCache {
         };
         let written: io::Result<()> = model.write_weights(&mut out).and_then(|()| out.flush());
         match (written, out.file.is_some()) {
-            (Ok(()), true) => print_saved(&path),
-            (Ok(()), false) => {}
+            (Ok(()), true) => {
+                print_saved(&path);
+                true
+            }
+            (Ok(()), false) => true,
             (Err(e), _) => {
                 drop(out);
-                let _ = fs::remove_file(&path);
+                // Neither half of the run stays: a JSON file without its weights is no run.
+                let _ = fs::remove_file(&json);
+                let _ = fs::remove_file(&path); // the bytes written before the limit
                 warn(format_args!(
                     "{} was not kept in the model cache, so the same fit will train again: {e}",
                     model.name()
                 ));
+                false
             }
         }
     }
 
     /// The fit with this id, if one trained before. Only a line that holds the id is parsed.
     fn find(&self, id: &str) -> Option<FitRecord> {
-        let text: String = fs::read_to_string(&self.path).ok()?;
-        text.lines()
+        let bytes: Vec<u8> = fs::read(&self.path).ok()?;
+        let id_bytes: &[u8] = id.as_bytes();
+        bytes
+            .split(|b| *b == b'\n')
             .rev()
-            .filter(|line| line.contains(id))
-            .find_map(|line| match serde_json::from_str(line).ok()? {
+            .filter(|line| line.windows(id_bytes.len().max(1)).any(|w| w == id_bytes))
+            .find_map(|line| match serde_json::from_slice(line).ok()? {
                 Entry::Fit(fit) if fit.id == id => Some(fit),
                 _ => None,
             })
@@ -355,6 +377,15 @@ fn column_hash(column: &Column) -> Result<u64, ModelError> {
     let mut hash: u64 = mix(0, column.len() as u64);
     let dtype: &DataType = column.dtype();
     let series: &Series = column.as_materialized_series();
+    // A duration hashes as its count of time units (Polars casts none to text).
+    let physical: Series;
+    let (dtype, series): (&DataType, &Series) = match dtype {
+        DataType::Duration(_) => {
+            physical = series.to_physical_repr().into_owned();
+            (physical.dtype(), &physical)
+        }
+        _ => (dtype, series),
+    };
     if dtype.is_signed_integer() {
         let values: Series = series.cast(&DataType::Int64)?.rechunk();
         hash = hash_numbers(hash, values.i64()?, |v| integer_bits(i128::from(v)));
@@ -363,10 +394,10 @@ fn column_hash(column: &Column) -> Result<u64, ModelError> {
         hash = hash_numbers(hash, values.u64()?, |v| integer_bits(i128::from(v)));
     } else if dtype.is_primitive_numeric() || dtype.is_bool() {
         let values: Series = series.cast(&DataType::Float64)?.rechunk();
-        // +0.0 and -0.0 are the same number for a model.
-        hash = hash_numbers(hash, values.f64()?, |v| (v + 0.0).to_bits());
+        // +0.0 and -0.0 are the same number for a model, and so are every NaN's bits.
+        hash = hash_numbers(hash, values.f64()?, |v| if v.is_nan() { f64::NAN.to_bits() } else { (v + 0.0).to_bits() });
     } else {
-        let values = column.cast(&DataType::String)?;
+        let values = crate::utils::as_text(column)?;
         for value in values.str()?.iter() {
             let Some(text) = value else {
                 hash = mix(hash, NULL);
@@ -408,8 +439,20 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
 
 /// Bumped when a fit learns something else from the same settings and data (a fixed solver, a
 /// new hash), so that no cached run of the old code loads. 2: integers hashed exactly, the
-/// XGBoost L1 and quantile losses, float32 tree thresholds, `LinearRegression::tol`.
-const RUNS_VERSION: u32 = 2;
+/// XGBoost L1 and quantile losses, float32 tree thresholds, `LinearRegression::tol`. 3: XGBoost
+/// and CatBoost read features as float32, boosting thresholds between neighbouring floats,
+/// class weights below float32's range. 4: histogram boosting bins without the rows it holds
+/// out to stop early, and weighs an eval set's rows 1. 5: a tree with quantile buckets bins
+/// without its rows of weight 0 (a bag's trees). 6: linear rank per direction (`kept`), a
+/// regression tree's target less its rounded mean, two-row boosting nodes split as their
+/// library does, RidgeClassifier centred on weighted means, class weights scaled into float32. 7: XGBoost's depthwise policy with `max_leaves` splits by depth. 8 (2026-12-17):
+/// CatBoost's softmax hessian, weighted quantile buckets in units of the least weight, a warm
+/// logistic start that stalls starts cold, RidgeClassifier's weighted centre in two passes,
+/// RidgeCV's "gram" mode, boosting losses and quantiles past f64::MAX, Extra Trees' draws on ±1.5e308.
+/// 9 (2026-12-18): logistic Newton's start test with the decrement, RidgeCV's gram mode on
+/// K + 11ᵀ, a forest's out-of-bag sums less the offset, boosting gradients clamped to float32,
+/// CatBoost leaves past 1e150 dropped.
+const RUNS_VERSION: u32 = 9;
 
 /// The key of a fit: the rusmlai version and [`RUNS_VERSION`], the model, its settings, the
 /// target and its dtype, the features, the data, and where a warm start begins. The data hash
@@ -441,7 +484,8 @@ pub(crate) fn fit<R: Model + ?Sized>(
     dataset: &Dataset,
     target: &str,
 ) -> Result<(), ModelError> {
-    let reduced: Option<Dataset> = crate::models::trainable(dataset, target)?;
+    // A model that picks its own columns (a bag of pipelines) gets them all.
+    let reduced: Option<Dataset> = crate::models::trainable_for(model, dataset, target)?;
     let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
     let Some(cache) = ModelCache::of(dataset) else {
         model.set_run(None);
@@ -452,6 +496,19 @@ pub(crate) fn fit<R: Model + ?Sized>(
         .into_iter()
         .filter(|c| c != target)
         .collect();
+    // Each feature's type is in the key: a duration of the same counts as an integer column
+    // hashes alike, and a fresh fit refuses it. So is its role for a model that leaves columns
+    // out by role inside its own fit (a bag of pipelines): no role change reuses a stale run.
+    let picks: bool = model.picks_columns();
+    if picks {
+        dataset.try_fill_stats()?;
+    }
+    let mut keyed: Vec<String> = Vec::new();
+    for feature in &features {
+        let dtype: &DataType = dataset.column(feature)?.dtype();
+        let role: &str = if picks { dataset.try_column_info(feature)?.role().as_str() } else { "" };
+        keyed.push(format!("{feature}\0{dtype}\0{role}"));
+    }
     let data: String = data_hash(dataset)?;
     let (name, params) = (model.name(), model.params());
     let dtype: DataType = dataset.column(target)?.dtype().clone();
@@ -462,7 +519,7 @@ pub(crate) fn fit<R: Model + ?Sized>(
     } else {
         String::new()
     };
-    let id: String = run_id(name, &params, (target, &dtype), &features, &data, &start);
+    let id: String = run_id(name, &params, (target, &dtype), &keyed, &data, &start);
     if cache.find(&id).is_some()
         && let Some((learned, weights)) = cache.learned(&id)
         && model.try_load(learned, &weights, target).is_ok()
@@ -474,8 +531,12 @@ pub(crate) fn fit<R: Model + ?Sized>(
     let start: Instant = Instant::now();
     model.try_train(dataset, target)?;
     let fit_seconds: f64 = start.elapsed().as_secs_f64();
-    // The weights first: an index line without them would be a run that can't be loaded.
-    cache.save_learned(&id, model);
+    // The weights first: an index line without them would be a run that can't be loaded, so
+    // a run the cache can't keep gets none (and no scores, which would point at no fit).
+    if !cache.save_learned(&id, model) {
+        model.set_run(None);
+        return Ok(());
+    }
     cache.append(&Entry::Fit(FitRecord {
         id: id.clone(),
         model: name.into(),
@@ -561,8 +622,14 @@ pub(crate) fn load_run<R: Model + ?Sized>(
             cache.learned_path(&record.id).display()
         ))
     })?;
+    // A run whose weights don't load leaves the model's settings as they were (`try_load`
+    // checks the weights before it changes anything).
+    let before: Value = model.params();
     model.try_set_params(record.params)?;
-    model.try_load(learned, &weights, &record.target)?;
+    if let Err(e) = model.try_load(learned, &weights, &record.target) {
+        let _ = model.try_set_params(before);
+        return Err(e);
+    }
     model.set_run(Some(CachedRun {
         id: record.id,
         cache,
@@ -570,17 +637,63 @@ pub(crate) fn load_run<R: Model + ?Sized>(
     Ok(())
 }
 
+thread_local! {
+    /// The data hash the next [`score`] on this thread records, instead of the rows' own.
+    static SCORED_AS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f`, whose score is recorded with the data hash `data` (when there is one).
+/// An inner `None` keeps the outer hash: a pipeline inside a pipeline whose `TargetEncoder` is
+/// outside knows nothing of the cross-fitted rows, and its training score came out "test".
+pub(crate) fn scoring_as<R>(data: Option<String>, f: impl FnOnce() -> R) -> R {
+    let outer: Option<String> = SCORED_AS.with(|s| s.borrow().clone());
+    SCORED_AS.with(|s| *s.borrow_mut() = data.or(outer.clone()));
+    let result: R = f();
+    SCORED_AS.with(|s| *s.borrow_mut() = outer);
+    result
+}
+
+/// The data hash of the fit with run `id`, in `cache`.
+pub(crate) fn fit_data(run: &CachedRun) -> Option<String> {
+    run.cache.find(&run.id).map(|f| f.data)
+}
+
 /// Records a score of a cached fit in the cache that holds the fit, whatever CSV (or none) the
 /// scored rows came from; does nothing for a model fitted without a cache.
 pub(crate) fn score<R: Model + ?Sized>(
     model: &R,
     dataset: &Dataset,
+    target: &str,
     metrics: IndexMap<String, f64>,
 ) {
     let Some(run) = model.run() else {
         return;
     };
-    match data_hash(dataset) {
+    if !crate::metadata::cache_on() {
+        return;
+    }
+    // The columns the fit hashed: `fit` leaves out identifier and constant columns first, so
+    // the training rows scored again hash as they did, and the journal calls them train.
+    let reduced: Option<Dataset> = model.target().and_then(|t| crate::models::quiet_trainable_for(model, dataset, t).ok().flatten());
+    let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
+    // Only the columns the fit used: a column the model never read must not turn the training
+    // rows into "test" rows.
+    let fit: Option<FitRecord> = run.cache.find(&run.id);
+    let used: Option<Dataset> = fit.as_ref().and_then(|f| {
+        let names: Vec<&str> = dataset.dataframe.get_column_names().iter().map(|n| n.as_str()).filter(|n| *n == f.target || f.features.iter().any(|c| c == n)).collect();
+        (names.len() == f.features.len() + 1 && names.len() < dataset.width()).then(|| dataset.try_select(&names).ok()).flatten()
+    });
+    let dataset: &Dataset = used.as_ref().unwrap_or(dataset);
+    // A pipeline whose preprocessing hashed cross-fitted rows (`TargetEncoder`) says which
+    // hash its training rows have.
+    let data: Result<String, ModelError> = match SCORED_AS.with(|s| s.borrow_mut().take()) {
+        Some(data) => Ok(data),
+        // Metrics against another column than the fit's target are of other rows, whatever
+        // the features: never a train score.
+        None if model.target().is_some_and(|t| t != target) => data_hash(dataset).map(|hash| format!("{hash}/{target}")),
+        None => data_hash(dataset),
+    };
+    match data {
         Ok(data) => run.cache.append(&Entry::Score(ScoreRecord {
             id: run.id.clone(),
             metrics,
@@ -1012,5 +1125,22 @@ mod tests {
         };
         let curve: Vec<f64> = back.loss_curve.unwrap();
         assert!(curve[0].is_nan() && curve[1] == 1.0);
+    }
+
+    #[test]
+    fn a_line_cut_inside_a_multibyte_character_hides_no_other_run() {
+        let ds: Dataset = read_csv(csv("cut_utf8"));
+        let mut first: ElasticNet = ElasticNet::new().alpha(0.1);
+        first.fit(&ds, "cgpa");
+        let cache: ModelCache = ModelCache::of(&ds).unwrap();
+        // The first two bytes of "€" (E2 82 AC).
+        OpenOptions::new().append(true).open(&cache.path).unwrap().write_all(b"{\"kind\": \"fit\", \"model\": \"\xe2\x82").unwrap();
+        assert_eq!(cache.entries().len(), 1);
+        let mut second: ElasticNet = ElasticNet::new().alpha(0.1);
+        second.fit(&ds, "cgpa"); // found again, whatever follows the cut line
+        assert_eq!(second.coef_, first.coef_);
+        let mut other: ElasticNet = ElasticNet::new().alpha(0.2);
+        other.fit(&ds, "cgpa");
+        assert_eq!(cache.entries().len(), 2);
     }
 }

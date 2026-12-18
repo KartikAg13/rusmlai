@@ -87,12 +87,20 @@ fn t_quantile(q: f64, df: f64) -> f64 {
 
 /// P(F > f) for the F distribution with `d1` and `d2` degrees of freedom.
 fn f_upper(f: f64, d1: f64, d2: f64) -> f64 {
+    // A total sum of squares of 0 leaves a tiny negative F from rounding: no evidence at all.
+    if f <= 0.0 {
+        return 1.0;
+    }
     beta_inc(d2 / 2.0, d1 / 2.0, d2 / (d2 + d1 * f))
 }
 
 /// scipy's `skewtest` and `kurtosistest` statistics, and the omnibus K² = Zs² + Zk² of
 /// `normaltest`, which statsmodels reports, with its p-value (χ² with 2 degrees of freedom).
 fn omnibus(skew: f64, kurtosis: f64, n: f64) -> (f64, f64) {
+    // statsmodels (scipy's normaltest) gives NaN below 8 rows, where the test is not valid.
+    if n < 8.0 {
+        return (f64::NAN, f64::NAN);
+    }
     let y: f64 = skew * ((n + 1.0) * (n + 3.0) / (6.0 * (n - 2.0))).sqrt();
     let beta2: f64 = 3.0 * (n * n + 27.0 * n - 70.0) * (n + 1.0) * (n + 3.0) / ((n - 2.0) * (n + 5.0) * (n + 7.0) * (n + 9.0));
     let w2: f64 = -1.0 + (2.0 * (beta2 - 1.0)).sqrt();
@@ -275,80 +283,45 @@ impl LinearRegression {
         let (n, p): (usize, usize) = (matrix.rows(), matrix.names.len());
         let (x_means, y_mean): (Vec<f64>, f64) = matrix.means();
         let centers: Vec<f64> = if constant { x_means.clone() } else { vec![0.0; p] };
-        // Columns of Xc sum to 0, so Xcᵀy is Xcᵀ(y − ȳ).
-        let (g, v) = matrix.gram(&centers, 0.0);
+        // Xcᵀ(y − ȳ): the columns of Xc sum to 0 only up to rounding, which ȳ times would
+        // swamp (y ≈ 1e15 gave a slope of −831528 for 10).
+        let (g, v) = matrix.gram(&centers, if constant { y_mean } else { 0.0 });
         let k: usize = p + usize::from(constant);
-        // (XᵀX)⁺ of the centered features, from its eigendecomposition (statsmodels' pinv),
-        // with a cut at the rounding of XᵀX.
-        let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
-        let (u, s) = (eigen.U(), eigen.S().column_vector());
-        let largest: f64 = (0..p).map(|i| s[i].abs()).fold(0.0, f64::max);
-        let cut: f64 = largest * f64::EPSILON * (n.max(p) as f64);
-        let kept: Vec<usize> = (0..p).filter(|m| s[*m] > cut).collect();
+        // (XᵀX)⁺ of the centered features (statsmodels' pinv).
+        let tol: f64 = self.rank_tol(); // the table counts what the fit kept
+        let (inverse, rank): (Mat<f64>, usize) = pinv(&g, n, tol)?;
+        // The rank checks below compare equilibrated matrices with each other: an equilibrated
+        // rank of 2 beside the plain one of 1 (a feature near 1e8, one near 1) read as ones in
+        // the features, and the whole design's pinv then lost the constant.
+        let scaled_rank: usize = pinv(&equilibrated(g.clone()), n, tol)?.1;
+        // With no constant of ours, a constant that the features hold (a dummy of every value)
+        // counts as one, as statsmodels finds it: the ones are in their span when adding them
+        // as a column leaves the rank where it was.
+        let implicit: bool = !constant && rank > 0 && {
+            let nobs: f64 = n as f64;
+            let mut with_ones: Mat<f64> = Mat::zeros(p + 1, p + 1);
+            for i in 0..p {
+                for j in 0..p {
+                    with_ones[(i, j)] = g[(i, j)];
+                }
+                with_ones[(i, p)] = nobs * x_means[i];
+                with_ones[(p, i)] = nobs * x_means[i];
+            }
+            with_ones[(p, p)] = nobs;
+            pinv(&equilibrated(with_ones), n, tol)?.1 == scaled_rank
+        };
+        let ones: f64 = f64::from(constant || implicit); // statsmodels' k_constant
         // statsmodels counts the rank, not the columns: collinear features add one.
-        let (df_model, df_resid): (f64, f64) = (kept.len() as f64, n as f64 - kept.len() as f64 - f64::from(constant));
+        let (df_model, df_resid): (f64, f64) = (rank as f64 - f64::from(implicit), n as f64 - rank as f64 - f64::from(constant));
         if df_resid <= 0.0 {
             return Err(ModelError::InvalidSetting {
                 setting: "summary",
-                value: format!("{n} rows for {} coefficients", kept.len() + usize::from(constant)),
+                value: format!("{n} rows for {} coefficients", rank + usize::from(constant)),
                 expected: "more rows than coefficients",
             });
         }
-        let mut inverse: Mat<f64> = Mat::zeros(p, p);
-        for &m in &kept {
-            for i in 0..p {
-                for j in 0..p {
-                    inverse[(i, j)] += u[(i, m)] * u[(j, m)] / s[m];
-                }
-            }
-        }
-        // statsmodels' pinv(X) y: the least squares of these rows, not the model's own fit.
-        let coef: Vec<f64> = (0..p).map(|i| (0..p).map(|j| inverse[(i, j)] * v[(j, 0)]).sum()).collect();
-        let intercept: f64 = match constant {
-            true => y_mean - x_means.iter().zip(&coef).map(|(m, w)| m * w).sum::<f64>(),
-            false => 0.0,
-        };
-        let predicted: Vec<f64> = scores(&data, &matrix.names, &[&coef], &[intercept])?.remove(0);
-        let y: &[f64] = matrix.y();
-        let residuals: Vec<f64> = y.iter().zip(&predicted).map(|(y, p)| y - p).collect();
-        let rss: f64 = residuals.iter().map(|e| e * e).sum();
-        let tss: f64 = match constant {
-            true => y.iter().map(|v| (v - y_mean).powi(2)).sum(),
-            false => y.iter().map(|v| v * v).sum(),
-        };
-        let sigma2: f64 = rss / df_resid;
-        let mut names: Vec<String> = Vec::new();
-        let (mut params, mut variances): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
-        if constant {
-            // Var(b) = σ² (1/n + x̄ᵀ (XcᵀXc)⁺ x̄).
-            let quad: f64 = (0..p).map(|i| (0..p).map(|j| x_means[i] * inverse[(i, j)] * x_means[j]).sum::<f64>()).sum();
-            names.push("const".into());
-            params.push(intercept);
-            variances.push(sigma2 * (1.0 / n as f64 + quad));
-        }
-        for (i, name) in matrix.names.iter().enumerate() {
-            names.push(name.clone());
-            params.push(coef[i]);
-            variances.push(sigma2 * inverse[(i, i)]);
-        }
-        let bse: Vec<f64> = variances.iter().map(|v| v.sqrt()).collect();
-        let tvalues: Vec<f64> = params.iter().zip(&bse).map(|(b, s)| b / s).collect();
-        let pvalues: Vec<f64> = tvalues.iter().map(|t| t_two_sided(*t, df_resid)).collect();
-        let q: f64 = t_quantile(0.975, df_resid);
-        let conf_int: Vec<(f64, f64)> = params.iter().zip(&bse).map(|(b, s)| (b - q * s, b + q * s)).collect();
         let nobs: f64 = n as f64;
-        let llf: f64 = -nobs / 2.0 * ((2.0 * std::f64::consts::PI).ln() + (rss / nobs).ln() + 1.0);
-        let rsquared: f64 = 1.0 - rss / tss;
-        let fvalue: f64 = ((tss - rss) / df_model) / sigma2;
-        // The residuals' moments (biased, as scipy's skew and kurtosis).
-        let mean: f64 = residuals.iter().sum::<f64>() / nobs;
-        let moment = |r: i32| residuals.iter().map(|e| (e - mean).powi(r)).sum::<f64>() / nobs;
-        let (m2, m3, m4): (f64, f64, f64) = (moment(2), moment(3), moment(4));
-        let (skew, kurtosis): (f64, f64) = (m3 / m2.powf(1.5), m4 / (m2 * m2));
-        let (omnibus, omnibus_pvalue): (f64, f64) = omnibus(skew, kurtosis, nobs);
-        let jarque_bera: f64 = nobs / 6.0 * (skew * skew + (kurtosis - 3.0).powi(2) / 4.0);
-        let durbin_watson: f64 = residuals.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / rss;
-        // np.linalg.cond of the design with its column of ones: √(λmax / λmin) of its XᵀX.
+        // XᵀX of the design with its column of ones last, from the centered one.
         let size: usize = k;
         let mut full: Mat<f64> = Mat::zeros(size, size);
         for i in 0..p {
@@ -363,9 +336,77 @@ impl LinearRegression {
         if constant {
             full[(p, p)] = nobs;
         }
+        // statsmodels' pinv(X) y: the least squares of these rows, not the model's own fit. When
+        // the ones are a sum of features (a dummy of every value), its least-norm answer is of
+        // the whole design, ones included, not of the centered features.
+        // Only then: x and 2·x leave the ones out of their span, and the centered answer is
+        // statsmodels' too, where the uncentered Gram of values near 10,000 loses a direction.
+        let ones_in_features = || -> Result<bool, ModelError> { Ok(pinv(&equilibrated(full.as_ref().submatrix(0, 0, p, p).to_owned()), n, tol)?.1 > scaled_rank) };
+        let whole: Option<Mat<f64>> = if constant && rank < p && ones_in_features()? { Some(pinv(&full, n, tol)?.0) } else { None };
+        let (coef, intercept): (Vec<f64>, f64) = match &whole {
+            Some(whole) => {
+                // Xᵀy = Xcᵀy + n·x̄·ȳ, then Σy.
+                let mut xty: Vec<f64> = (0..p).map(|i| v[(i, 0)] + nobs * x_means[i] * y_mean).collect();
+                xty.push(nobs * y_mean);
+                let solved: Vec<f64> = (0..k).map(|i| (0..k).map(|j| whole[(i, j)] * xty[j]).sum()).collect();
+                (solved[..p].to_vec(), solved[p])
+            }
+            None => {
+                let coef: Vec<f64> = (0..p).map(|i| (0..p).map(|j| inverse[(i, j)] * v[(j, 0)]).sum()).collect();
+                let intercept: f64 = match constant {
+                    true => y_mean - x_means.iter().zip(&coef).map(|(m, w)| m * w).sum::<f64>(),
+                    false => 0.0,
+                };
+                (coef, intercept)
+            }
+        };
+        let predicted: Vec<f64> = scores(&data, &matrix.names, &[&coef], &[intercept])?.remove(0);
+        let y: &[f64] = matrix.y();
+        let residuals: Vec<f64> = y.iter().zip(&predicted).map(|(y, p)| y - p).collect();
+        let rss: f64 = residuals.iter().map(|e| e * e).sum();
+        let tss: f64 = match constant || implicit {
+            true => y.iter().map(|v| (v - y_mean).powi(2)).sum(),
+            false => y.iter().map(|v| v * v).sum(),
+        };
+        let sigma2: f64 = rss / df_resid;
+        let mut names: Vec<String> = Vec::new();
+        let (mut params, mut variances): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+        if constant {
+            // Var(b) = σ² (1/n + x̄ᵀ (XcᵀXc)⁺ x̄).
+            let quad: f64 = (0..p).map(|i| (0..p).map(|j| x_means[i] * inverse[(i, j)] * x_means[j]).sum::<f64>()).sum();
+            names.push("const".into());
+            params.push(intercept);
+            variances.push(sigma2 * whole.as_ref().map_or(1.0 / n as f64 + quad, |w| w[(p, p)]));
+        }
+        for (i, name) in matrix.names.iter().enumerate() {
+            names.push(name.clone());
+            params.push(coef[i]);
+            variances.push(sigma2 * whole.as_ref().unwrap_or(&inverse)[(i, i)]);
+        }
+        let bse: Vec<f64> = variances.iter().map(|v| v.sqrt()).collect();
+        let tvalues: Vec<f64> = params.iter().zip(&bse).map(|(b, s)| b / s).collect();
+        let pvalues: Vec<f64> = tvalues.iter().map(|t| t_two_sided(*t, df_resid)).collect();
+        let q: f64 = t_quantile(0.975, df_resid);
+        let conf_int: Vec<(f64, f64)> = params.iter().zip(&bse).map(|(b, s)| (b - q * s, b + q * s)).collect();
+        let llf: f64 = -nobs / 2.0 * ((2.0 * std::f64::consts::PI).ln() + (rss / nobs).ln() + 1.0);
+        let rsquared: f64 = 1.0 - rss / tss;
+        // No feature left (all constant): no F test, as statsmodels' NaN.
+        let fvalue: f64 = if df_model > 0.0 { ((tss - rss) / df_model) / sigma2 } else { f64::NAN };
+        // The residuals' moments (biased, as scipy's skew and kurtosis).
+        let mean: f64 = residuals.iter().sum::<f64>() / nobs;
+        let moment = |r: i32| residuals.iter().map(|e| (e - mean).powi(r)).sum::<f64>() / nobs;
+        let (m2, m3, m4): (f64, f64, f64) = (moment(2), moment(3), moment(4));
+        let (skew, kurtosis): (f64, f64) = (m3 / m2.powf(1.5), m4 / (m2 * m2));
+        let (omnibus, omnibus_pvalue): (f64, f64) = omnibus(skew, kurtosis, nobs);
+        let jarque_bera: f64 = nobs / 6.0 * (skew * skew + (kurtosis - 3.0).powi(2) / 4.0);
+        let durbin_watson: f64 = residuals.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / rss;
+        // np.linalg.cond of the design with its column of ones: √(λmax / λmin) of its XᵀX.
         let values = full.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
         let lambdas = values.S().column_vector();
-        let condition_number: f64 = (lambdas[size - 1] / lambdas[0]).sqrt();
+        // A singular design rounds its smallest eigenvalue to 0 or just below: infinite, not NaN.
+        // ponytail: statsmodels takes the singular values of X itself (8e16 where this says inf);
+        // an SVD of the n × k design if that number matters.
+        let condition_number: f64 = (lambdas[size - 1] / lambdas[0].max(0.0)).sqrt();
         Ok(OlsSummary {
             dep_variable: target.into(),
             names,
@@ -378,12 +419,12 @@ impl LinearRegression {
             df_model,
             df_resid,
             rsquared,
-            rsquared_adj: 1.0 - (1.0 - rsquared) * (nobs - f64::from(u8::from(constant))) / df_resid,
+            rsquared_adj: 1.0 - (1.0 - rsquared) * (nobs - ones) / df_resid,
             fvalue,
-            f_pvalue: f_upper(fvalue, df_model, df_resid),
+            f_pvalue: if df_model > 0.0 { f_upper(fvalue, df_model, df_resid) } else { f64::NAN },
             llf,
-            aic: -2.0 * llf + 2.0 * (df_model + f64::from(constant)),
-            bic: -2.0 * llf + nobs.ln() * (df_model + f64::from(constant)),
+            aic: -2.0 * llf + 2.0 * (df_model + ones),
+            bic: -2.0 * llf + nobs.ln() * (df_model + ones),
             omnibus,
             omnibus_pvalue,
             durbin_watson,
@@ -394,6 +435,38 @@ impl LinearRegression {
             condition_number,
         })
     }
+}
+
+/// `m` scaled to a unit diagonal, D^-1/2 m D^-1/2, for a rank count only: the rank is the same,
+/// and features near 1e7 beside a column of ones no longer lose the ones' direction to the
+/// cut at tol² times the largest eigenvalue.
+fn equilibrated(mut m: Mat<f64>) -> Mat<f64> {
+    let d: Vec<f64> = (0..m.nrows()).map(|i| if m[(i, i)] > 0.0 { m[(i, i)].sqrt() } else { 1.0 }).collect();
+    for i in 0..m.nrows() {
+        for j in 0..m.ncols() {
+            m[(i, j)] /= d[i] * d[j];
+        }
+    }
+    m
+}
+
+/// The pseudo-inverse of the symmetric `g` and its rank, from its eigendecomposition
+/// (statsmodels' pinv), without the directions that are rounding of a Gram matrix of `n` rows
+/// ([`crate::models::linear::kept`]).
+fn pinv(g: &Mat<f64>, n: usize, tol: f64) -> Result<(Mat<f64>, usize), ModelError> {
+    let size: usize = g.nrows();
+    let eigen = g.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+    let (u, s) = (eigen.U(), eigen.S().column_vector());
+    let kept: Vec<usize> = crate::models::linear::kept(g, u, &(0..size).map(|m| s[m]).collect::<Vec<f64>>(), n.max(size), tol);
+    let mut inverse: Mat<f64> = Mat::zeros(size, size);
+    for &m in &kept {
+        for i in 0..size {
+            for j in 0..size {
+                inverse[(i, j)] += u[(i, m)] * u[(j, m)] / s[m];
+            }
+        }
+    }
+    Ok((inverse, kept.len()))
 }
 
 #[cfg(test)]

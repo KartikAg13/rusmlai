@@ -4,7 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Loading data | rusmlai</title>
-  <meta name="description" content="Read CSV, Parquet, Excel and SQL into a Dataset, clean and reshape with 40+ pandas methods, inspect cached stats and ColumnRoles, and manage the metadata cache.">
+  <meta name="description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/data.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Loading data | rusmlai">
+  <meta property="og:description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/data.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/data.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loading data, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Loading data | rusmlai">
+  <meta name="twitter:description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/data.png">
+  <meta name="twitter:image:alt" content="Loading data, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -39,9 +55,12 @@
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
             <li><a href="index.html">Guide</a></li>
-            <li><a href="data.html" aria-current="true">Data</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
+            <li><a href="data.html" aria-current="page">Data</a></li>
             <li><a href="charts.html">Charts</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
             <li><a href="models.html">Models</a></li>
+            <li><a href="selection.html">Model selection</a></li>
             <li><a href="names.html">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
@@ -64,112 +83,303 @@
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
         <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html">Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
       <p class="chapter-kicker">Chapter 03 · Data &amp; metadata</p>
       <h1>Loading data</h1>
       <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">A <code>Dataset</code> pairs a Polars <code>DataFrame</code> with cached per-column statistics and roles. Load from files or databases, clean and reshape with 40+ pandas methods, and inspect stats without rescanning the rows.</p>
+      <p id="chapter-lead" class="intro">Every way to load a table: CSV, TSV, Parquet, Excel, SQL databases and Polars tables built in code, each next to its pandas call. Then the methods that look at, clean and reshape it.</p>
 
-      <section class="doc-section" aria-labelledby="read">
-        <h2 id="read">Read a CSV</h2>
+<section class="doc-section" aria-labelledby="read">
+<h2 id="read">Read a file</h2>
+<h3 id="read-csv"><code>read_csv</code></h3>
+<p class="item-lede">Reads a CSV file into a <code>Dataset</code>: a Polars table plus the stats of every column.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="read_csv examples">
+    <button type="button" role="tab" id="read-csv-simple-tab" aria-controls="read-csv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="read-csv-nerdy-tab" aria-controls="read-csv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="read-csv-simple" aria-labelledby="read-csv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_csv("train.csv");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
 
-        <h3 id="read-one-pass"><code>read_csv</code> and one-pass statistics</h3>
-        <pre><code class="rust">let ds: Dataset = read_csv("train.csv");</code></pre>
-        <p>Polars parses and rechunks the columns, then rusmlai computes statistics for every column in one parallel pass:</p>
-        <ul>
-          <li><strong>Number columns:</strong> mean, standard deviation, variance, minimum, maximum, median, and the 25th and 75th percentiles (plus distinct counts for integers).</li>
-          <li><strong>Text and boolean columns:</strong> frequency count of every category and deterministic mode.</li>
-          <li><strong>Every column:</strong> inferred Polars dtype, null count, and detected <code>ColumnRole</code>.</li>
-        </ul>
+df = pd.read_csv("train.csv")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="read-csv-nerdy" aria-labelledby="read-csv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{polars::prelude::*, prelude::*};
 
-        <h3 id="read-memory">In-memory tables and writing CSV</h3>
-        <p>Wrap an existing Polars <code>DataFrame</code> with <code>Dataset::new(frame, "")</code> (passing <code>""</code> when there is no file on disk), or write a cleaned dataset back to disk alongside its fresh stats cache:</p>
-        <pre><code class="rust">let mut ds = Dataset::new(
-    df!("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.0, 6.0]).unwrap(),
+// Other options (a separator, some columns, no header) are Polars' own.
+// Keep the file's path so charts and models still use its folder.
+let path = "students_semicolon.csv";
+std::fs::write(path, "name;cgpa\nAarav;8.1\nZoë;7.4\n").unwrap();
+let frame: DataFrame = CsvReadOptions::default()
+    .with_parse_options(CsvParseOptions::default().with_separator(b';'))
+    .try_into_reader_with_file_path(Some(path.into()))
+    .unwrap()
+    .finish()
+    .unwrap();
+let ds = Dataset::new(frame, path);
+println!("{:?}", ds.columns());</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+path = "students_semicolon.csv"
+with open(path, "w") as f:
+    f.write("name;cgpa\nAarav;8.1\nZoë;7.4\n")
+df = pd.read_csv(path, sep=";")
+print(df.columns.tolist())</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<h3 id="read-csv-background">What <code>read_csv</code> does in the background</h3>
+<ol class="flow">
+<li>Polars reads the file on every core. Blank lines are skipped, and pandas' missing-value words (<code>NA</code>, <code>NULL</code>, ...) become null.</li>
+<li>One pass computes the stats of every column: mean, std, quartiles, min, max, category counts, missing values.</li>
+<li>Each column gets a role: a feature, an identifier (like <code>id</code>) or a constant.</li>
+<li>All of it is saved to <code>metadata/train.json</code>, next to the CSV, with the file's size and change time.</li>
+<li>The next <code>read_csv</code> of the same file loads that JSON instead of computing again.</li>
+</ol>
+<p>Part of <code>metadata/train.json</code> for the S6E1 file:</p>
+<pre><code class="json">{
+  "version": 9,
+  "fingerprint": [45984436, 1794976200415484276],
+  "columns": {
+    "...": "one entry per column",
+    "age": {
+      "dtype": "Int64",
+      "null_count": 0,
+      "missing_count": 0,
+      "stats": {
+        "Numeric": {
+          "mean": 20.545820634920634,
+          "median": 21.0,
+          "std": 2.260237522426872,
+          "variance": 5.108673657786365,
+          "min": 17.0,
+          "max": 24.0,
+          "quantile_25": 19.0,
+          "quantile_75": 23.0,
+          "unique_count": 8
+        }
+      },
+      "role": "Feature"
+    },
+    "gender": {
+      "dtype": "String",
+      "null_count": 0,
+      "missing_count": 0,
+      "stats": {
+        "Categorical": {
+          "unique_count": 3,
+          "categories": [
+            ["other", 211097],
+            ["male", 210593],
+            ["female", 208310]
+          ],
+          "mode": "other",
+          "entropy": 1.0985955977004367
+        }
+      },
+      "role": "Feature"
+    }
+  }
+}</code></pre>
+<p><code>head</code>, <code>info</code>, <code>describe</code> and the chart subtitles read these numbers, so they are instant on 630,000 rows.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Source</th><th scope="col">Call</th><th scope="col">Stats cached?</th></tr></thead>
+<tbody>
+<tr><td>CSV, TSV</td><td><code>read_csv("train.csv")</code></td><td>yes, <code>metadata/train.json</code></td></tr>
+<tr><td>Parquet</td><td><code>read_parquet("train.parquet")</code></td><td>yes, <code>metadata/train.parquet.json</code></td></tr>
+<tr><td>Excel, OpenDocument</td><td><code>read_excel("train.xlsx", "")</code></td><td>no</td></tr>
+<tr><td>SQLite, PostgreSQL, MySQL</td><td><code>read_sql(query, con)</code></td><td>no</td></tr>
+<tr><td>A Polars table</td><td><code>Dataset::new(frame, path)</code></td><td>no file until <code>to_csv</code></td></tr>
+</tbody></table></div>
+</section>
+
+<section class="doc-section" aria-labelledby="other">
+<h2 id="other">Other files and databases</h2>
+<h3 id="read-tsv">TSV</h3>
+<p class="item-lede">A <code>.tsv</code> extension means tabs; the call is the same.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="TSV examples">
+    <button type="button" role="tab" id="read-tsv-simple-tab" aria-controls="read-tsv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="read-tsv-nerdy-tab" aria-controls="read-tsv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="read-tsv-simple" aria-labelledby="read-tsv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_csv("students.tsv");
+println!("{:?}", ds.shape()); // (12, 6)</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_csv("students.tsv", sep="\t")
+print(df.shape)  # (12, 6)</code></pre>
+  </div></div>
+  <div role="tabpanel" id="read-tsv-nerdy" aria-labelledby="read-tsv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_csv("students.tsv");
+ds.info(); // the same types and roles as the CSV</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_csv("students.tsv", sep="\t")
+df.info()</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<h3 id="read-parquet"><code>read_parquet</code></h3>
+<p class="item-lede">Reads a Parquet file. Its stats are cached like a CSV's, in <code>metadata/students.parquet.json</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="read_parquet examples">
+    <button type="button" role="tab" id="read-parquet-simple-tab" aria-controls="read-parquet-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="read-parquet-nerdy-tab" aria-controls="read-parquet-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="read-parquet-simple" aria-labelledby="read-parquet-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_parquet("students.parquet");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_parquet("students.parquet")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="read-parquet-nerdy" aria-labelledby="read-parquet-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_parquet("students.parquet");
+let roundtrip: Dataset = ds.select(&amp;["name", "cgpa"]);
+roundtrip.describe();</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_parquet("students.parquet", columns=["name", "cgpa"])
+print(df.describe())</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<h3 id="read-excel"><code>read_excel</code></h3>
+<p class="item-lede">Reads one sheet of an <code>.xlsx</code>, <code>.xls</code>, <code>.xlsb</code> or <code>.ods</code> file. <code>""</code> is the first sheet.</p>
+<p>A workbook can change sheet by sheet, so the stats are computed on every read, not cached.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="read_excel examples">
+    <button type="button" role="tab" id="read-excel-simple-tab" aria-controls="read-excel-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="read-excel-nerdy-tab" aria-controls="read-excel-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="read-excel-simple" aria-labelledby="read-excel-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_excel("students.xlsx", "");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+df = pd.read_excel("students.xlsx")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="read-excel-nerdy" aria-labelledby="read-excel-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let top: Dataset = read_excel("students.xlsx", "top"); // a sheet by name
+let old: Dataset = read_excel("students.xls", "");     // the old Excel format
+println!("{:?} {:?}", top.shape(), old.shape());</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+top = pd.read_excel("students.xlsx", sheet_name="top")  # a sheet by name
+old = pd.read_excel("students.xls")                     # the old Excel format (xlrd)
+print(top.shape, old.shape)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<h3 id="read-sql"><code>read_sql</code></h3>
+<p class="item-lede">Runs a query on SQLite, PostgreSQL or MySQL. The connection is a file path or a URL.</p>
+<ul><li>Query results can change between runs, so the stats are computed on every read.</li>
+<li>PostgreSQL and MySQL connect without TLS. Error messages hide the password in the URL.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="read_sql examples">
+    <button type="button" role="tab" id="read-sql-simple-tab" aria-controls="read-sql-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="read-sql-nerdy-tab" aria-controls="read-sql-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="read-sql-simple" aria-labelledby="read-sql-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_sql("SELECT * FROM students", "students.db");</code></pre>
+<pre class="py"><code class="python">import sqlite3
+
+import pandas as pd
+
+df = pd.read_sql("SELECT * FROM students", sqlite3.connect("students.db"))</code></pre>
+  </div></div>
+  <div role="tabpanel" id="read-sql-nerdy" aria-labelledby="read-sql-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let query = "SELECT batch, AVG(cgpa) AS cgpa FROM students GROUP BY batch";
+let local: Dataset = read_sql(query, "students.db");                       // SQLite, opened read-only
+let pg: Dataset = read_sql(query, "postgresql://user:password@host/school"); // PostgreSQL
+let my: Dataset = read_sql(query, "mysql://user:password@host/school");      // MySQL</code></pre>
+<pre class="py"><code class="python">import sqlite3
+
+import pandas as pd
+from sqlalchemy import create_engine
+
+query = "SELECT batch, AVG(cgpa) AS cgpa FROM students GROUP BY batch"
+local = pd.read_sql(query, sqlite3.connect("students.db"))
+pg = pd.read_sql(query, create_engine("postgresql://user:password@host/school"))
+my = pd.read_sql(query, create_engine("mysql+pymysql://user:password@host/school"))</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="in-memory">
+<h2 id="in-memory">Tables in code</h2>
+<h3 id="dataset-new"><code>Dataset::new</code> and <code>to_csv</code></h3>
+<p class="item-lede">Makes a <code>Dataset</code> of a Polars table built in code, and writes one back to CSV.</p>
+<p>The <code>Dataset</code>'s own table is read-only (<code>ds.dataframe()</code>), so its cached stats can't go stale.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Dataset::new and to_csv examples">
+    <button type="button" role="tab" id="dataset-new-simple-tab" aria-controls="dataset-new-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="dataset-new-nerdy-tab" aria-controls="dataset-new-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="dataset-new-simple" aria-labelledby="dataset-new-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut ds = Dataset::new(
+    df!("x" =&gt; [1.0, 2.0, 3.0], "y" =&gt; [2.0, 4.0, 6.0]).unwrap(),
     "",
 );
 ds.to_csv("cleaned.csv"); // writes cleaned.csv + metadata/cleaned.json</code></pre>
-      </section>
+<pre class="py"><code class="python">import pandas as pd
 
-      <section class="doc-section" aria-labelledby="other">
-        <h2 id="other">Other files and databases</h2>
+toy = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [2.0, 4.0, 6.0]})
+toy.to_csv("cleaned.csv", index=False)  # pandas keeps no stats file next to it</code></pre>
+  </div></div>
+  <div role="tabpanel" id="dataset-new-nerdy" aria-labelledby="dataset-new-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Change a copy of the Polars table, then make a new Dataset of it
+let ds: Dataset = read_csv("train.csv");
+let mut frame = ds.dataframe().clone();
+frame.rename("exam_score", "score".into()).unwrap();
+let mut renamed = Dataset::new(frame, "renamed.csv");
+renamed.to_csv("renamed.csv");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
 
-        <h3 id="other-files">TSV, Parquet, and Excel / OpenDocument</h3>
-        <p>Every reader produces the exact same <code>Dataset</code> type using pandas’ naming:</p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Source</th><th scope="col">Call</th></tr></thead>
-            <tbody>
-              <tr><td>TSV</td><td><code>read_csv("train.tsv")</code> — a <code>.tsv</code> extension automatically parses tabs</td></tr>
-              <tr><td>Parquet</td><td><code>read_parquet("train.parquet")</code> — caches stats in <code>metadata/train.parquet.json</code></td></tr>
-              <tr><td>Excel &amp; OpenDocument</td><td><code>read_excel("train.xlsx", "")</code> — supports <code>.xlsx</code>, <code>.xls</code>, <code>.xlsb</code>, <code>.ods</code>; <code>""</code> reads the first sheet, or pass a sheet name</td></tr>
-            </tbody>
-          </table>
-        </div>
+df = pd.read_csv("train.csv")
+renamed = df.rename(columns={"exam_score": "score"})
+renamed.to_csv("renamed.csv", index=False)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+</section>
 
-        <h3 id="other-sql">SQLite, PostgreSQL, and MySQL</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Database</th><th scope="col">Call</th></tr></thead>
-            <tbody>
-              <tr><td>SQLite</td><td><code>read_sql("SELECT * FROM students", "school.db")</code> (bundled SQLite, opened read-only)</td></tr>
-              <tr><td>PostgreSQL</td><td><code>read_sql(query, "postgresql://user:password@host/db")</code></td></tr>
-              <tr><td>MySQL</td><td><code>read_sql(query, "mysql://user:password@host/db")</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>Excel and SQL compute statistics fresh on every read because workbooks hold multiple sheets and query results can change between runs. Network database clients currently connect without TLS; error messages automatically redact passwords in URLs.</p>
-      </section>
+<section class="doc-section" aria-labelledby="look">
+<h2 id="look">Look at the table</h2>
 
-      <section class="doc-section" aria-labelledby="look">
-        <h2 id="look">Look at the table</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
+<tbody>
+<tr><td><code>ds.head(5)</code> / <code>ds.tail(5)</code></td><td>the first or last 5 rows</td></tr>
+<tr><td><code>ds.info()</code></td><td>every column with its non-null count, type and role</td></tr>
+<tr><td><code>ds.describe()</code></td><td>count, mean, std, min, quartiles and max of the number columns</td></tr>
+<tr><td><code>ds.metadata(&amp;[])</code></td><td>the stats of every column, with the top categories of text columns</td></tr>
+<tr><td><code>ds.metadata(&amp;["id"])</code></td><td>the same, without the named columns</td></tr>
+</tbody></table></div>
+<p>They read the cached stats, so they are instant even on 630,000 rows.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Call</th><th scope="col">Returns</th></tr></thead>
+<tbody>
+<tr><td><code>ds.shape()</code></td><td><code>(rows, columns)</code>, like <code>df.shape</code></td></tr>
+<tr><td><code>ds.height()</code> / <code>ds.width()</code></td><td>the row count / the column count</td></tr>
+<tr><td><code>ds.columns()</code> / <code>ds.dtypes()</code></td><td>column names and type names, in order</td></tr>
+<tr><td><code>ds.to_list("age")</code></td><td>a number column as <code>Vec&lt;f64&gt;</code>, with <code>NaN</code> for nulls</td></tr>
+<tr><td><code>ds.dataframe()</code> / <code>ds.into_dataframe()</code></td><td>the Polars <code>DataFrame</code>, borrowed read-only or owned</td></tr>
+</tbody></table></div>
+</section>
 
-        <h3 id="look-tables">Formatted summary tables</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
-            <tbody>
-              <tr><td><code>ds.head(5)</code> / <code>ds.tail(5)</code></td><td>first or last 5 rows</td></tr>
-              <tr><td><code>ds.info()</code></td><td>every column with its non-null count, dtype, and role</td></tr>
-              <tr><td><code>ds.describe()</code></td><td>count, mean, std, min, quartiles, and max of numeric columns</td></tr>
-              <tr><td><code>ds.metadata(&amp;[])</code></td><td>per-column stats plus top categories of text columns</td></tr>
-              <tr><td><code>ds.metadata(&amp;["id"])</code></td><td>same output, skipping the named columns</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>All summary methods read directly from the cached statistics, making them instantaneous even on 630,000+ rows.</p>
+<section class="doc-section" aria-labelledby="columns">
+<h2 id="columns">Pick, clean and reshape</h2>
 
-        <h3 id="look-values">Dimensions, slices, and Polars interop</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Call</th><th scope="col">Returns</th></tr></thead>
-            <tbody>
-              <tr><td><code>ds.shape()</code></td><td><code>(rows, columns)</code> tuple, like <code>df.shape</code></td></tr>
-              <tr><td><code>ds.height()</code> / <code>ds.width()</code></td><td>row count / column count</td></tr>
-              <tr><td><code>ds.columns()</code> / <code>ds.dtypes()</code></td><td>column names and dtype names in order</td></tr>
-              <tr><td><code>ds.to_list("age")</code></td><td>a numeric column as <code>Vec&lt;f64&gt;</code>, with <code>NaN</code> for nulls</td></tr>
-              <tr><td><code>ds.dataframe()</code> / <code>ds.into_dataframe()</code></td><td>read-only borrow or owned inner Polars <code>DataFrame</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="doc-section" aria-labelledby="columns">
-        <h2 id="columns">Pick, clean, and reshape</h2>
-
-        <h3 id="columns-pick">Selecting, slicing, and filtering</h3>
-        <pre><code class="rust">use rusmlai::polars::prelude::{col, lit};
+<p>These methods use pandas' names and return a new <code>Dataset</code>; the examples start from <code>ds = read_csv("train.csv")</code>.</p>
+<h3 id="columns-pick">Pick rows and columns</h3>
+<pre><code class="rust">use rusmlai::polars::prelude::{col, lit};
 use rusmlai::prelude::*;
 
 let features: Dataset = ds.drop(&amp;["id", "exam_score"]);
@@ -178,95 +388,129 @@ let nums: Dataset = ds.select_dtypes("number");   // "number", "bool", or "str"
 let top10: Dataset = ds.nlargest(10, "exam_score");
 let slice: Dataset = ds.iloc(0..100);
 let adults: Dataset = ds.query(col("age").gt_eq(lit(20)));</code></pre>
-        <p><code>select</code>, <code>drop</code>, and <code>select_dtypes</code> share the parent dataset’s cached <code>Arc&lt;ColumnInfo&gt;</code> entries without copying or recomputing statistics.</p>
-
-        <h3 id="columns-clean">Handling nulls, types, and replacements</h3>
-        <pre><code class="rust">let clean = ds
+<pre class="py"><code class="python">features = df.drop(columns=["id", "exam_score"])
+scores = df[["course", "exam_score"]]
+nums = df.select_dtypes("number")                # "number", "bool" or "str"
+top10 = df.nlargest(10, "exam_score")
+head = df.iloc[0:100]
+adults = df.query("age &gt;= 20")</code></pre>
+<h3 id="columns-clean">Clean</h3>
+<pre><code class="rust">let clean = ds
     .dropna(&amp;["exam_score"])
     .fillna(&amp;[("age", Value::from(21)), ("course", Value::from("unknown"))])
     .astype(&amp;[("age", "float64")])
     .rename(&amp;[("exam_score", "score")])
     .replace("course", &amp;[("ba".into(), "B.A.".into())])
     .drop_duplicates(&amp;["id"], "first");</code></pre>
-        <p>Missing-value helpers follow pandas semantics—<code>NaN</code> counts as missing just like SQL <code>null</code>: <code>isna()</code>, <code>notna()</code>, <code>ffill()</code>, <code>bfill()</code>, <code>value_counts("course", true)</code>, and <code>unique("course")</code>.</p>
+<pre class="py"><code class="python">clean = (
+    df.dropna(subset=["exam_score"])
+      .fillna({"age": 21, "course": "unknown"})
+      .astype({"age": "float64"})
+      .rename(columns={"exam_score": "score"})
+      .replace({"course": {"ba": "B.A."}})
+      .drop_duplicates(subset=["id"], keep="first")
+)</code></pre>
+<h3 id="columns-reshape">Group, join and reshape</h3>
+<pre><code class="rust">let tutors = Dataset::new(df!("course" =&gt; ["b.tech", "bca"], "tutor" =&gt; ["Rao", "Iyer"]).unwrap(), "");
+let (part_a, part_b) = train_test_split(&amp;ds, 0.5, 42, "");
 
-        <h3 id="columns-reshape">Grouping, pivoting, merging, and sampling</h3>
-        <pre><code class="rust">let by_course = ds.groupby(&amp;["course"], &amp;[("exam_score", "mean"), ("id", "count")]);
+let by_course = ds.groupby(&amp;["course"], &amp;[("exam_score", "mean"), ("id", "count")]);
 let pivot = ds.pivot_table("exam_score", "course", "study_method", "mean");
 let joined = ds.merge(&amp;tutors, &amp;["course"], "left"); // "inner", "left", "right", "outer"
 let stacked = Dataset::concat(&amp;[&amp;part_a, &amp;part_b]);
 let wide_dummies = ds.get_dummies(&amp;["course"]);
 let shuffled = ds.sample(1000, 42).sort_values(&amp;["exam_score"], &amp;[false]);</code></pre>
-        <p>You can also unpivot tables with <code>ds.melt(&amp;["id"], &amp;["study_hours", "sleep_hours"])</code> and inspect pairwise numbers via <code>ds.corr()</code>.</p>
+<pre class="py"><code class="python">import pandas as pd
 
-        <h3 id="columns-features">Feature engineering and column reductions</h3>
-        <p>Use <code>assign</code> with Polars expressions (<code>rusmlai::polars::prelude::*</code>) alongside numpy/pandas-compatible helpers (<code>clip</code>, <code>round</code>, <code>shift</code>, <code>diff</code>, <code>rank</code>) and whole-table reductions (<code>sum</code>, <code>mean</code>, <code>median</code>, <code>min</code>, <code>max</code>, <code>std</code>, <code>var</code>, <code>quantile</code>, <code>count</code>, <code>nunique</code>):</p>
-        <pre><code class="rust">use rusmlai::polars::prelude::{col, lit};
+tutors = pd.DataFrame({"course": ["b.tech", "bca"], "tutor": ["Rao", "Iyer"]})
+part_a, part_b = df.iloc[: len(df) // 2], df.iloc[len(df) // 2 :]
+
+by_course = df.groupby("course").agg(exam_score=("exam_score", "mean"), id=("id", "count")).reset_index()
+pivot = df.pivot_table(values="exam_score", index="course", columns="study_method", aggfunc="mean")
+joined = df.merge(tutors, on="course", how="left")   # "inner", "left", "right", "outer"
+stacked = pd.concat([part_a, part_b])
+wide_dummies = pd.get_dummies(df, columns=["course"])
+shuffled = df.sample(1000, random_state=42).sort_values("exam_score", ascending=False)</code></pre>
+<h3 id="columns-assign">New columns</h3>
+<pre><code class="rust">use rusmlai::polars::prelude::{col, lit};
 use rusmlai::prelude::*;
 
 let engineered = ds
     .assign(&amp;[
-        ("log_hours", (col("study_hours") + lit(1.0)).log(std::f64::consts::E)),
+        ("log_hours", (col("study_hours") + lit(1.0)).log(lit(std::f64::consts::E))),
         ("course_mean", col("exam_score").mean().over([col("course")]).unwrap()),
     ])
     .clip(0.0, 100.0)
     .round(4);</code></pre>
-      </section>
+<pre class="py"><code class="python">import numpy as np
 
-      <section class="doc-section" aria-labelledby="stats">
-        <h2 id="stats">Statistics, roles, and information gain</h2>
+engineered = df.assign(
+    log_hours=np.log(df["study_hours"] + 1.0),
+    course_mean=df.groupby("course")["exam_score"].transform("mean"),
+)
+numeric = engineered.select_dtypes("number").columns
+engineered[numeric] = engineered[numeric].clip(0.0, 100.0).round(4)</code></pre>
+</section>
 
-        <h3 id="stats-typed">Reading cached numeric and categorical stats</h3>
-        <pre><code class="rust">let score = ds.try_numeric_stats("exam_score").unwrap();
+<section class="doc-section" aria-labelledby="stats">
+<h2 id="stats">Statistics, roles and information gain</h2>
+
+<h3 id="stats-column">One column's stats</h3>
+<pre><code class="rust">let score = ds.try_numeric_stats("exam_score").unwrap();
 println!("median {}, IQR {}", score.median, score.quantile_75 - score.quantile_25);
 
 let course = ds.try_categorical_stats("course").unwrap();
 println!("{} courses, most often {}", course.unique_count, course.mode);</code></pre>
-        <p>Numeric stats expose <code>mean</code>, <code>median</code>, <code>std</code>, <code>variance</code>, <code>min</code>, <code>max</code>, <code>quantile_25</code>, and <code>quantile_75</code>. Categorical stats expose <code>unique_count</code>, <code>mode</code>, and <code>categories</code> (sorted most frequent first).</p>
+<pre class="py"><code class="python">score = df["exam_score"]
+print(f"median {score.median()}, IQR {score.quantile(0.75) - score.quantile(0.25)}")
 
-        <h3 id="stats-roles">Automatic <code>ColumnRole</code> detection</h3>
-        <p>Every column receives a <code>ColumnRole</code> when stats are computed: <code>Feature</code>, <code>Identifier</code> (e.g., dense row IDs or keys like <code>id</code>, <code>*_id</code>, <code>uuid</code>), <code>Constant</code>, <code>FreeText</code>, or <code>Datetime</code>. Model training (<code>fit</code>, <code>GridSearchCV</code>, <code>cross_val_score</code>) automatically leaves out <code>Identifier</code> and <code>Constant</code> columns with a warning so IDs don’t leak into coefficients or trees.</p>
-        <pre><code class="rust">assert_eq!(ds.role("id"), ColumnRole::Identifier);
-let mut custom = ds.clone();
-custom.set_role("id", ColumnRole::Feature); // override if you intentionally want it</code></pre>
-
-        <h3 id="stats-ig">Ranking predictors with <code>information_gain</code></h3>
-        <p>Measure mutual information between every feature and a target column directly from the table:</p>
-        <pre><code class="rust">for (col_name, gain) in ds.drop(&amp;["id"]).information_gain("exam_score") {
+course = df["course"]
+print(f"{course.nunique()} courses, most often {course.mode()[0]}")</code></pre>
+<h3 id="stats-roles">Column roles</h3>
+<p><code>fit</code> leaves out identifier and constant columns, with one warning. Set a role to change that.</p>
+<pre><code class="rust">let mut ds: Dataset = read_csv("train.csv");
+assert_eq!(ds.role("id"), ColumnRole::Identifier);
+ds.set_role("id", ColumnRole::Feature); // override if you intentionally want it</code></pre>
+<pre class="py"><code class="python"># pandas has no column roles: drop the identifier yourself, or keep it on purpose
+features = df.drop(columns=["id"])
+with_id = df</code></pre>
+<h3 id="stats-gain">Information gain</h3>
+<pre><code class="rust">for (col_name, gain) in ds.drop(&amp;["id"]).information_gain("exam_score") {
     println!("{col_name}: {gain:.4}");
 }</code></pre>
-      </section>
+<pre class="py"><code class="python">from sklearn.feature_selection import mutual_info_regression
 
-      <section class="doc-section" aria-labelledby="cache">
-        <h2 id="cache">The cache</h2>
+X = df.drop(columns=["id", "exam_score"])
+text = X.select_dtypes(exclude="number").columns
+X[text] = X[text].apply(lambda column: column.astype("category").cat.codes)
+gains = mutual_info_regression(X, df["exam_score"], discrete_features=X.columns.isin(text))
+for name, gain in zip(X.columns, gains):
+    print(f"{name}: {gain:.4f}")</code></pre>
+</section>
 
-        <h3 id="cache-files">What lives inside <code>metadata/</code></h3>
-        <p>rusmlai keeps cache files in a <code>metadata/</code> folder next to your CSV (for other formats like Parquet, the extension stays in the filename, e.g. <code>train.parquet.json</code>):</p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">File</th><th scope="col">Holds</th></tr></thead>
-            <tbody>
-              <tr><td><code>metadata/train.json</code></td><td>column statistics, roles, plus file byte size and nanosecond mtime</td></tr>
-              <tr><td><code>metadata/train.plots.jsonl</code></td><td>aggregated numbers behind cached charts, one JSON line per plot</td></tr>
-              <tr><td><code>metadata/train.models.jsonl</code></td><td>index of fitted runs and test/train scores</td></tr>
-              <tr><td><code>metadata/models/{id}.json</code> &amp; <code>.bin</code></td><td>learned parameters, coefficients, and binary tree nodes</td></tr>
-              <tr><td><code>metadata/train.journal.html</code></td><td>offline training journal comparing every run side-by-side</td></tr>
-              <tr><td><code>metadata/plots/</code></td><td>PNG images auto-saved by standalone Rust programs</td></tr>
-            </tbody>
-          </table>
-        </div>
+<section class="doc-section" aria-labelledby="cache">
+<h2 id="cache">The cache</h2>
 
-        <h3 id="cache-safety">Invalidation, gitignore, and turning cache off</h3>
-        <p>When the data file changes, its size or modification time changes and rusmlai recomputes stale caches. Corrupted cache files count as a miss and rebuild silently without crashing. You can delete <code>metadata/</code> anytime and should add <code>metadata/</code> to <code>.gitignore</code>.</p>
-        <div class="note warn">
-          <span class="callout-title">Security note</span>
-          <p>The <code>metadata/</code> folder sets what transformers and cached models load. When opening data folders received from untrusted sources, call <code>set_cache(false)</code> before reading or run with <code>RUSMLAI_CACHE=off</code>.</p>
-        </div>
-      </section>
+<p>The cache files live in a <code>metadata/</code> folder next to the data file. Other formats keep their extension in the name (<code>train.parquet.json</code>).</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">File</th><th scope="col">Holds</th></tr></thead>
+<tbody>
+<tr><td><code>metadata/train.json</code></td><td>column stats and roles, with the file's size and change time</td></tr>
+<tr><td><code>metadata/train.plots.jsonl</code></td><td>the numbers behind cached charts, one JSON line per chart</td></tr>
+<tr><td><code>metadata/train.models.jsonl</code></td><td>an index of trained runs and their scores</td></tr>
+<tr><td><code>metadata/models/{id}.json</code> and <code>.bin</code></td><td>what each run learned: coefficients, tree nodes</td></tr>
+<tr><td><code>metadata/train.journal.html</code></td><td>the training journal, one card per run</td></tr>
+<tr><td><code>metadata/plots/</code></td><td>PNG charts that programs save</td></tr>
+</tbody></table></div>
+<p>When the data file changes, its size or change time changes and the stale files are computed again. A broken cache file counts as a miss. You can delete <code>metadata/</code> at any time; add it to <code>.gitignore</code>.</p>
+<div class="note warn">
+<span class="callout-title">Security note</span>
+<p>The <code>metadata/</code> folder sets what transformers and cached models load. Before you read a data folder from someone you don't trust, call <code>set_cache(false)</code> or run with <code>RUSMLAI_CACHE=off</code>.</p>
+</div>
+</section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="notebooks.html"><small>Previous</small><span>Jupyter notebooks</span></a>
-        <a class="next" href="charts.html"><small>Next</small><span>Charts</span></a>
+        <a href="notebooks.html"><small>Previous</small><span>Jupyter notebooks</span></a><a class="next" href="charts.html"><small>Next</small><span>Charts</span></a>
       </nav>
     </main>
   </div>
@@ -278,6 +522,7 @@ custom.set_role("id", ColumnRole::Feature); // override if you intentionally wan
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

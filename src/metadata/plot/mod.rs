@@ -18,4 +18,8 @@ pub struct PlotCache {
     /// The `.plots.jsonl` file a miss is appended to. Only `read_csv` sets it: a dataset made
     /// in memory must never write its charts into a CSV's cache.
     pub file: Option<PathBuf>,
+    /// The CSV's size and mtime when it was read: a miss is appended only while `file` still
+    /// starts with them, so a dataset read before the CSV changed never writes into the cache
+    /// of the new one.
+    pub(crate) fingerprint: (u64, u64),
 }

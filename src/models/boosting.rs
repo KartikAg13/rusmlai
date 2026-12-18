@@ -24,7 +24,7 @@ use crate::{
     models::{
         Classifier, Model, ModelError, Regressor, bad_learned, rule,
         design::{column, prepared},
-        hist::{Bins, Categories, Growth, Grown, Rules, Step, Target, draw_features, feature, grow, is_text},
+        hist::{Bins, Categories, Growth, Grown, Rules, Step, Target, draw_features, feature, grow, is_text, rounded},
         label_target,
         logistic::{logistic, softmax},
         numeric_target,
@@ -47,6 +47,8 @@ pub(crate) struct Plan {
     pub max_depth: Option<usize>,
     /// `Some`: each tree grows leaf by leaf up to this many leaves.
     pub max_leaf_nodes: Option<usize>,
+    /// With `max_leaf_nodes`, split by depth, not by gain (XGBoost's depthwise policy).
+    pub depth_wise: bool,
     pub min_samples_leaf: usize,
     /// scikit-learn's share of the features each node draws, rounded up.
     pub max_features: f64,
@@ -121,6 +123,11 @@ pub(crate) trait Library: Clone + std::fmt::Debug + PartialEq + Serialize + Dese
     }
     /// The most buckets per feature.
     fn max_bins(&self) -> usize;
+
+    /// Whether the library reads features as float32 (XGBoost, CatBoost): see `hist::rounded`.
+    fn float32(&self) -> bool {
+        false
+    }
     /// The fewest rows of a bucket of neighbouring values (LightGBM's `min_data_in_bin`).
     fn min_data_in_bin(&self) -> usize {
         1
@@ -129,8 +136,9 @@ pub(crate) trait Library: Clone + std::fmt::Debug + PartialEq + Serialize + Dese
     fn categorical(&self, dataset: &Dataset, target: &str) -> Result<Vec<String>, ModelError>;
     /// A regressor's loss on target `y`, or why the settings do not fit it.
     fn regression<'a>(&self, y: &'a [f64]) -> Result<Loss<'a>, ModelError>;
-    /// A classifier's loss on classes `y`, `classes` of them.
-    fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError>;
+    /// A classifier's loss on classes `y`, `classes` of them: the first `train` rows are the
+    /// training rows, an eval_set's follow.
+    fn classification<'a>(&self, y: &'a [u32], classes: usize, train: usize) -> Result<Loss<'a>, ModelError>;
     /// The rules of every setter, for a search or a loaded file: a classifier's, or a
     /// regressor's.
     fn check(&self, classifier: bool) -> Result<(), ModelError>;
@@ -151,6 +159,7 @@ pub(crate) trait Library: Clone + std::fmt::Debug + PartialEq + Serialize + Dese
 /// The settings of a boosted model, with the names of scikit-learn's `HistGradientBoosting*`,
 /// and for the settings it lacks, LightGBM's (`subsample`, `min_split_gain`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)] // a misspelled setting is an error, never ignored
 pub(crate) struct Params {
     loss: String,
     /// The quantile that the `"quantile"` loss predicts.
@@ -285,6 +294,7 @@ impl Library for Params {
             },
             max_depth: self.max_depth,
             max_leaf_nodes: self.max_leaf_nodes,
+            depth_wise: false,
             min_samples_leaf: self.min_samples_leaf,
             max_features: self.max_features,
             by_tree: 1.0,
@@ -335,7 +345,7 @@ impl Library for Params {
         })
     }
 
-    fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
+    fn classification<'a>(&self, y: &'a [u32], classes: usize, _train: usize) -> Result<Loss<'a>, ModelError> {
         Ok(match classes {
             // One class boosts as two, like scikit-learn's.
             1 | 2 => Loss::Binary(y, [1.0, 1.0]),
@@ -466,7 +476,22 @@ impl Loss<'_> {
     pub(crate) fn baseline(&self, rows: &[u32], weights: Option<&[f64]>, rules: Rules) -> Vec<f64> {
         let weight = |row: u32| weights.map_or(1.0, |w| w[row as usize]);
         let total: f64 = rows.iter().map(|row| weight(*row)).sum();
-        let mean = |y: &[f64]| rows.iter().map(|r| weight(*r) * y[*r as usize]).sum::<f64>() / total;
+        let mean = |y: &[f64]| {
+            let plain: f64 = rows.iter().map(|r| weight(*r) * y[*r as usize]).sum::<f64>() / total;
+            if plain.is_finite() {
+                return plain;
+            }
+            // Σ w·y past the largest float (a target near 1e308): the running mean stays in range.
+            let (mut mean, mut seen): (f64, f64) = (0.0, 0.0);
+            for r in rows {
+                seen += weight(*r);
+                if weight(*r) > 0.0 {
+                    let share: f64 = weight(*r) / seen;
+                    mean += y[*r as usize] * share - mean * share;
+                }
+            }
+            mean
+        };
         let share = |y: &[u32], class: u32| {
             let count: f64 = rows.iter().filter(|r| y[**r as usize] == class).map(|r| weight(*r)).sum();
             (count / total).clamp(f64::EPSILON, 1.0 - f64::EPSILON)
@@ -497,7 +522,7 @@ impl Loss<'_> {
                 };
                 (g, h) = (g + w * gradient, h + w * hessian);
             }
-            return vec![-g / h];
+            return vec![if h > 0.0 { -g / h } else { 0.0 }];
         }
         match self {
             Loss::Squared(y) | Loss::Huber(y, _) | Loss::PseudoHuber(y, _) | Loss::Fair(y, _) => vec![mean(y)],
@@ -565,7 +590,10 @@ impl Loss<'_> {
                     return (loss, 0.0, 0.0);
                 }
                 let (r, scale): (f32, f32) = (s as f32 - y as f32, scale as f32);
-                let x: f32 = r / (0.04 * scale);
+                // A subnormal scale times 0.04 is 0 in float32: x is then ±inf, or 0 at r = 0
+                // (0 / 0 was NaN, and every prediction with it).
+                let unit: f32 = 0.04 * scale;
+                let x: f32 = if unit > 0.0 { r / unit } else if r == 0.0 { 0.0 } else { r * f32::INFINITY };
                 let t: f32 = x.tanh();
                 let ratio: f32 = if x == 0.0 { 1.0 } else { t / x };
                 (loss, f64::from(0.5 * scale * (t + 1.0 - 2.0 * *q as f32)), f64::from(0.5 / 0.04 * ratio.max(3.0e-4)))
@@ -580,7 +608,8 @@ impl Loss<'_> {
             }
             Loss::Tweedie(_, rho) => {
                 let (a, b): (f64, f64) = (((1.0 - rho) * s).exp(), ((2.0 - rho) * s).exp());
-                let loss: f64 = -y * a / (1.0 - rho) + b / (2.0 - rho);
+                // At power 1 the y term divides by 0: its limit, up to a constant, is Poisson's.
+                let loss: f64 = if *rho == 1.0 { b - y * s } else { -y * a / (1.0 - rho) + b / (2.0 - rho) };
                 (loss, -y * a + b, -y * (1.0 - rho) * a + (2.0 - rho) * b)
             }
             Loss::Huber(_, alpha) => {
@@ -591,13 +620,29 @@ impl Loss<'_> {
             Loss::PseudoHuber(_, slope) => {
                 let r: f64 = s - y;
                 let scale: f64 = 1.0 + (r / slope) * (r / slope);
-                let root: f64 = scale.sqrt();
-                (slope * slope * (root - 1.0), r / root, 1.0 / (scale * root))
+                if scale.is_finite() {
+                    let root: f64 = scale.sqrt();
+                    (slope * slope * (root - 1.0), r / root, 1.0 / (scale * root))
+                } else {
+                    // The square overflows past r/slope = 1e154, where the gradient and
+                    // hessian came out 0: √(1 + q²) as a hypot.
+                    let root: f64 = 1f64.hypot(r / slope);
+                    (slope * slope * (root - 1.0), r / root, (1.0 / root).powi(3))
+                }
             }
             Loss::Fair(_, c) => {
                 let r: f64 = s - y;
-                let loss: f64 = c * r.abs() - c * c * (r.abs() / c).ln_1p();
-                (loss, c * r / (r.abs() + c), c * c / ((r.abs() + c) * (r.abs() + c)))
+                match (c * c).is_finite() && ((r.abs() + c) * (r.abs() + c)).is_finite() {
+                    true => {
+                        let loss: f64 = c * r.abs() - c * c * (r.abs() / c).ln_1p();
+                        (loss, c * r / (r.abs() + c), c * c / ((r.abs() + c) * (r.abs() + c)))
+                    }
+                    // c² overflows past c = 1e154: one c at a time, and c · r too (1e300 · 1e10).
+                    false => {
+                        let share: f64 = 1.0 / (r.abs() / c + 1.0); // c / (|r| + c)
+                        (c * (r.abs() - c * (r.abs() / c).ln_1p()), r * share, share * share)
+                    }
+                }
             }
             Loss::Mape(_) => {
                 let w: f64 = self.label_weight(y);
@@ -644,8 +689,10 @@ impl Loss<'_> {
                         let w: f64 = weight(row) * labels[y[row] as usize];
                         *g = (w * (p - hit)) as f32;
                         *h = (w * floored(p * (1.0 - p), rules)) as f32;
+                        // XGBoost's and LightGBM's metrics weigh the rows, not the classes of
+                        // `scale_pos_weight` / `is_unbalance`, which only the gradients see.
                         if measure {
-                            add(&mut sums, row, w * (softplus - hit * scores[row]));
+                            add(&mut sums, row, weight(row) * (softplus - hit * scores[row]));
                         }
                     }
                     sums
@@ -683,9 +730,12 @@ impl Loss<'_> {
                         let row: usize = b * BLOCK + i;
                         let (loss, gradient, hessian): (f64, f64, f64) = self.point(y[row], scores[row], rules, scale);
                         let w: f64 = weight(row);
-                        *g = (w * gradient) as f32;
+                        // Within float32: a log link past exp(88) (a gamma leaf far below the
+                        // mean) gave ±inf, and every later leaf -inf / inf = NaN.
+                        let narrow = |v: f64| v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
+                        *g = narrow(w * gradient);
                         if let Some(h) = h.as_deref_mut() {
-                            h[i] = (w * hessian) as f32;
+                            h[i] = narrow(w * hessian);
                         }
                         if measure {
                             add(&mut sums, row, w * loss);
@@ -749,8 +799,9 @@ fn floored(h: f64, rules: Rules) -> f64 {
 /// LightGBM's `PercentileFun` and `WeightedPercentileFun`.
 fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, median: bool) -> f64 {
     let n: usize = values.len();
-    if n == 1 {
-        return values[0];
+    if n <= 1 {
+        // A leaf no row reached (a `subsample` that drew none) moves nothing.
+        return values.first().copied().unwrap_or(0.0);
     }
     if let Some(weights) = weights {
         let mut order: Vec<usize> = (0..n).collect();
@@ -784,7 +835,7 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
                 // below the smallest value).
                 let (v1, v2): (f64, f64) = (value(at - 1), value(at));
                 match cdf[at] - cdf[at - 1] >= 1.0 {
-                    true => (threshold - cdf[at - 1]) / (cdf[at] - cdf[at - 1]) * (v2 - v1) + v1,
+                    true => between(v1, v2, (threshold - cdf[at - 1]) / (cdf[at] - cdf[at - 1])),
                     false => v1,
                 }
             }
@@ -794,7 +845,10 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
     match rules {
         Rules::Sklearn if median => match n % 2 {
             1 => values[n / 2],
-            _ => (values[n / 2 - 1] + values[n / 2]) / 2.0,
+            _ => match values[n / 2 - 1] + values[n / 2] {
+                sum if sum.is_finite() => sum / 2.0,
+                _ => values[n / 2 - 1] * 0.5 + values[n / 2] * 0.5, // [1e308, 1e308]: numpy gives inf
+            },
         },
         Rules::Sklearn => {
             // numpy's "linear" method, step for step.
@@ -804,6 +858,9 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
             let (a, b): (f64, f64) = (values[below as usize], values[(below as usize + 1).min(n - 1)]);
             let t: f64 = at - below;
             let diff: f64 = b - a;
+            if diff.is_infinite() && a.is_finite() && b.is_finite() {
+                return between(a, b, t);
+            }
             if t >= 0.5 { b - diff * (1.0 - t) } else { a + diff * t }
         }
         Rules::Xgboost => {
@@ -818,7 +875,7 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
             let k: f64 = x.floor() - 1.0;
             let d: f64 = (x - 1.0) - k;
             let (v0, v1): (f64, f64) = (values[k as usize], values[k as usize + 1]);
-            v0 + d * (v1 - v0)
+            between(v0, v1, d)
         }
         Rules::Lightgbm => {
             // In falling order, (n − 1)(1 − q) places down: numpy's linear percentile.
@@ -828,8 +885,20 @@ fn quantile(values: &mut [f64], weights: Option<&[f64]>, q: f64, rules: Rules, m
                 return values[0];
             }
             let (v1, v2): (f64, f64) = (values[n - 1 - pos], values[n - 2 - pos]);
-            v1 - (v1 - v2) * (at - pos as f64)
+            match (v1 - v2).is_finite() {
+                true => v1 - (v1 - v2) * (at - pos as f64),
+                false => between(v2, v1, 1.0 - (at - pos as f64)),
+            }
         }
+    }
+}
+
+/// The point t of the way from `a` to `b`, as `a + t·(b − a)` while b − a is finite; past
+/// f64::MAX (a gap of [-1e308, 1e308]) as the weighted sum, where the libraries give inf.
+fn between(a: f64, b: f64, t: f64) -> f64 {
+    match (b - a).is_finite() {
+        true => a + t * (b - a),
+        false => a * (1.0 - t) + b * t,
     }
 }
 
@@ -909,10 +978,10 @@ fn walk_columns(dataset: &Dataset, bins: &Bins, rows: Option<&[u32]>) -> Result<
                     let codes: Vec<f64> = bins.codes(f);
                     match codes.len() == dataset.height() {
                         true => Ok(pick(codes)),
-                        false => Ok(pick(categories.codes(dataset, &bins.names[f])?)),
+                        false => Ok(pick(categories.codes(dataset, &bins.names[f], bins.float32)?)),
                     }
                 }
-                None => Ok(pick(column(&feature(dataset, &bins.names[f])?).to_vec())),
+                None => Ok(pick(column(&rounded(feature(dataset, &bins.names[f])?, bins.float32)?).to_vec())),
             })
             .collect()
     })
@@ -994,11 +1063,25 @@ fn boost(
     let mut held_leaves: Vec<u32> = vec![0; if early { held_rows.len() } else { 0 }];
     let weight_of = |rows: &[u32]| -> f64 { weights.map_or(rows.len() as f64, |w| rows.iter().map(|r| w[*r as usize]).sum()) };
     let (train_weight, held_weight): (f64, f64) = (weight_of(&train), weight_of(&held_rows));
+    // scikit-learn: a ZeroDivisionError in np.average; here the start or the loss was NaN.
+    let weighs: bool = train_weight > 0.0 && (!early || held_weight > 0.0);
+    rule(weighs, "sample_weight", "0 in all on the training rows or the rows held out", "weights above 0 on both: other weights, or early_stopping(false)")?;
 
     let baseline: Vec<f64> = match p.base_score {
         Some(score) => vec![score; k],
         None => loss.baseline(&train, weights, p.rules),
     };
+    // A residual y − start past f64::MAX (LightGBM's weighted median of ±1e308 is -1e308) is
+    // inf, and so is every leaf of it.
+    if let (Some(y), [start]) = (loss.regression_target(), baseline.as_slice())
+        && let Some(v) = y.iter().find(|v| !(**v - start).is_finite())
+    {
+        return Err(ModelError::InvalidSetting {
+            setting: "target",
+            value: format!("{v:e} beside a start of {start:e}"),
+            expected: "values whose distance from the start is below f64::MAX: scale the target",
+        });
+    }
     let mut scores: Vec<f64> = (0..n * k).map(|i| baseline[i % k]).collect();
     let mut g: Vec<Vec<f32>> = vec![vec![0.0; n]; k];
     let hessians: usize = if loss.constant_hessian() && weights.is_none() { 0 } else { n };
@@ -1013,6 +1096,7 @@ fn boost(
         max_features: ((p.max_features * features as f64).ceil() as usize).clamp(1, features),
         seed: p.seed,
         max_leaf_nodes: p.max_leaf_nodes,
+        depth_wise: p.depth_wise,
         features: None,
         by_level: p.by_level,
         by_node: p.by_node,
@@ -1168,14 +1252,15 @@ pub(crate) fn scores_of(
     dataset: &Dataset,
     names: &[String],
     categories: &[Option<Categories>],
+    float32: bool,
 ) -> Result<Vec<f64>, ModelError> {
     let k: usize = baseline.len();
     let series: Vec<Series> = THREAD_POOL.install(|| {
         (0..names.len())
             .into_par_iter()
             .map(|f| match categories.get(f).and_then(Option::as_ref) {
-                Some(known) => Ok(Series::new(names[f].as_str().into(), known.codes(dataset, &names[f])?)),
-                None => feature(dataset, &names[f]),
+                Some(known) => Ok(Series::new(names[f].as_str().into(), known.codes(dataset, &names[f], float32)?)),
+                None => rounded(feature(dataset, &names[f])?, float32),
             })
             .collect::<Result<_, ModelError>>()
     })?;
@@ -1199,7 +1284,10 @@ pub(crate) struct Learned {
     pub(crate) feature_importances_: Vec<f64>,
     pub(crate) dtype: DataType,
     pub(crate) n_iter_: usize,
+    /// NaN and ±inf (an overflowed loss) are written as `null` and read back as NaN.
+    #[serde(deserialize_with = "crate::plot::result::nan_vec")]
     pub(crate) train_score_: Vec<f64>,
+    #[serde(deserialize_with = "crate::plot::result::nan_vec")]
     pub(crate) validation_score_: Vec<f64>,
     pub(crate) baseline_: Vec<f64>,
     /// The categories of each categorical feature, `None` for the others; empty in a record
@@ -1221,7 +1309,8 @@ impl Learned {
             _ => outputs == classes,
         };
         let categories: bool = l.categories_.is_empty() || l.categories_.len() == features;
-        if !fits || !categories || classes == 1 || trees.len() != l.n_iter_ * outputs || l.feature_importances_.len() != features {
+        // One class is a fit too (scikit-learn's, XGBoost's and LightGBM's learn it), so it loads.
+        if !fits || !categories || l.n_iter_.checked_mul(outputs) != Some(trees.len()) || l.feature_importances_.len() != features {
             return Err(bad_learned(format!(
                 "{} trees for {} rounds of {outputs} scores, {classes} classes, and {} \
                  importances for {features} features",
@@ -1238,14 +1327,9 @@ impl Learned {
 /// (`None` for a feature that is not categorical).
 fn binned<L: Library>(dataset: &Dataset, target: &str, p: &L) -> Result<(Bins, Vec<Option<Categories>>), ModelError> {
     let categorical: Vec<String> = p.categorical(dataset, target)?;
-    let bins: Bins = Bins::try_with(dataset, target, p.max_bins(), &categorical)?.merged(p.min_data_in_bin());
+    let bins: Bins = Bins::try_with(dataset, target, p.max_bins(), &categorical, p.float32())?.merged(p.min_data_in_bin());
     let categories: Vec<Option<Categories>> = (0..bins.names.len()).map(|f| bins.categories(f)).collect();
     Ok((bins, categories))
-}
-
-/// A weight per row from `weights` (a caller's, such as a bag's), or none.
-fn widened(weights: Option<&[f32]>) -> Option<Vec<f64>> {
-    weights.map(|w| w.iter().map(|w| f64::from(*w)).collect())
 }
 
 /// The settings both boosted models share, as setters on `$model`.
@@ -1269,6 +1353,35 @@ fn with_eval(dataset: &Dataset, eval: Option<&Dataset>) -> Result<(Option<Datase
     }
 }
 
+/// scikit-learn holds rows out to stop early before it bins, so the buckets never see them:
+/// `dataset`'s training rows and held-out rows, the second put last as an eval set's, and the
+/// new order of the rows. `None` with too few rows to hold one out.
+type HeldLast = ((Dataset, Dataset), Vec<usize>);
+fn held_last(dataset: &Dataset, loss: &Loss, plan: &Plan) -> Result<Option<HeldLast>, ModelError> {
+    let held: Vec<bool> = hold_out(loss, dataset.height(), plan);
+    let (out, kept): (Vec<usize>, Vec<usize>) = (0..dataset.height()).partition(|row| held[*row]);
+    if out.is_empty() || kept.is_empty() {
+        return Ok(None);
+    }
+    let take = |rows: &[usize]| crate::dataset::split::take(dataset, rows.iter().map(|r| *r as polars::prelude::IdxSize).collect());
+    let (train, held): (Dataset, Dataset) = (take(&kept)?, take(&out)?);
+    Ok(Some(((train, held), kept.into_iter().chain(out).collect())))
+}
+
+/// Whether `plan` holds rows of the fit's own out to stop early: scikit-learn's
+/// `early_stopping` without an eval set (not an eval set's `keep_best`, nor CatBoost's).
+fn holds_out(plan: &Plan) -> bool {
+    plan.early_stopping && !plan.keep_best && plan.symmetric.is_none()
+}
+
+/// A weight per row of `dataset` and its eval rows: `weights` (a caller's, such as a bag's),
+/// and for the rows of an eval set 1, as scikit-learn's `X_val` without `sample_weight_val`
+/// (`held`: the eval rows are the fit's own, held out, and `weights` covers them).
+fn row_weights(weights: Option<&[f32]>, rows: usize, eval_rows: usize, held: bool) -> Option<Vec<f64>> {
+    let given = weights?.iter().map(|w| f64::from(*w));
+    Some(given.chain(std::iter::repeat_n(1.0, if held { 0 } else { eval_rows })).take(rows + eval_rows).collect())
+}
+
 /// Fits a regressor of settings `p` on `dataset`, each row with its weight in `weights`
 /// (`None`: once), watching the rows of `eval` when given. The buckets come from `dataset`
 /// alone.
@@ -1279,6 +1392,26 @@ pub(crate) fn fit_regressor<L: Library>(
     weights: Option<&[f32]>,
     eval: Option<&Dataset>,
 ) -> Result<Fitted, ModelError> {
+    if eval.is_none() && holds_out(&p.plan(dataset.height())) {
+        numeric_target(dataset, target)?;
+        let (y, _): (Series, f64) = prepared(dataset, target)?;
+        let loss: Loss = p.regression(column(&y))?;
+        if let Some(((train, held), order)) = held_last(dataset, &loss, &p.plan(dataset.height()))? {
+            let weights: Option<Vec<f32>> = weights.map(|w| order.iter().map(|row| w[*row]).collect());
+            return regressor(p, (&train, target), weights.as_deref(), Some(&held), (true, dataset.height()));
+        }
+    }
+    regressor(p, (dataset, target), weights, eval, (false, dataset.height()))
+}
+
+/// [`fit_regressor`] once the rows are in place; `held` and the row count the plan reads.
+fn regressor<L: Library>(
+    p: &L,
+    (dataset, target): (&Dataset, &str),
+    weights: Option<&[f32]>,
+    eval: Option<&Dataset>,
+    (held, rows): (bool, usize),
+) -> Result<Fitted, ModelError> {
     let (joined, eval_rows): (Option<Dataset>, usize) = with_eval(dataset, eval)?;
     let all: &Dataset = joined.as_ref().unwrap_or(dataset);
     numeric_target(all, target)?;
@@ -1286,8 +1419,8 @@ pub(crate) fn fit_regressor<L: Library>(
     let y: &[f64] = column(&y);
     let loss: Loss = p.regression(y)?;
     let (bins, categories): (Bins, Vec<Option<Categories>>) = binned(dataset, target, p)?;
-    let weights: Option<Vec<f64>> = widened(weights);
-    let boosted: Boosted = boost(all, &bins, &loss, &p.plan(dataset.height()), weights.as_deref(), eval_rows)?;
+    let weights: Option<Vec<f64>> = row_weights(weights, dataset.height(), eval_rows, held);
+    let boosted: Boosted = boost(all, &bins, &loss, &p.plan(rows), weights.as_deref(), eval_rows)?;
     Ok(Fitted { boosted, names: bins.names, categories, classes: Vec::new(), dtype: None })
 }
 
@@ -1300,6 +1433,28 @@ pub(crate) fn fit_classifier<L: Library>(
     weights: Option<&[f32]>,
     eval: Option<&Dataset>,
 ) -> Result<Fitted, ModelError> {
+    // Only scikit-learn's early stopping holds rows out (CatBoost's plan, the one that reads
+    // the classes, never does).
+    if eval.is_none() && holds_out(&p.plan(dataset.height())) {
+        let (classes, codes): (Vec<String>, Series) = label_target(dataset, target)?;
+        let y: Vec<u32> = column(&codes).iter().map(|code| *code as u32).collect();
+        let loss: Loss = p.classification(&y, classes.len(), dataset.height())?;
+        if let Some(((train, held), order)) = held_last(dataset, &loss, &p.classifier_plan(dataset.height(), classes.len()))? {
+            let weights: Option<Vec<f32>> = weights.map(|w| order.iter().map(|row| w[*row]).collect());
+            return classifier(p, (&train, target), weights.as_deref(), Some(&held), (true, dataset.height()));
+        }
+    }
+    classifier(p, (dataset, target), weights, eval, (false, dataset.height()))
+}
+
+/// [`fit_classifier`] once the rows are in place; `held` and the row count the plan reads.
+fn classifier<L: Library>(
+    p: &L,
+    (dataset, target): (&Dataset, &str),
+    weights: Option<&[f32]>,
+    eval: Option<&Dataset>,
+    (held, rows): (bool, usize),
+) -> Result<Fitted, ModelError> {
     let (joined, eval_rows): (Option<Dataset>, usize) = with_eval(dataset, eval)?;
     let all: &Dataset = joined.as_ref().unwrap_or(dataset);
     let (classes, codes): (Vec<String>, Series) = label_target(all, target)?;
@@ -1308,7 +1463,7 @@ pub(crate) fn fit_classifier<L: Library>(
     }
     // The classes are the training rows' own, as in XGBoost and LightGBM, which refuse an
     // eval label that training never saw.
-    if eval.is_some() {
+    if eval.is_some() && !held {
         let (trained, _): (Vec<String>, Series) = label_target(dataset, target)?;
         if let Some(unseen) = classes.iter().find(|c| !trained.contains(c)) {
             return Err(ModelError::UnknownClass { class: unseen.clone(), classes: trained });
@@ -1317,17 +1472,25 @@ pub(crate) fn fit_classifier<L: Library>(
     let y: Vec<u32> = column(&codes).iter().map(|code| *code as u32).collect();
     let (bins, categories): (Bins, Vec<Option<Categories>>) = binned(dataset, target, p)?;
     // A class weight times the caller's weight of the row, in f64 like scikit-learn's. The
-    // class weights come from the training rows.
+    // class weights come from the fit's own rows (the held-out ones too, as scikit-learn
+    // weighs before it splits); an eval set's rows weigh 1, as in scikit-learn and LightGBM.
+    // ponytail: CatBoost 1.2.10 weighs eval rows by class too; keep that when it takes one.
+    let own: usize = if held { y.len() } else { dataset.height() };
     let weights: Option<Vec<f64>> = match p.class_weight() {
         Some(class_weight) => {
-            let of_classes: Vec<f64> = class_weight.exact(&classes, &y[..dataset.height()], None)?;
+            let of_classes: Vec<f64> = class_weight.exact(&classes, &y[..own], None)?;
             let caller = |row: usize| weights.map_or(1.0, |w| f64::from(w[row]));
-            Some(y.iter().enumerate().map(|(row, c)| of_classes[*c as usize] * caller(row)).collect())
+            Some(y.iter().enumerate().map(|(row, c)| if row < own { of_classes[*c as usize] * caller(row) } else { 1.0 }).collect())
         }
-        None => widened(weights),
+        None => row_weights(weights, dataset.height(), eval_rows, held),
     };
-    let loss: Loss = p.classification(&y, classes.len())?;
-    let plan: Plan = p.classifier_plan(dataset.height(), classes.len());
+    // Class weights times row weights can leave no weight at all: every gradient 0, NaN shares.
+    if let Some(rows) = &weights {
+        let expected: &str = "a class weight above 0 for a class with rows of weight above 0";
+        rule(rows.iter().take(dataset.height()).any(|w| *w > 0.0), "class_weight", "0 for every row of weight above 0", expected)?;
+    }
+    let loss: Loss = p.classification(&y, classes.len(), dataset.height())?;
+    let plan: Plan = p.classifier_plan(rows, classes.len());
     let boosted: Boosted = boost(all, &bins, &loss, &plan, weights.as_deref(), eval_rows)?;
     let dtype: Option<DataType> = Some(dataset.column(target)?.dtype().clone());
     Ok(Fitted { boosted, names: bins.names, categories, classes, dtype })
@@ -1436,6 +1599,8 @@ macro_rules! boosted_model {
             /// [`Self::fit_eval_set`] that returns the error.
             pub fn try_fit_eval_set(&mut self, train: &Dataset, target: &str, eval_set: &Dataset) -> Result<(), ModelError> {
                 crate::models::Model::set_run(self, None);
+                // No rows would read as no eval set: the rows held out of `train` instead.
+                crate::models::rule(eval_set.height() > 0, "eval_set", "0 rows", "an eval set with rows")?;
                 // The columns `fit` would keep (no identifier or constant column), in both sets.
                 let kept: Option<Dataset> = crate::models::trainable(train, target)?;
                 let train: &Dataset = kept.as_ref().unwrap_or(train);
@@ -1477,7 +1642,7 @@ macro_rules! boosted_model {
                     return Err(ModelError::NotFitted { model: stringify!($name) });
                 }
                 let names: &[String] = &self.feature_names_in_;
-                scores_of(&self.estimators_, &self.baseline, dataset, names, &self.categories)
+                scores_of(&self.estimators_, &self.baseline, dataset, names, &self.categories, self.params.float32())
             }
         }
     };
@@ -2217,6 +2382,24 @@ mod tests {
         let (train, held) = (model.loss_curve().unwrap(), model.validation_curve().unwrap());
         assert_eq!((train.len(), held.len()), (model.n_iter_ + 1, model.n_iter_ + 1));
         assert!(train[0] > 0.0 && train[0] == -model.train_score_[0]);
+    }
+
+    #[test]
+    fn rows_held_out_to_stop_early_never_shape_the_first_tree() {
+        // scikit-learn bins X_train after the split: moving only the held-out values changes
+        // no bucket. Every x is its own bucket, so buckets made with them move thresholds.
+        let x: Vec<f64> = (0..80).map(|i| f64::from((i * 37) % 83) * 1.7).collect();
+        let y: Vec<f64> = x.iter().map(|v| (v / 10.0).sin() * 10.0).collect();
+        let model = || HistGradientBoostingRegressor::new().early_stopping(true).n_iter_no_change(5).min_samples_leaf(5);
+        let p = model().params;
+        let held: Vec<bool> = hold_out(&p.regression(&y).unwrap(), x.len(), &p.plan(x.len()));
+        let moved: Vec<f64> = x.iter().zip(&held).map(|(v, h)| if *h { v + 0.9 } else { *v }).collect();
+        let first = |x: Vec<f64>| {
+            let mut m = model();
+            m.fit(&Dataset::new(polars::df!("x" => x, "y" => y.clone()).unwrap(), ""), "y");
+            m.estimators_[0].clone()
+        };
+        assert_eq!(first(x.clone()), first(moved));
     }
 
     #[test]

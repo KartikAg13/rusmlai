@@ -4,6 +4,7 @@
 
 use std::{fs::File, path::Path, sync::Arc};
 
+use indexmap::IndexMap;
 use polars::{
     datatypes::DataType,
     frame::{DataFrame, column::Column},
@@ -333,7 +334,7 @@ impl Dataset {
     pub fn try_role(&self, column: &str) -> Result<ColumnRole, DatasetError> {
         let info: &ColumnInfo = self.try_column_info(column)?;
         if info.role.get().is_none() && info.stats.get().is_none() {
-            info.ensure_stats(self.dataframe.column(column)?)?;
+            info.ensure_stats(self.column(column)?)?;
         }
         Ok(info.role())
     }
@@ -425,44 +426,69 @@ impl Dataset {
         // Polars writes no date or time type to CSV: they go out as ISO text, like pandas.
         let mut frame: DataFrame = self.dataframe.clone();
         for name in self.columns() {
-            if frame.column(&name)?.dtype().is_temporal() {
-                let text: Column = frame.column(&name)?.cast(&DataType::String)?;
+            // `Dataset::column` compares names (Polars' name index can miss in a notebook).
+            if self.column(&name)?.dtype().is_temporal() {
+                let text: Column = crate::utils::as_text(self.column(&name)?)?;
                 frame.with_column(text)?;
             }
         }
-        let mut file: File = File::create(path).map_err(|e| failed(&e))?;
-        CsvWriter::new(&mut file)
-            .include_header(true)
-            .with_separator(if tab { b'\t' } else { b',' })
-            .finish(&mut frame)?;
-        file.sync_all().map_err(|e| failed(&e))?;
-        drop(file);
+        // A temp file renamed over `path`: a write that fails (a Binary column) keeps the old file.
+        // A link the user names is followed, as `File::create` would (and `Model::save` does).
+        let target: std::path::PathBuf = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        crate::metadata::utils::replace_file(&target, |file: &mut File| {
+            // One column: a null would be a blank line, which pandas skips. `""` is a missing value
+            // to both readers, and a line of its own.
+            let null: &str = if frame.width() == 1 { "\"\"" } else { "" };
+            CsvWriter::new(&mut *file)
+                .include_header(true)
+                .with_separator(if tab { b'\t' } else { b',' })
+                .with_null_value(null.into())
+                .finish(&mut frame)
+                .map_err(std::io::Error::other)?;
+            file.sync_all()
+        })
+        .map_err(|e| failed(&e))?;
         self.metadata.filepath = Some(path.as_os_str().to_os_string());
         self.metadata.plot_cache = PlotCache::default();
         if !cache_on() {
             return Ok(());
         }
-        // What `read_csv` will make of each column: one it reads back as another type (a
-        // date, Polars categories) keeps no stats there, and gets them on first use.
-        let read_back: DataFrame = CsvReadOptions::default()
-            .with_n_rows(Some(1))
-            .with_parse_options(CsvParseOptions::default().with_separator(if tab { b'\t' } else { b',' }))
-            .try_into_reader_with_file_path(Some(path.to_path_buf()))?
-            .finish()?;
-        let columns = (self.metadata.dataset_cache.columns.iter())
-            .map(|(name, info)| {
-                let dtype: Option<&DataType> = read_back.column(name).ok().map(|c| c.dtype());
-                let kept: Arc<ColumnInfo> = match dtype {
-                    Some(dtype) if dtype != &info.dtype => Arc::new(ColumnInfo {
-                        dtype: dtype.clone(),
-                        stats: Default::default(),
-                        ..info.with_role(info.role.get().copied())
-                    }),
-                    _ => Arc::clone(info),
-                };
-                (name.clone(), kept)
-            })
-            .collect();
+        // What `read_csv` will make of the file, all of it: a column it reads back as another
+        // type or with other nulls (a date, "NA" text) keeps no stats there, and gets them on
+        // first use. A table of plain numbers and booleans reads back as it is, so only another
+        // table is read again.
+        let columns: IndexMap<String, Arc<ColumnInfo>> = if self.reads_back_as_is() {
+            // The name read_csv gives it: a blank header reads back as "Unnamed: 0".
+            let named: Vec<String> = (self.columns().into_iter().enumerate())
+                .map(|(i, name)| if name.is_empty() { format!("Unnamed: {i}") } else { name })
+                .collect();
+            let infos = self.metadata.dataset_cache.columns.values().map(Arc::clone);
+            read::unique_names(named).into_iter().zip(infos).collect()
+        } else {
+            // A file read_csv can't read back (no column at all) gets no cache.
+            let Ok(read_back) = csv_frame(path) else {
+                return Ok(());
+            };
+            // A row of only spaces is a blank line to read_csv (and to pandas, which writes it
+            // so too): the stats of this table would not be the file's.
+            if read_back.height() != self.height() {
+                crate::error::warn(format_args!(
+                    "{} reads back with {} rows, not {}: a row of only spaces or tabs is a blank line to read_csv",
+                    path.display(), read_back.height(), self.height()
+                ));
+                return Ok(());
+            }
+            (self.metadata.dataset_cache.columns.iter())
+                .zip(read_back.columns())
+                .map(|((_, info), back)| {
+                    let kept: Arc<ColumnInfo> = match back.dtype() == &info.dtype && back.null_count() == info.null_count {
+                        true => Arc::clone(info),
+                        false => Arc::new(ColumnInfo::new(back).with_role(info.role.get().copied())),
+                    };
+                    (back.name().to_string(), kept)
+                })
+                .collect()
+        };
         let fingerprint: (u64, u64) = file_fingerprint(path).map_err(|e| failed(&e))?;
         let stats_path = cache_path(path, DATASET_CACHE);
         let json: Vec<u8> = serde_json::to_vec_pretty(&DatasetCacheDTO::new(fingerprint, &columns))
@@ -473,10 +499,26 @@ impl Dataset {
         }
         let plots_path = cache_path(path, PLOTS_CACHE);
         match write_jsonl::<()>(&plots_path, fingerprint, &[]) {
-            Ok(()) => self.metadata.plot_cache.file = Some(plots_path),
+            Ok(()) => (self.metadata.plot_cache.file, self.metadata.plot_cache.fingerprint) = (Some(plots_path), fingerprint),
             Err(e) => crate::error::warn(format_args!("could not write {}: {e}", plots_path.display())),
         }
         Ok(())
+    }
+
+    /// Whether `read_csv` reads this table back with each column's own type and nulls, without
+    /// reading the file: every column is whole numbers, finite floats or booleans, with a value
+    /// in it, and a one-column table has no null (that row would be an empty line).
+    fn reads_back_as_is(&self) -> bool {
+        let rows: usize = self.height();
+        let plain = |info: &ColumnInfo| {
+            let kind: bool = match (&info.dtype, info.stats.get()) {
+                (DataType::Int64 | DataType::Boolean, _) => true,
+                (DataType::Float64, Some(ColumnStats::Numeric(n))) => n.min.is_finite() && n.max.is_finite(),
+                _ => false,
+            };
+            kind && info.null_count < rows && info.missing_count == info.null_count && (self.width() > 1 || info.null_count == 0)
+        };
+        rows > 0 && self.metadata.dataset_cache.columns.values().all(|info| plain(info))
     }
 
     /// Mean, median, std, variance, min, max and quartiles of a number column.
@@ -653,6 +695,11 @@ impl Dataset {
     fn try_key(&self, column: &str) -> Result<Expr, DatasetError> {
         let stats: &NumericStats = match self.try_numeric_stats(column) {
             Ok(stats) => stats,
+            // A time counts by its integer: Polars' streaming group_by on a duration of 40 rows
+            // or more panics (`time_keys`).
+            Err(DatasetError::ColumnNotNumeric { .. }) if self.column(column)?.dtype().is_temporal() => {
+                return Ok(col(column).to_physical());
+            }
             Err(DatasetError::ColumnNotNumeric { .. }) => return Ok(col(column)),
             Err(e) => return Err(e),
         };
@@ -670,8 +717,10 @@ impl Dataset {
                 .collect()?;
             (unwrap_f64(&edges, "lo")?, unwrap_f64(&edges, "hi")?)
         };
-        let span: f64 = (hi - lo).max(1e-12); // a constant column: every value in bin 0
-        let bin: Expr = ((col(column).cast(DataType::Float64) - lit(lo)) / lit(span)
+        // Halved, which is exact, so [-1e308, 1e308] spans 1e308, not inf, and [0, 1e-15]
+        // keeps its own span; a constant column: every value in bin 0.
+        let half: f64 = if hi > lo { hi * 0.5 - lo * 0.5 } else { 1.0 };
+        let bin: Expr = ((col(column).cast(DataType::Float64) * lit(0.5) - lit(lo * 0.5)) / lit(half)
             * lit(BINS as f64))
         .cast(DataType::Int64);
         Ok(when(bin.clone().gt(lit(BINS - 1)))
@@ -834,7 +883,9 @@ impl Dataset {
     /// The table [`Dataset::info`] prints.
     pub fn try_info(&self) -> Result<TableView, DatasetError> {
         let clean: Option<Dataset> = self.nan_as_null()?;
-        Ok(clean.as_ref().unwrap_or(self).metadata.try_info())
+        let dataset: &Dataset = clean.as_ref().unwrap_or(self);
+        dataset.try_fill_stats()?; // the roles it shows come with the stats
+        Ok(dataset.metadata.try_info())
     }
 
     /// Prints count, mean, std, min, quartiles and max of every number column except the
@@ -1449,35 +1500,7 @@ pub(crate) fn existing(path: &Path) -> Result<(), DatasetError> {
 pub fn try_read_csv(path: impl AsRef<Path>) -> Result<Dataset, DatasetError> {
     let path: &Path = path.as_ref();
     existing(path)?;
-    let tab: bool = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
-    // One chunk per column: Polars leaves one per read thread (129 for 630,000 rows), and a
-    // model would copy every column into one piece on every fit and predict.
-    // pandas' missing values ("NA", "NULL", "None", ...) are null, not text.
-    let na: Vec<polars::prelude::PlSmallStr> = read::NA_VALUES.iter().map(|v| (*v).into()).collect();
-    let mut dataframe: DataFrame = CsvReadOptions::default()
-        .with_rechunk(true)
-        .with_parse_options(
-            CsvParseOptions::default()
-                .with_separator(if tab { b'\t' } else { b',' })
-                .with_null_values(Some(NullValues::AllColumns(na))),
-        )
-        .try_into_reader_with_file_path(Some(path.to_path_buf()))?
-        .finish()?;
-    // A repeated header is `a.1`, as in pandas and the other readers; Polars names it
-    // `a_duplicated_0`. ponytail: a header really named `a_duplicated_0` next to an `a` is
-    // renamed too; reading the header line ourselves would tell them apart.
-    let names: Vec<String> = dataframe.get_column_names().iter().map(|n| n.to_string()).collect();
-    let bases: Vec<String> = (names.iter())
-        .map(|n| match n.rsplit_once("_duplicated_") {
-            Some((base, k)) if k.parse::<usize>().is_ok() && names.iter().any(|m| m == base) => base.to_string(),
-            _ => n.clone(),
-        })
-        .collect();
-    if bases != names {
-        dataframe.set_column_names(&read::unique_names(bases))?;
-    }
+    let dataframe: DataFrame = csv_frame(path)?;
     let metadata: Metadata = Metadata::try_load(&dataframe, path)?;
     Ok(Dataset {
         dataframe,
@@ -1485,15 +1508,178 @@ pub fn try_read_csv(path: impl AsRef<Path>) -> Result<Dataset, DatasetError> {
     })
 }
 
+/// A read of the CSV `csv_frame` reads, from its path or from memory.
+type Open<'a> = dyn Fn(CsvReadOptions) -> polars::prelude::PolarsResult<DataFrame> + 'a;
+
+/// The rows of a CSV that Polars refuses and pandas reads, without its header (the caller
+/// names the columns from the first line): a repeated name that meets one Polars makes
+/// (`a, a, a_duplicated_0`), and whole numbers past `i64` (`u64`, or text beside a negative, as
+/// pandas keeps such a column).
+fn headless(open: &Open<'_>, separator: u8, na: &[polars::prelude::PlSmallStr]) -> polars::prelude::PolarsResult<DataFrame> {
+    let read = |overwrite: Option<polars::prelude::SchemaRef>| {
+        let infer: Option<usize> = if overwrite.is_some() { None } else { Some(0) }; // 0: all text
+        let options: CsvReadOptions = CsvReadOptions::default()
+            .with_rechunk(true)
+            .with_has_header(false)
+            .with_skip_rows(1)
+            .with_infer_schema_length(infer)
+            .with_schema_overwrite(overwrite)
+            .with_parse_options(
+                CsvParseOptions::default()
+                    .with_separator(separator)
+                    .with_null_values(Some(NullValues::AllColumns(na.to_vec()))),
+            );
+        open(options)
+    };
+    let whole = |v: &str| {
+        let digits: &str = v.trim().trim_start_matches(['+', '-']);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    };
+    let mut wide: polars::prelude::Schema = polars::prelude::Schema::default();
+    for column in read(None)?.columns() {
+        let text = column.str()?;
+        if text.iter().flatten().all(whole) && column.strict_cast(&DataType::Int64).is_err() {
+            let to: DataType = match column.strict_cast(&DataType::UInt64) {
+                Ok(_) => DataType::UInt64,
+                Err(_) => DataType::String,
+            };
+            wide.with_column(column.name().clone(), to);
+        }
+    }
+    read(Some(Arc::new(wide)))
+}
+
+/// The table of the CSV (or TSV) at `path`, as `read_csv` reads it.
+fn csv_frame(path: &Path) -> Result<DataFrame, DatasetError> {
+    let tab: bool = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
+    let separator: u8 = if tab { b'\t' } else { b',' };
+    // One chunk per column: Polars leaves one per read thread (129 for 630,000 rows), and a
+    // model would copy every column into one piece on every fit and predict.
+    // pandas' missing values ("NA", "NULL", "None", ...) are null, not text.
+    let na: Vec<polars::prelude::PlSmallStr> = read::NA_VALUES.iter().map(|v| (*v).into()).collect();
+    // A file with blank lines is read from memory without them, by every read below.
+    let kept: Option<Vec<u8>> = read::without_blank_lines(path, separator)
+        .map_err(|e| DatasetError::Read { what: path.display().to_string(), reason: e.to_string() })?;
+    let open = |options: CsvReadOptions| -> polars::prelude::PolarsResult<DataFrame> {
+        match &kept {
+            Some(bytes) => options.into_reader_with_file_handle(std::io::Cursor::new(bytes.as_slice())).finish(),
+            None => options.try_into_reader_with_file_path(Some(path.to_path_buf()))?.finish(),
+        }
+    };
+    let read = |infer: Option<usize>| -> polars::prelude::PolarsResult<DataFrame> {
+        open(
+            CsvReadOptions::default()
+                .with_rechunk(true)
+                .with_infer_schema_length(infer)
+                .with_parse_options(
+                    CsvParseOptions::default()
+                        .with_separator(separator)
+                        .with_null_values(Some(NullValues::AllColumns(na.clone()))),
+                ),
+        )
+    };
+    // The header as written: Polars renames a repeated name `a_duplicated_0` and keeps a
+    // blank one blank, so the names come from the first line, read as text.
+    let header: DataFrame = open(
+        CsvReadOptions::default()
+            .with_has_header(false)
+            .with_n_rows(Some(1))
+            .with_infer_schema_length(Some(0))
+            .with_parse_options(CsvParseOptions::default().with_separator(separator)),
+    )?;
+    let raw: Vec<String> = (header.columns().iter().enumerate())
+        .map(|(i, c)| match c.str().ok().and_then(|s| s.get(0)).unwrap_or("") {
+            "" => format!("Unnamed: {i}"), // as pandas names a blank header
+            name => name.to_string(),
+        })
+        .collect();
+    // Polars guesses each type from the first 100 rows; text further down (a last row "end"
+    // under numbers) fails the read, where pandas reads the column as text. A second read
+    // guesses from every row, so a clean file pays nothing.
+    // A text column whose first 100 rows were blank was guessed as text whatever follows
+    // (105 blanks, then 42); pandas reads it as numbers, so that file is read again from every row.
+    let sparse = |frame: &DataFrame| {
+        (frame.columns().iter()).any(|c| c.dtype().is_string() && c.null_count() < c.len() && c.slice(0, 100).null_count() == 100.min(c.len()) && c.len() > 100)
+    };
+    let mut dataframe: DataFrame = match read(Some(100)).and_then(|f| if sparse(&f) { read(None) } else { Ok(f) }).or_else(|_| read(None)) {
+        Ok(dataframe) => dataframe,
+        // Only as wide as the header: a ragged row (`a,b` over `1,2,3`) stays an error, as
+        // in pandas, not columns named `column_1` to `column_3`.
+        Err(error) => match headless(&open, separator, &na) {
+            Ok(frame) if frame.width() == raw.len() => frame,
+            // The header alone (pandas: no row of these columns, as text).
+            Err(polars::prelude::PolarsError::NoData(_)) => {
+                let empty = (0..raw.len()).map(|i| Column::new_empty(format!("{i}").into(), &DataType::String)).collect();
+                DataFrame::new(0, empty)?
+            }
+            _ => return Err(error.into()),
+        },
+    };
+    if raw.len() == dataframe.width() {
+        let names: Vec<String> = read::unique_names(raw);
+        if names.iter().zip(dataframe.get_column_names()).any(|(a, b)| a != b.as_str()) {
+            dataframe.set_column_names(&names)?;
+        }
+    }
+    padded_numbers(&mut dataframe)?;
+    Ok(dataframe)
+}
+
+/// pandas reads ` 2 ` and `+2` as the number 2 (and Polars as text, for the whole column): a text
+/// column whose values, stripped of spaces, are all whole numbers or all numbers, with some
+/// padded or signed, becomes that number column. Text that holds any other value stays as it is.
+fn padded_numbers(frame: &mut DataFrame) -> Result<(), DatasetError> {
+    use polars::prelude::NamedFrom;
+    let mut changes: Vec<Column> = Vec::new();
+    for column in frame.columns() {
+        let Ok(text) = column.str() else { continue };
+        // A padded value, or a sign Polars does not read (+2): pandas reads both as numbers.
+        if !text.iter().flatten().any(|v| v.len() != v.trim().len() || v.starts_with('+')) {
+            continue;
+        }
+        let trimmed: polars::prelude::Series = polars::prelude::Series::new(column.name().clone(), text.iter().map(|v| v.map(str::trim)).collect::<Vec<Option<&str>>>());
+        // Whole numbers go to Int64, else UInt64 (two ids past i64 stay two); beside a negative
+        // one that fits neither they stay text, as pandas keeps them. A signed "nan" is a word
+        // there, not the missing value Polars' cast makes of it.
+        let texts: Vec<&str> = text.iter().flatten().map(str::trim).collect();
+        let whole: bool = texts.iter().all(|v| !v.trim_start_matches(['+', '-']).is_empty() && v.trim_start_matches(['+', '-']).bytes().all(|b| b.is_ascii_digit()));
+        if texts.iter().any(|v| v.trim_start_matches(['+', '-']).eq_ignore_ascii_case("nan")) {
+            continue;
+        }
+        let kinds: &[DataType] = if whole { &[DataType::Int64, DataType::UInt64] } else { &[DataType::Float64] };
+        let number: Option<polars::prelude::Series> = kinds
+            .iter()
+            .find_map(|to| trimmed.strict_cast(to).ok())
+            .filter(|n| n.null_count() == column.null_count());
+        if let Some(number) = number {
+            changes.push(number.into());
+        }
+    }
+    for column in changes {
+        frame.with_column(column)?;
+    }
+    Ok(())
+}
+
 impl Dataset {
-    /// This dataset with the column `name` of `source` added, or replaced. The column keeps its
-    /// stats from `source`, so a model's `fit` reads the target's cached stats. The rows must
-    /// line up.
+    /// This dataset with the column `name` of `source` added. The column keeps its stats from
+    /// `source`, so a model's `fit` reads the target's cached stats. The rows must line up, and
+    /// no column of this dataset may have the name: it would replace that column (a pipeline's
+    /// output `num__x` and a target `num__x`).
     pub(crate) fn try_with_column(
         &self,
         source: &Dataset,
         name: &str,
     ) -> Result<Dataset, DatasetError> {
+        if self.columns().iter().any(|c| c == name) {
+            return Err(DatasetError::InvalidOption {
+                option: "target",
+                value: name.into(),
+                expected: "a name that no preprocessing output has (the target would replace that feature): rename the target or the add",
+            });
+        }
         let column: Column = source.column(name)?.clone();
         let info: std::sync::Arc<ColumnInfo> =
             std::sync::Arc::clone(&source.metadata.dataset_cache.columns[name]);

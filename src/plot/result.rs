@@ -9,12 +9,18 @@ pub enum PlotResult {
         labels: Vec<String>,
         #[serde(deserialize_with = "nan_vec")]
         values: Vec<f64>,
+        /// The finite values of the groups the cap left out, so `.percent` divides by the whole.
+        #[serde(default)]
+        rest: f64,
     },
     Clustered {
         x_labels: Vec<String>,
         hue_labels: Vec<String>,
         #[serde(deserialize_with = "nan_grid")]
         grid: Vec<Vec<f64>>,
+        /// As in `Series`.
+        #[serde(default)]
+        rest: f64,
     },
     Matrix {
         x_labels: Vec<String>,
@@ -56,7 +62,7 @@ impl PlotResult {
     }
 }
 
-fn nan_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+pub(crate) fn nan_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
     let values: Vec<Option<f64>> = Vec::deserialize(d)?;
     Ok(values.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
 }
@@ -73,7 +79,7 @@ fn nan_boxes<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<[f64; 5]>>, D::E
         .collect())
 }
 
-fn nan_grid<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<f64>>, D::Error> {
+pub(crate) fn nan_grid<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<f64>>, D::Error> {
     let rows: Vec<Vec<Option<f64>>> = Vec::deserialize(d)?;
     Ok(rows
         .into_iter()

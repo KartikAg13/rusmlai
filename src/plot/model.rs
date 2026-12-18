@@ -16,7 +16,7 @@ use crate::{
     dataset::Dataset,
     display::Figure,
     error::OrFatal,
-    metrics::{average_precision, labeled_confusion_matrix, try_calibration_curve, try_precision_recall_curve, try_roc_curve, unique_labels},
+    metrics::{average_precision, labeled_confusion_matrix, precision_recall, roc, try_calibration_curve, unique_labels},
     models::{Classifier, ModelError, Regressor},
     plot::{
         chart::{Body, Chart, Texts},
@@ -44,7 +44,30 @@ fn csv(dataset: &Dataset) -> Option<&OsStr> {
 /// probabilities ranks by its decision function, as scikit-learn's ROC and precision-recall
 /// displays do: with two classes it is one column, the greater class's, so the other class
 /// ranks by its negative.
-fn positive_score(model: &impl Classifier, dataset: &Dataset, pos_label: &str, rank: bool) -> Result<Series, PlotError> {
+fn positive_score(model: &impl Classifier, dataset: &Dataset, y_true: &Series, pos_label: &str, rank: bool) -> Result<Series, PlotError> {
+    // A number label finds its class by value, as scikit-learn compares numbers: "1" is "1.0".
+    // Text labels compare as text: "01" and "1" are two classes.
+    let numbers: bool = y_true.dtype().is_primitive_numeric();
+    // A true / false class is also "True" or "1", as in the metrics.
+    let truth = |l: &str| match l {
+        "true" | "True" | "1" | "1.0" => Some(true),
+        "false" | "False" | "0" | "0.0" => Some(false),
+        _ => None,
+    };
+    let bools: bool = y_true.dtype().is_bool();
+    let whole = crate::metrics::whole;
+    let same = |name: &str, label: &str| {
+        name == label
+            // Whole numbers as integers: 2^53 and 2^53 + 1 are one f64.
+            // A whole float ("9007199254740992.0") is that integer too, not every integer it
+            // rounds from: in f64 it matched 2^53 + 1 as well.
+            || numbers && match (whole(name), whole(label)) {
+                (Some(a), Some(b)) => a == b,
+                _ => matches!((name.parse::<f64>(), label.parse::<f64>()), (Ok(a), Ok(b)) if a == b),
+            }
+            || bools && truth(name).is_some() && truth(name) == truth(label)
+    };
+    let unknown = |classes: Vec<String>| PlotError::from(ModelError::UnknownClass { class: pos_label.into(), classes });
     let (scores, two): (Dataset, usize) = match model.try_predict_proba(dataset) {
         Ok(proba) => (proba, 2),
         Err(ModelError::NoProbabilities { .. }) if rank => (model.try_predict_method(dataset, "decision_function")?, 1),
@@ -60,19 +83,40 @@ fn positive_score(model: &impl Classifier, dataset: &Dataset, pos_label: &str, r
                 expected: "a class: the curve is of one class against the rest",
             }));
         }
-        label if two == 1 && columns.len() == 1 && columns[0].name().as_str() != label => {
+        label if two == 1 && columns.len() == 1 && !same(columns[0].name(), label) => {
+            // The other class of two ranks by the negative; a label of neither is an error.
+            // The model's classes, not y_true's: the rows may hold one of them, or a third.
+            // A wrapper that keeps none (a search) falls back to y_true's.
+            let mut labels: Vec<String> = serde_json::from_value(model.learned()["classes_"].clone()).unwrap_or_default();
+            if labels.is_empty() {
+                let present: Series = crate::utils::series_as_text(&y_true.drop_nulls().unique()?)?;
+                labels = present.str()?.iter().flatten().map(str::to_string).collect();
+            }
+            if !labels.iter().any(|l| same(l, label)) {
+                return Err(unknown(labels));
+            }
             let decision: Series = columns[0].as_materialized_series().cast(&DataType::Float64)?;
             return Ok((decision.f64()? * -1.0).into_series().with_name(label.into()));
         }
-        label => scores.column(label)?,
+        label => match columns.iter().find(|c| c.name() == label).or_else(|| columns.iter().find(|c| same(c.name(), label))) {
+            Some(column) => column,
+            None => return Err(unknown(columns.iter().map(|c| c.name().to_string()).collect())),
+        },
     };
     Ok(column.as_materialized_series().clone())
+}
+
+/// The label of the class `score` is of: `""` is the model's greater class, the column
+/// [`positive_score`] took (scikit-learn's `classes_[1]`), not the rule of the metric, which
+/// reads 1 or the greater label of `y_true` (one class in a slice: another class).
+fn scored<'a>(score: &'a Series, pos_label: &'a str) -> &'a str {
+    if pos_label.is_empty() { score.name().as_str() } else { pos_label }
 }
 
 /// A line chart of `points` (x ascending), with a reference line y = a + b·x when `fit` is set.
 fn line(name: &'static str, texts: Texts, points: &[(f64, f64)], fit: Option<(f64, f64)>, csv: Option<&OsStr>) -> Figure {
     let points: Vec<(f64, f64, usize)> = thin_line(points).into_iter().map(|(x, y)| (x, y, 0)).collect();
-    let body: Body = Body::Xy { hue_labels: Vec::new(), points, rows: 0, fit };
+    let body: Body = Body::Xy { hue_labels: Vec::new(), points, rows: 0, fit: fit.map(|(a, b)| (0.0, a, b)) };
     Figure::new(Chart { name, texts, body }, csv)
 }
 
@@ -251,7 +295,7 @@ impl RocCurveDisplay {
     ///
     /// # Errors
     ///
-    /// Those of [`try_roc_curve`], as `PlotError::Model`.
+    /// Those of [`try_roc_curve`](crate::metrics::try_roc_curve), as `PlotError::Model`.
     pub fn try_from_predictions(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Figure, PlotError> {
         Self::figure(y_true, y_score, pos_label, None)
     }
@@ -294,11 +338,12 @@ impl RocCurveDisplay {
     /// `PlotError::Dataset` when `target` or `pos_label` is not a column.
     pub fn try_from_estimator(model: &impl Classifier, dataset: &Dataset, target: &str, pos_label: &str) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        Self::figure(&y_true, &positive_score(model, dataset, pos_label, true)?, pos_label, csv(dataset))
+        let score: Series = positive_score(model, dataset, &y_true, pos_label, true)?;
+        Self::figure(&y_true, &score, scored(&score, pos_label), csv(dataset))
     }
 
     fn figure(y_true: &Series, y_score: &Series, pos_label: &str, csv: Option<&OsStr>) -> Result<Figure, PlotError> {
-        let (fpr, tpr, _) = try_roc_curve(y_true, y_score, pos_label)?;
+        let (fpr, tpr, _) = roc(y_true, y_score, pos_label)?;
         let texts: Texts = Texts {
             title: "ROC Curve".to_string(),
             subtitle: format!("AUC = {}", crate::plot::svg::format_value(area(&fpr, &tpr))),
@@ -349,7 +394,7 @@ impl PrecisionRecallDisplay {
     ///
     /// # Errors
     ///
-    /// Those of [`try_precision_recall_curve`],
+    /// Those of [`try_precision_recall_curve`](crate::metrics::try_precision_recall_curve),
     /// as `PlotError::Model`.
     pub fn try_from_predictions(y_true: &Series, y_score: &Series, pos_label: &str) -> Result<Figure, PlotError> {
         Self::figure(y_true, y_score, pos_label, None)
@@ -391,11 +436,14 @@ impl PrecisionRecallDisplay {
     /// Those of [`RocCurveDisplay::try_from_estimator`].
     pub fn try_from_estimator(model: &impl Classifier, dataset: &Dataset, target: &str, pos_label: &str) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        Self::figure(&y_true, &positive_score(model, dataset, pos_label, true)?, pos_label, csv(dataset))
+        let score: Series = positive_score(model, dataset, &y_true, pos_label, true)?;
+        Self::figure(&y_true, &score, scored(&score, pos_label), csv(dataset))
     }
 
     fn figure(y_true: &Series, y_score: &Series, pos_label: &str, csv: Option<&OsStr>) -> Result<Figure, PlotError> {
-        let (precision, recall, _) = try_precision_recall_curve(y_true, y_score, pos_label)?;
+        // `""` is the curve's label, the greater one, as the docs say (with labels 1 and 2,
+        // `average_precision_score`'s 1 scored the other class; scikit-learn's display refuses).
+        let (precision, recall, _) = precision_recall(y_true, y_score, pos_label)?;
         let ap: f64 = average_precision(&precision, &recall);
         let texts: Texts = Texts {
             title: "Precision-Recall Curve".to_string(),
@@ -520,13 +568,65 @@ impl PredictionErrorDisplay {
         if y_true.len() != y_pred.len() {
             return Err(PlotError::from(ModelError::LengthMismatch { y_true: y_true.len(), y_pred: y_pred.len() }));
         }
-        let (t, p): (Series, Series) = (y_true.cast(&DataType::Float64)?, y_pred.cast(&DataType::Float64)?);
+        // NaN, inf and nulls are skipped, as matplotlib skips them in scikit-learn's display;
+        // text that is no number ("bad") is an error, not a dropped row.
+        let read = |s: &Series| match s.dtype().is_string() {
+            true => s.strict_cast(&DataType::Float64),
+            false => s.cast(&DataType::Float64),
+        };
+        let (t, p): (Series, Series) = (read(y_true)?, read(y_pred)?);
+        // Integers subtract exactly before they become f64: 2^53 + 1 and 2^53 are one f64, but
+        // their residual is 1, as numpy's int64 subtraction gives it.
+        // UInt64 past i64::MAX too.
+        let integers = |s: &Series| -> Option<Vec<Option<i128>>> {
+            match s.dtype().is_integer() {
+                false => None,
+                true => match s.strict_cast(&DataType::Int64) {
+                    Ok(i) => Some(i.i64().ok()?.iter().map(|v| v.map(i128::from)).collect()),
+                    Err(_) => Some(s.strict_cast(&DataType::UInt64).ok()?.u64().ok()?.iter().map(|v| v.map(i128::from)).collect()),
+                },
+            }
+        };
+        // A whole float beside an integer too (2^53 + 1 against 2^53.0): a float holds its value
+        // exactly, so the difference does. Any other pair subtracts as floats.
+        let whole_floats = |s: &Series| -> Option<Vec<Option<i128>>> {
+            let floats: Series = s.cast(&DataType::Float64).ok()?;
+            Some(floats.f64().ok()?.iter().map(|v| v.filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 1e30).map(|v| v as i128)).collect())
+        };
+        let exact: Option<Vec<Option<f64>>> = match (residuals, integers(y_true), integers(y_pred)) {
+            (true, Some(a), Some(b)) => Some(a.iter().zip(&b).map(|(a, b)| Some((a.as_ref()? - b.as_ref()?) as f64)).collect()),
+            (true, Some(a), None) if !y_pred.dtype().is_string() => whole_floats(y_pred).map(|b| {
+                a.iter().zip(&b).zip(p.f64().into_iter().flat_map(|p| p.iter()).zip(t.f64().into_iter().flat_map(|t| t.iter())))
+                    .map(|((a, b), (p, t))| match (a, b) {
+                        (Some(a), Some(b)) => Some((a - b) as f64),
+                        _ => Some(t? - p?),
+                    })
+                    .collect()
+            }),
+            (true, None, Some(b)) if !y_true.dtype().is_string() => whole_floats(y_true).map(|a| {
+                a.iter().zip(&b).zip(p.f64().into_iter().flat_map(|p| p.iter()).zip(t.f64().into_iter().flat_map(|t| t.iter())))
+                    .map(|((a, b), (p, t))| match (a, b) {
+                        (Some(a), Some(b)) => Some((a - b) as f64),
+                        _ => Some(t? - p?),
+                    })
+                    .collect()
+            }),
+            _ => None,
+        };
         let points: Vec<(f64, f64, usize)> = t
             .f64()?
             .iter()
             .zip(p.f64()?.iter())
-            .filter_map(|(t, p)| Some((p?, if residuals { t? - p? } else { t? }, 0)))
-            .filter(|(x, y, _)| x.is_finite() && y.is_finite())
+            .enumerate()
+            .filter_map(|(i, (t, p))| {
+                let y: f64 = match (&exact, residuals) {
+                    (Some(exact), _) => exact[i]?,
+                    (None, true) => t? - p?,
+                    (None, false) => t?,
+                };
+                Some((p?, y, 0))
+            })
+            .filter(|(x, y, _)| x.abs() <= crate::plot::BOUND && y.abs() <= crate::plot::BOUND) // as `plot::rows`: past it the axes cannot hold a point
             .collect();
         if points.is_empty() {
             return Err(PlotError::EmptyResult("y_true and y_pred".to_string()));
@@ -542,7 +642,7 @@ impl PredictionErrorDisplay {
         let rows: usize = points.len();
         // The line of a perfect model: y = 0 for residuals, y = x for actual values.
         let fit: (f64, f64) = if residuals { (0.0, 0.0) } else { (0.0, 1.0) };
-        let body: Body = Body::Xy { hue_labels: Vec::new(), points, rows, fit: Some(fit) };
+        let body: Body = Body::Xy { hue_labels: Vec::new(), points, rows, fit: Some((0.0, fit.0, fit.1)) };
         Ok(Figure::new(Chart { name: "PredictionErrorDisplay", texts, body }, csv))
     }
 }
@@ -640,8 +740,8 @@ impl CalibrationDisplay {
         pos_label: &str,
     ) -> Result<Figure, PlotError> {
         let y_true: Series = self::target(dataset, target)?;
-        let score: Series = positive_score(model, dataset, pos_label, false)?;
-        Self::figure(&y_true, &score, n_bins, strategy, pos_label, csv(dataset))
+        let score: Series = positive_score(model, dataset, &y_true, pos_label, false)?;
+        Self::figure(&y_true, &score, n_bins, strategy, scored(&score, pos_label), csv(dataset))
     }
 
     fn figure(

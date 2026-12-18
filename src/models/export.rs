@@ -5,6 +5,7 @@
 
 use std::{fmt::Write as _, fs, path::Path};
 
+use polars::prelude::DataType;
 use serde_json::{Value, json};
 
 use crate::{
@@ -17,9 +18,10 @@ fn unsupported(format: &str, reason: &'static str) -> ModelError {
     ModelError::InvalidSetting { setting: "save_model", value: format.into(), expected: reason }
 }
 
-/// Every tree splits numbers only: a categorical split has no counterpart written here yet.
-fn numbers_only(trees: &[Tree], format: &str) -> Result<(), ModelError> {
-    if trees.iter().any(|t| t.is_categorical().contains(&1)) {
+/// Every feature is a number: a categorical feature (its split, or its codes, which the file
+/// would read as numbers) has no counterpart written here yet.
+fn numbers_only(trees: &[Tree], categorical: &[bool], format: &str) -> Result<(), ModelError> {
+    if categorical.contains(&true) || trees.iter().any(|t| t.is_categorical().contains(&1)) {
         return Err(unsupported(format, "a model without categorical features: their splits are not written yet"));
     }
     Ok(())
@@ -31,6 +33,7 @@ pub(crate) struct XgbModel<'a> {
     /// The start of every score, in margin space: one per class for more than two classes.
     pub baseline: &'a [f64],
     pub names: &'a [String],
+    pub categorical: &'a [bool],
     pub objective: &'a str,
     /// The model's settings as `params()` gives them, for the objective's own settings.
     pub settings: Value,
@@ -39,7 +42,7 @@ pub(crate) struct XgbModel<'a> {
 /// XGBoost's JSON model (format of xgboost 3.x). `base_score` is written in XGBoost's output
 /// space: a probability for `binary:logistic`, exp of the margin for the log links.
 pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> {
-    numbers_only(m.trees, "XGBoost JSON")?;
+    numbers_only(m.trees, m.categorical, "XGBoost JSON")?;
     let k: usize = m.baseline.len();
     let objective: &str = match (m.objective, k) {
         // A softmax model says so, as XGBoost's own file does: its `predict` gives class ids.
@@ -54,6 +57,24 @@ pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> 
             _ => margin,
         }
     };
+    // XGBoost reads its start as float32: 1e39 was written "[inf]", which it can't parse; and a
+    // log link's start must stay above 0 there (1e-50 was written "[0E0]", which it refuses).
+    let log_link: bool = matches!(objective, "count:poisson" | "reg:gamma" | "reg:tweedie");
+    if let Some(start) = m.baseline.iter().map(|b| output(*b)).find(|v| !(*v as f32).is_finite() || (log_link && *v as f32 <= 0.0)) {
+        return Err(ModelError::InvalidSetting {
+            setting: "base_score",
+            value: start.to_string(),
+            expected: "a start XGBoost's float32 holds, within ±3.4e38 (above 1e-45 for a log link)",
+        });
+    }
+    // Its leaves are float32 too: a past-range value would be written "null".
+    if let Some(leaf) = m.trees.iter().flat_map(|t| t.value().iter()).find(|v| !(**v as f32).is_finite()) {
+        return Err(ModelError::InvalidSetting {
+            setting: "target",
+            value: leaf.to_string(),
+            expected: "leaf values XGBoost's float32 holds, within ±3.4e38",
+        });
+    }
     let base: Vec<String> = m.baseline.iter().map(|b| format!("{:E}", output(*b) as f32)).collect();
     let trees: Vec<Value> = m.trees.iter().enumerate().map(|(id, tree)| xgb_tree(tree, id, m.names.len())).collect();
     // The model's own value of a setting, or XGBoost's default when it has none.
@@ -92,7 +113,9 @@ pub(crate) fn xgboost_json(m: &XgbModel, path: &Path) -> Result<(), ModelError> 
         },
         "version": [3, 4, 1],
     });
-    fs::write(path, serde_json::to_vec(&model)?)?;
+    // JSON has no infinity, but XGBoost's reader (and Python's) takes the word.
+    let text: String = serde_json::to_string(&model)?.replace("\"\\u0001Infinity\"", "Infinity");
+    fs::write(path, text)?;
     print_saved(path);
     Ok(())
 }
@@ -106,13 +129,13 @@ fn xgb_tree(tree: &Tree, id: usize, features: usize) -> Value {
     let mut left_children: Vec<i64> = vec![-1; n];
     let mut right_children: Vec<i64> = vec![-1; n];
     let mut parents: Vec<i64> = vec![2_147_483_647; n];
-    let mut conditions: Vec<f32> = vec![0.0; n];
+    let mut conditions: Vec<Value> = vec![json!(0.0f32); n];
     let mut weights: Vec<f32> = vec![0.0; n];
     let mut split_indices: Vec<i64> = vec![0; n];
     let mut default_left: Vec<u8> = vec![0; n];
     for i in 0..n {
         if feature[i] < 0 {
-            conditions[i] = tree.value()[i] as f32;
+            conditions[i] = json!(tree.value()[i] as f32);
             weights[i] = tree.value()[i] as f32;
             continue;
         }
@@ -121,7 +144,14 @@ fn xgb_tree(tree: &Tree, id: usize, features: usize) -> Value {
         (parents[l], parents[r]) = (i as i64, i as i64);
         // A split that sends every value left (threshold f64::MAX) would be "below +inf",
         // which JSON can't hold: below f32::MAX routes every value the same way.
-        conditions[i] = (threshold[i].next_up() as f32).clamp(f32::MIN, f32::MAX);
+        // An XGBoost threshold is one float64 below the right side's smallest value, so its
+        // next float is that value: `x < condition` in float32 parts the rows the same way.
+        // Past f32::MAX: `x < Infinity`, so f32::MAX itself goes left, as in rusmlai (a clamp
+        // to f32::MAX sent it right, with the missing values).
+        conditions[i] = match threshold[i].next_up() as f32 {
+            c if c == f32::INFINITY => json!("\u{1}Infinity"),
+            c => json!(c.max(f32::MIN)),
+        };
         split_indices[i] = i64::from(feature[i]);
         default_left[i] = missing_left[i];
     }
@@ -147,6 +177,7 @@ pub(crate) struct LgbmModel<'a> {
     pub trees: &'a [Tree],
     pub baseline: &'a [f64],
     pub names: &'a [String],
+    pub categorical: &'a [bool],
     /// LightGBM's objective line: `regression`, `binary sigmoid:1`, `multiclass num_class:3`, ...
     pub objective: String,
 }
@@ -154,10 +185,20 @@ pub(crate) struct LgbmModel<'a> {
 /// LightGBM's text model (version v4). LightGBM keeps no separate start: it is added to the
 /// leaves of each class's first tree, as LightGBM itself does with `boost_from_average`.
 pub(crate) fn lightgbm_text(m: &LgbmModel, path: &Path) -> Result<(), ModelError> {
-    numbers_only(m.trees, "LightGBM text")?;
+    numbers_only(m.trees, m.categorical, "LightGBM text")?;
     let k: usize = m.baseline.len();
     let mut out: String = String::new();
+    // LightGBM's own rules: a space becomes `_`, special JSON characters are refused, and a
+    // line break would end the header line.
     let names: Vec<String> = m.names.iter().map(|n| n.replace(' ', "_")).collect();
+    let bad = |n: &String| n.is_empty() || n.contains(['"', ',', ':', '[', ']', '{', '}', '\n', '\r']);
+    let repeated = |i: usize| names[..i].contains(&names[i]);
+    if names.iter().any(bad) || (0..names.len()).any(repeated) {
+        return Err(unsupported(
+            "LightGBM text",
+            "feature names without \", , : [ ] { } or line breaks, unique once spaces become _",
+        ));
+    }
     let _ = write!(
         out,
         "tree\nversion=v4\nnum_class={k}\nnum_tree_per_iteration={k}\nlabel_index=0\nmax_feature_idx={}\nobjective={}\nfeature_names={}\nfeature_infos={}\n\n",
@@ -227,9 +268,12 @@ pub(crate) struct CatBoostModel<'a> {
     pub trees: &'a [Tree],
     pub baseline: &'a [f64],
     pub names: &'a [String],
+    pub categorical: &'a [bool],
     /// `"RMSE"`, `"Logloss"` or `"MultiClass"`.
     pub loss: &'a str,
     pub classes: &'a [String],
+    /// The type of the labels `fit` saw, so a reload in Python gives them back as that type.
+    pub label_type: Option<&'a DataType>,
     /// `nan_mode="Max"`: a missing value counts as above every border.
     pub nan_max: bool,
 }
@@ -238,7 +282,7 @@ pub(crate) struct CatBoostModel<'a> {
 /// `CatBoostClassifier`) reads. Each round's trees, alike in their splits, become one
 /// symmetric tree with a value per class in each leaf.
 pub(crate) fn catboost_json(m: &CatBoostModel, path: &Path) -> Result<(), ModelError> {
-    numbers_only(m.trees, "CatBoost JSON")?;
+    numbers_only(m.trees, m.categorical, "CatBoost JSON")?;
     let k: usize = m.baseline.len();
     // Every round's levels: (feature, border), from the root down the left side.
     let levels = |tree: &Tree| -> Vec<(usize, f32)> {
@@ -292,8 +336,29 @@ pub(crate) fn catboost_json(m: &CatBoostModel, path: &Path) -> Result<(), ModelE
     })).collect();
     let mut info: Value = json!({"params": {"loss_function": {"params": {}, "type": m.loss}}});
     if !m.classes.is_empty() {
+        // CatBoost's own label types: 0 and 1 stay integers in Python, not "0" and "1".
+        let typed = |kind: &str, label: &String| -> Option<Value> {
+            match kind {
+                // Past i64::MAX: CatBoost 1.2.10 refuses a label past i64 ("bad class label
+                // type: UInteger"), so those labels go as text.
+                "Integer" => label.parse::<i64>().map(Value::from).ok(),
+                "Float" => label.parse::<f64>().ok().map(Value::from),
+                "Boolean" => label.parse::<bool>().ok().map(Value::from),
+                _ => Some(Value::from(label.as_str())),
+            }
+        };
+        let kind: &str = match m.label_type {
+            Some(t) if t.is_integer() => "Integer",
+            Some(t) if t.is_float() => "Float",
+            Some(t) if t.is_bool() => "Boolean",
+            _ => "String",
+        };
+        let (kind, names): (&str, Vec<Value>) = match m.classes.iter().map(|c| typed(kind, c)).collect::<Option<Vec<Value>>>() {
+            Some(names) => (kind, names),
+            None => ("String", m.classes.iter().map(|c| Value::from(c.as_str())).collect()),
+        };
         info["class_params"] = json!({
-            "class_label_type": "String", "class_names": m.classes,
+            "class_label_type": kind, "class_names": names,
             "class_to_label": (0..m.classes.len()).collect::<Vec<usize>>(), "classes_count": 0,
         });
     }

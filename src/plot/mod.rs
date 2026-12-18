@@ -30,7 +30,7 @@ use std::{
 };
 
 use polars::prelude::{
-    DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, PlSmallStr, SortOptions, lit,
+    DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, PlSmallStr, SortOptions, lit, when,
 };
 
 use crate::utils::col;
@@ -72,21 +72,26 @@ pub(crate) fn labels(
     grouped: &DataFrame,
     column: &str,
 ) -> Result<Vec<String>, PlotError> {
+    let sorted: DataFrame = grouped
+        .clone()
+        .lazy()
+        .select([col(column).unique().sort(SortOptions::default())])
+        .collect()?;
+    let present: Vec<String> = strings(&sorted, column)?;
     let mut labels: Vec<String> = match dataset.try_categorical_stats(column) {
-        Ok(stats) => stats
-            .categories
-            .iter()
-            .take(MAX_GROUPS)
-            .map(|(name, _)| name.clone())
-            .collect(),
-        Err(_) => {
-            let sorted: DataFrame = grouped
-                .clone()
-                .lazy()
-                .select([col(column).unique().sort(SortOptions::default())])
-                .collect()?;
-            strings(&sorted, column)?
+        // Only the categories with rows left (a hue whose y is all null has none), in metadata order.
+        Ok(stats) => {
+            let kept: std::collections::HashSet<&String> = present.iter().collect();
+            let mut labels: Vec<String> = stats.categories.iter().map(|(name, _)| name).filter(|name| kept.contains(name)).cloned().collect();
+            // A near-unique column keeps only its 1,000 most frequent categories: the rest
+            // follow in sorted order, so their rows stay.
+            if stats.categories.len() < stats.unique_count {
+                let listed: std::collections::HashSet<&String> = stats.categories.iter().map(|(name, _)| name).collect();
+                labels.extend(present.iter().filter(|p| !listed.contains(p)).cloned());
+            }
+            labels
         }
+        Err(_) => present,
     };
     labels.truncate(MAX_GROUPS);
     Ok(labels)
@@ -94,9 +99,7 @@ pub(crate) fn labels(
 
 /// A column as text, the same way the metadata names categories.
 pub(crate) fn strings(frame: &DataFrame, column: &str) -> Result<Vec<String>, PlotError> {
-    Ok(frame
-        .column(column)?
-        .cast(&DataType::String)?
+    Ok(crate::utils::as_text(frame.column(column)?)?
         .str()?
         .iter()
         .map(|v| v.unwrap_or_default().to_string())
@@ -165,14 +168,22 @@ pub(crate) fn rows(dataset: &Dataset, columns: &[&str]) -> LazyFrame {
                 .try_column_info(c)
                 .is_ok_and(|info| info.dtype.is_float())
         })
-        .map(|c| col(*c).gt_eq(lit(-BOUND)).and(col(*c).lt_eq(lit(BOUND)))) // NaN sorts above inf
+        // NaN sorts above inf. In float64: a float32 column would narrow 1e300 to inf, which let inf in.
+        .map(|c| {
+            let x: Expr = col(*c).cast(DataType::Float64);
+            x.clone().gt_eq(lit(-BOUND)).and(x.lt_eq(lit(BOUND)))
+        })
         .reduce(|a, b| a.and(b));
-    let rows: LazyFrame = dataset
-        .dataframe
-        .clone()
-        .lazy()
-        .select(names.iter().map(|c| col(*c)).collect::<Vec<Expr>>())
-        .drop_nulls(None);
+    // -0.0 is 0.0, one group as in pandas (Polars' unique and text keep two). Polars drops a
+    // `+ 0.0`, so the zero is written out.
+    let float = |c: &str| dataset.try_column_info(c).is_ok_and(|info| info.dtype.is_float());
+    let picked: Vec<Expr> = (names.iter())
+        .map(|c| match float(c) {
+            true => when(col(*c).eq(lit(0.0))).then(lit(0.0).cast(dataset.try_column_info(c).map(|i| i.dtype.clone()).unwrap_or(DataType::Float64))).otherwise(col(*c)).alias(*c),
+            false => col(*c),
+        })
+        .collect();
+    let rows: LazyFrame = dataset.dataframe.clone().lazy().select(picked).drop_nulls(None);
     match finite {
         Some(keep) => rows.filter(keep),
         None => rows,
@@ -201,8 +212,10 @@ pub(crate) fn sample(dataset: &Dataset, columns: &[&str]) -> Result<(DataFrame, 
         return Ok((rows, n));
     }
     let seed: BuildHasherDefault<DefaultHasher> = BuildHasherDefault::default();
-    let picks: Vec<IdxSize> = (0..rows.height() / step)
-        .map(|run| (run * step + (seed.hash_one(run) % step as u64) as usize) as IdxSize)
+    // The last run may be shorter than the others: its row counts too (a group of one row).
+    let height: usize = rows.height();
+    let picks: Vec<IdxSize> = (0..height.div_ceil(step))
+        .map(|run| (run * step + (seed.hash_one(run) % step.min(height - run * step) as u64) as usize) as IdxSize)
         .collect();
     Ok((
         rows.take(&IdxCa::from_vec(PlSmallStr::EMPTY, picks))?,
@@ -210,13 +223,31 @@ pub(crate) fn sample(dataset: &Dataset, columns: &[&str]) -> Result<(DataFrame, 
     ))
 }
 
-/// `n` evenly spaced items, or all of them when there are fewer (`.sample(n)` on the stored
-/// sample points).
+/// One seeded random item from each of `n` runs of the items, or all of them when there are
+/// fewer (`.sample(n)` on the stored sample points). Not every k-th item: rows of two groups
+/// in turn would draw one group only.
 pub(crate) fn thin<T: Copy>(items: &[T], n: usize) -> Vec<T> {
     if items.len() <= n {
         return items.to_vec();
     }
-    (0..n).map(|i| items[i * items.len() / n]).collect()
+    let seed: BuildHasherDefault<DefaultHasher> = BuildHasherDefault::default();
+    (0..n)
+        .map(|i| {
+            let (start, end): (usize, usize) = (i * items.len() / n, (i + 1) * items.len() / n);
+            items[start + (seed.hash_one(i) % (end - start) as u64) as usize]
+        })
+        .collect()
+}
+
+/// `name` with "_" added until no column of `dataset` has it: a column that a chart query adds
+/// (a count, a bin) never meets one of the user's.
+pub(crate) fn own(dataset: &Dataset, name: &str) -> String {
+    let columns: Vec<String> = dataset.columns();
+    let mut name: String = name.into();
+    while columns.contains(&name) {
+        name.push('_');
+    }
+    name
 }
 
 /// "2500 of 630000 rows" when a sample is drawn, unless a subtitle is set.
@@ -233,6 +264,17 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn thin_draws_both_of_two_groups_in_turn() {
+        // 5,000 rows of two groups in turn, 2,500 drawn: every other row would be one group.
+        let rows: Vec<usize> = (0..5000).collect();
+        let drawn: Vec<usize> = thin(&rows, 2500);
+        assert_eq!(drawn.len(), 2500);
+        let odd: usize = drawn.iter().filter(|r| *r % 2 == 1).count();
+        assert!((1000..1500).contains(&odd), "{odd}");
+        assert!(drawn.windows(2).all(|w| w[0] < w[1]));
+    }
 
     #[test]
     fn sample_takes_one_row_from_each_run() {

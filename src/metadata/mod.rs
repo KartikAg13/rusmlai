@@ -26,7 +26,7 @@ use crate::{
         error::MetadataError,
         plot::PlotCache,
         utils::{
-            append_jsonl, cache_path, file_fingerprint, print_saved, read_jsonl, write_cache,
+            append_jsonl, cache_path, file_fingerprint, print_saved, read_jsonl, starts_with, write_cache,
             write_jsonl,
         },
     },
@@ -159,7 +159,7 @@ impl Metadata {
     /// The metadata of `selected` only, in that order. Shares the stats and the plot cache;
     /// names that are not columns are skipped.
     pub fn select(&self, selected: &[&str]) -> Metadata {
-        let columns = selected
+        let columns: IndexMap<String, Arc<ColumnInfo>> = selected
             .iter()
             .filter_map(|name| {
                 self.dataset_cache
@@ -171,7 +171,7 @@ impl Metadata {
         Metadata {
             filepath: self.filepath.clone(),
             height: self.height,
-            width: selected.len(),
+            width: columns.len(), // names that are not columns don't count
             dataset_cache: DatasetCache::new(columns),
             plot_cache: self.plot_cache.clone(),
         }
@@ -190,7 +190,10 @@ impl Metadata {
         if !cache_on() {
             return Self::try_new(dataframe, path);
         }
-        let fingerprint: (u64, u64) = file_fingerprint(path).unwrap_or_default();
+        // No fingerprint (the file can't be read), no cache: a default (0, 0) could match a broken file.
+        let Ok(fingerprint) = file_fingerprint(path) else {
+            return Self::try_new(dataframe, path);
+        };
         let columns_path: PathBuf = cache_path(path, DATASET_CACHE);
         let plots_path: PathBuf = cache_path(path, PLOTS_CACHE);
 
@@ -198,7 +201,13 @@ impl Metadata {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<DatasetCacheDTO>(&bytes).ok())
             .filter(|dto| dto.version == STATS_VERSION && dto.fingerprint == fingerprint)
-            .filter(|dto| dto.columns.len() == dataframe.width())
+            // The cache is trusted only for the table it describes: names in order, dtypes, nulls.
+            .filter(|dto| {
+                dto.columns.len() == dataframe.width()
+                    && dto.columns.iter().zip(dataframe.columns()).all(|((name, d), c)| {
+                        name == c.name().as_str() && d.dtype == *c.dtype() && d.null_count == c.null_count()
+                    })
+            })
             .map(|dto| {
                 dto.columns
                     .into_iter()
@@ -234,10 +243,10 @@ impl Metadata {
         match read_jsonl::<(PlotSpec, PlotResult)>(&plots_path, fingerprint) {
             Some(entries) => {
                 metadata.plot_cache.entries = Arc::new(RwLock::new(entries.into_iter().collect()));
-                metadata.plot_cache.file = Some(plots_path);
+                (metadata.plot_cache.file, metadata.plot_cache.fingerprint) = (Some(plots_path), fingerprint);
             }
             None => match write_jsonl::<()>(&plots_path, fingerprint, &[]) {
-                Ok(()) => metadata.plot_cache.file = Some(plots_path),
+                Ok(()) => (metadata.plot_cache.file, metadata.plot_cache.fingerprint) = (Some(plots_path), fingerprint),
                 Err(e) => warn(format_args!(
                     "could not write {}: {e}",
                     plots_path.display()
@@ -264,8 +273,11 @@ impl Metadata {
             return Ok(hit.clone());
         }
         let result: PlotResult = compute()?;
-        // No file: the dataset wasn't loaded by `read_csv`, so it has no cache on disk.
+        // No file: the dataset wasn't loaded by `read_csv`, so it has no cache on disk. Nor with
+        // `set_cache(false)` since, nor when the file now belongs to a newer read of the CSV.
         if let Some(plots_path) = &self.plot_cache.file
+            && cache_on()
+            && starts_with(plots_path, self.plot_cache.fingerprint)
             && let Err(e) = append_jsonl(plots_path, &(&spec, &result))
         {
             warn(format_args!(
@@ -321,6 +333,7 @@ mod tests {
         PlotResult::Series {
             labels: vec!["a".into()],
             values: vec![1.0],
+            rest: 0.0,
         }
     }
 

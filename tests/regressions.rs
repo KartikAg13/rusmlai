@@ -4,7 +4,7 @@
 
 mod common;
 
-use rusmlai::polars::prelude::{Column, DataFrame, DataType, NamedFrom, Series, lit};
+use rusmlai::polars::prelude::{Column, DataFrame, DataType, NamedFrom, Series, col, lit};
 use rusmlai::plot::error::PlotError;
 use rusmlai::{prelude::*, steps};
 
@@ -43,7 +43,8 @@ fn kbins_whose_bins_are_all_too_narrow_put_every_row_in_bin_0() {
     let mut kbins: KBinsDiscretizer = KBinsDiscretizer::new().n_bins(3).strategy("quantile").encode("ordinal");
     assert_eq!(kbins.fit_transform(&ds).to_list("x"), [0.0; 6]);
     assert_eq!(kbins.n_bins_["x"], 0);
-    let _ = KBinsDiscretizer::new().n_bins(3).strategy("quantile").fit_transform(&ds); // one-hot: no panic
+    // One-hot would have no column (scikit-learn crashes): a clear error instead.
+    assert!(KBinsDiscretizer::new().n_bins(3).strategy("quantile").try_fit_transform(&ds).is_err());
 }
 
 #[test]
@@ -150,6 +151,49 @@ fn a_pipeline_with_a_target_encoder_uses_the_model_cache() {
     assert_eq!(loaded.model.coef_, first.model.coef_);
 }
 
+/// x and x + 8 scale to the same rows, so the hash of the preprocessed rows can't tell them
+/// apart: the run's saved preprocessing does.
+#[test]
+fn a_pipeline_run_refuses_raw_rows_that_scale_to_its_rows() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("regressions-prep-run");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let csv = dir.join("shift.csv");
+    frame(df!("x" => [-1.0, 1.0, -1.0, 1.0], "y" => [-1.0, 1.0, -1.0, 1.0]).unwrap()).to_csv(&csv);
+    let ds: Dataset = read_csv(&csv);
+    let pipeline = || Pipeline::new(ColumnTransformer::new().add("num", &["x"], steps![StandardScaler::new()]), LinearRegression::new());
+    let mut first = pipeline();
+    first.fit(&ds, "y");
+    let shifted: Dataset = ds.assign(&[("x", col("x") + lit(8.0))]);
+    let error = pipeline().try_load_run(&shifted, "r01").unwrap_err().to_string();
+    assert!(error.contains("learned other values"), "{error}");
+    let mut back = pipeline();
+    back.try_load_run(&ds, "r01").unwrap();
+    assert_eq!(back.predict(&ds), first.predict(&ds));
+}
+
+/// x and x + 8 scale to the same rows, so a fit on each is one run: either raw rows load it.
+#[test]
+fn a_pipeline_run_loads_from_the_raw_rows_of_each_fit_that_made_it() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("regressions-prep-two");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let csv = dir.join("shift.csv");
+    frame(df!("x" => [-1.0, 1.0, -1.0, 1.0], "y" => [-1.0, 1.0, -1.0, 1.0]).unwrap()).to_csv(&csv);
+    let ds: Dataset = read_csv(&csv);
+    let pipeline = || Pipeline::new(ColumnTransformer::new().add("num", &["x"], steps![StandardScaler::new()]), LinearRegression::new());
+    pipeline().fit(&ds, "y");
+    let shifted: Dataset = ds.assign(&[("x", col("x") + lit(8.0))]);
+    pipeline().fit(&shifted, "y");
+    let mut back = pipeline();
+    back.try_load_run(&ds, "r01").unwrap();
+    let mut moved = pipeline();
+    moved.try_load_run(&shifted, "r01").unwrap();
+    assert_eq!(moved.predict(&shifted), back.predict(&ds));
+    let error = pipeline().try_load_run(&ds.assign(&[("x", col("x") + lit(3.0))]), "r01").unwrap_err().to_string();
+    assert!(error.contains("learned other values"), "{error}");
+}
+
 /// A passthrough constant column: fit leaves it out whether or not its stats existed before,
 /// and `load_run` hashes the same columns. It was left out only when something had computed
 /// its stats, so a fresh read trained on other columns and refused to load its own run.
@@ -253,4 +297,19 @@ fn a_failed_refit_keeps_the_last_good_fit() {
     let nan: Dataset = frame(df!("x" => [1.0, f64::NAN, 3.0], "y" => [5i64, 6, 7]).unwrap());
     assert!(linear.try_fit(&nan, "y").is_err());
     assert_eq!(linear.predict(&good), before);
+}
+
+#[test]
+fn a_pipeline_inside_a_pipeline_loads_its_run() {
+    let csv = common::scratch_csv("regressions-nested-run");
+    let ds: Dataset = read_csv(&csv).select(&["age", "cgpa"]).dropna(&[]);
+    let nested = || {
+        let inner = Pipeline::new(ColumnTransformer::new().add("scale", &["num__age"], steps![MinMaxScaler::new()]), LinearRegression::new());
+        Pipeline::new(ColumnTransformer::new().add("num", &["age"], steps![StandardScaler::new()]), inner)
+    };
+    let mut first = nested();
+    first.fit(&ds, "cgpa");
+    let mut loaded = nested();
+    loaded.try_load_run(&ds, "r01").unwrap();
+    assert_eq!(loaded.predict(&ds), first.predict(&ds));
 }

@@ -29,6 +29,9 @@ fn bad(path: &Path, reason: impl Into<String>) -> ModelError {
 }
 
 pub(crate) fn try_save<M: Model + ?Sized>(model: &M, path: &Path) -> Result<(), ModelError> {
+    if let Some(error) = model.cant_save() {
+        return Err(error);
+    }
     let target: &str = model.target().ok_or(ModelError::NotFitted { model: model.name() })?;
     let head: Value = json!({
         "rusmlai": env!("CARGO_PKG_VERSION"),
@@ -82,7 +85,9 @@ pub(crate) fn try_load<M: Model + Default>(path: &Path) -> Result<M, ModelError>
         (true, false) => return Err(bad(path, format!("it holds a {saved} without preprocessing: load it with {saved}::load"))),
         _ => {}
     }
-    let target: &str = head["target"].as_str().unwrap_or_default();
+    let Some(target) = head["target"].as_str() else {
+        return Err(bad(path, "it names no target"));
+    };
     model.try_set_params(head["params"].clone())?;
     if !head["prep"].is_null() {
         model.try_restore_prep(head["prep"].clone())?;

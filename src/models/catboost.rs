@@ -131,9 +131,20 @@ fn normal(rng: &mut Rng) -> f64 {
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * uniform(rng)).cos()
 }
 
-/// CatBoost's border between two neighbouring values: their midpoint, as a 32-bit float.
+/// CatBoost's border between two neighbouring values: their midpoint, as a 32-bit float. Kept
+/// when it still parts the two values (CatBoost reads float32 values, so two values within one
+/// float32 step, or past f32::MAX, are one there); else the float64 midpoint, as the trees do.
 fn midpoint(below: f64, above: f64) -> f64 {
-    (below / 2.0 + above / 2.0) as f32 as f64
+    let middle: f64 = below / 2.0 + above / 2.0;
+    let border: f64 = middle as f32 as f64;
+    // Two neighbouring float32 values (CatBoost reads float32): the left one is a border
+    // that parts them and that a float32 file holds.
+    let exact: bool = below as f32 as f64 == below;
+    match (below <= border && border < above, exact, middle == above) {
+        (true, _, _) => border,
+        (false, true, _) | (false, false, true) => below,
+        (false, false, false) => middle,
+    }
 }
 
 /// The ordered target statistics of a categorical feature with codes `codes` (`missing` for
@@ -160,6 +171,12 @@ fn target_statistics(
             let (mut seen, mut seen_good): (Vec<f64>, Vec<f64>) = (vec![0.0; categories + 1], vec![0.0; categories + 1]);
             for row in permutation {
                 let (row, code): (usize, usize) = (*row as usize, codes[*row as usize] as usize);
+                // A missing value (code `categories`) is an unknown category, in training as in
+                // predict: the prior alone.
+                if code == categories {
+                    order[row] = bucket(prior);
+                    continue;
+                }
                 order[row] = bucket((seen_good[code] + prior) / (seen[code] + 1.0));
                 seen[code] += 1.0;
                 seen_good[code] += f64::from(u8::from(good[row]));
@@ -426,8 +443,10 @@ fn bootstrap(base: &[f64], g: &[f64], k: usize, how: Bootstrap, seed: u64) -> Ve
             let size: Vec<f64> = (0..n).map(|r| g[r * k..r * k + k].iter().map(|v| v * v).sum::<f64>().sqrt()).collect();
             let want: f64 = share * n as f64;
             let top: f64 = size.iter().cloned().fold(0.0, f64::max);
-            if top <= 0.0 || fixed_sum(n, |r| size[r]) / top >= want {
-                return base.to_vec(); // too few rows with a gradient: keep all
+            // Too few rows with a gradient to reach `want`: keep all. (Σ size / top ≥ want only
+            // means μ ≥ top, every row drawn with chance size / μ, which `mvs_cut` gives.)
+            if top <= 0.0 || size.iter().filter(|s| **s > 0.0).count() as f64 <= want {
+                return base.to_vec();
             }
             let mu: f64 = mvs_cut(size.clone(), want);
             draw(&|row, rng| {
@@ -474,8 +493,11 @@ fn mvs_cut(mut v: Vec<f64>, want: f64) -> f64 {
 fn solve(mut a: Vec<f64>, b: &[f64], l2: f64) -> Vec<f64> {
     let k: usize = b.len();
     (0..k).for_each(|i| a[i * k + i] += l2);
+    // The softmax hessian is singular (H 1 = 0): with l2 0 the last pivot is rounding noise. A
+    // floor relative to the diagonal keeps the step along 1 small, and softmax ignores it.
+    let floor: f64 = ((0..k).map(|i| a[i * k + i]).fold(0.0, f64::max) * 1e-12).max(f64::MIN_POSITIVE);
     for j in 0..k {
-        let d: f64 = (a[j * k + j] - (0..j).map(|p| a[j * k + p] * a[j * k + p]).sum::<f64>()).max(f64::MIN_POSITIVE).sqrt();
+        let d: f64 = (a[j * k + j] - (0..j).map(|p| a[j * k + p] * a[j * k + p]).sum::<f64>()).max(floor).sqrt();
         a[j * k + j] = d;
         for i in j + 1..k {
             a[i * k + j] = (a[i * k + j] - (0..j).map(|p| a[i * k + p] * a[j * k + p]).sum::<f64>()) / d;
@@ -697,8 +719,14 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
                             let pr: &[f64] = &probs[row * k..row * k + k];
                             for a in 0..k {
                                 for b in 0..k {
-                                    let d: f64 = if a == b { pr[a] } else { 0.0 };
-                                    sum_h[at * k * k + a * k + b] += weight * (d - pr[a] * pr[b]);
+                                    // p(1 − p) as p times the others' sum: at p = 1 − 1e-17,
+                                    // p − p² rounds to 0 beside off-diagonals of −1e-17, an
+                                    // indefinite matrix whose solve blew the step up to 1e71.
+                                    let h: f64 = match a == b {
+                                        true => pr[a] * (0..k).filter(|c| *c != a).map(|c| pr[c]).sum::<f64>(),
+                                        false => -pr[a] * pr[b],
+                                    };
+                                    sum_h[at * k * k + a * k + b] += weight * h;
                                 }
                             }
                         }
@@ -724,9 +752,14 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
                 1 => vec![0.0],
                 _ => solve(sum_h[at * k * k..(at + 1) * k * k].to_vec(), &sum_g[at * k..(at + 1) * k], leaf_l2),
             };
-            for c in 0..k {
-                values[at * k + c] = p.step.rate * step[c];
-            }
+            // With `l2_leaf_reg(0.0)` a saturated leaf has no curvature (p(1 − p) is 0): no step,
+            // as a leaf with no rows, never ±inf, which would make every later score NaN. The
+            // softmax solve's floor turned a hessian of 0 into a step of 4e307, inf times the
+            // rate: a leaf past 1e150 (no score of a class comes near) is that case, and its
+            // squares in the importances would overflow too.
+            let step: Vec<f64> = step.iter().map(|v| p.step.rate * v).collect();
+            let step: Vec<f64> = if step.iter().all(|v| v.abs() <= 1e150) { step } else { vec![0.0; k] };
+            values[at * k..(at + 1) * k].copy_from_slice(&step);
         }
         f.par_chunks_mut(k).zip(leaf.par_iter()).for_each(|(f, l)| {
             for c in 0..k {
@@ -868,6 +901,7 @@ impl CatBoostParams {
             step: Step::new(self.l2_leaf_reg, rate),
             max_depth: Some(self.depth),
             max_leaf_nodes: None,
+            depth_wise: false,
             min_samples_leaf: 1,
             max_features: 1.0,
             by_tree: 1.0,
@@ -937,6 +971,11 @@ impl Library for CatBoostParams {
         self.plan_for(rows, classes)
     }
 
+    /// The library reads every feature as float32.
+    fn float32(&self) -> bool {
+        true
+    }
+
     fn max_bins(&self) -> usize {
         self.border_count + 1
     }
@@ -948,12 +987,23 @@ impl Library for CatBoostParams {
 
     fn regression<'a>(&self, y: &'a [f64]) -> Result<Loss<'a>, ModelError> {
         match self.loss(0) {
-            "RMSE" => Ok(Loss::Squared(y)),
+            "RMSE" => {
+                // The split scores and the importances square the residuals: their sum must stay finite.
+                let (low, high): (f64, f64) = y.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
+                // Without the average as the start, the residuals are the values themselves.
+                let range: f64 = match (y.is_empty(), self.boost_from_average.unwrap_or(true)) {
+                    (true, _) => 0.0,
+                    (false, true) => high - low,
+                    (false, false) => low.abs().max(high.abs()),
+                };
+                rule(range <= 1e150, "target", format!("a range of {range:e}"), "a range of at most 1e150 (values within it without boost_from_average), whose squares add up: scale the target")?;
+                Ok(Loss::Squared(y))
+            }
             other => Err(ModelError::InvalidSetting { setting: "loss_function", value: other.into(), expected: REGRESSION }),
         }
     }
 
-    fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
+    fn classification<'a>(&self, y: &'a [u32], classes: usize, _train: usize) -> Result<Loss<'a>, ModelError> {
         match (self.loss(classes), classes) {
             ("Logloss", 2) => Ok(Loss::Binary(y, [1.0, self.scale_pos_weight])),
             ("MultiClass", k) if k > 2 => Ok(Loss::Classes(y, k, 1.0)),
@@ -1079,7 +1129,8 @@ macro_rules! catboost_settings {
                 self
             }
 
-            /// The columns to treat as categories. Default: every text column.
+            /// The columns to treat as categories. Default (and `&[]`): every text column, as
+            /// CatBoost would need them listed to read text at all.
             pub fn cat_features(mut self, cat_features: &[&str]) -> Self {
                 self.params.cat_features = cat_features.iter().map(|name| name.to_string()).collect();
                 self
@@ -1125,8 +1176,8 @@ macro_rules! catboost_settings {
             pub fn learning_rate_(&self) -> f64 {
                 let rows: usize = self.estimators_.first().map_or(0, |tree| tree.n_node_samples()[0] as usize);
                 match (self.params.learning_rate, rows) {
+                    (_, 0) => 0.0, // not fitted
                     (Some(rate), _) => rate,
-                    (None, 0) => 0.0,
                     (None, rows) => auto_learning_rate(self.params.loss(self.class_count()), rows, self.params.iterations),
                 }
             }
@@ -1381,13 +1432,15 @@ macro_rules! catboost_export {
                 if self.target.is_none() {
                     return Err(ModelError::NotFitted { model: stringify!($model) });
                 }
-                let classes: &[String] = self.export_classes();
+                let (classes, label_type): (&[String], Option<&DataType>) = self.export_classes();
                 let model = crate::models::export::CatBoostModel {
                     trees: &self.estimators_,
                     baseline: &self.baseline,
                     names: &self.feature_names_in_,
+                    categorical: &self.is_categorical_,
                     loss: self.params.loss(classes.len()),
                     classes,
+                    label_type,
                     nan_max: self.params.nan_mode == "Max",
                 };
                 crate::models::export::catboost_json(&model, path.as_ref())
@@ -1397,14 +1450,14 @@ macro_rules! catboost_export {
 }
 
 impl CatBoostRegressor {
-    fn export_classes(&self) -> &[String] {
-        &[]
+    fn export_classes(&self) -> (&[String], Option<&DataType>) {
+        (&[], None)
     }
 }
 
 impl CatBoostClassifier {
-    fn export_classes(&self) -> &[String] {
-        &self.classes_
+    fn export_classes(&self) -> (&[String], Option<&DataType>) {
+        (&self.classes_, self.dtype.as_ref())
     }
 }
 

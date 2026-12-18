@@ -29,6 +29,7 @@ fn result() -> PlotResult {
     PlotResult::Series {
         labels: (0..8).map(|i| format!("category_{i}")).collect(),
         values: (0..8).map(|i| i as f64 * 1.5).collect(),
+        rest: 0.0,
     }
 }
 

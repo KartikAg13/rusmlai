@@ -19,7 +19,7 @@ use crate::{
         split::{class_keys, take},
     },
     error::{OrFatal, warn},
-    models::{Model, ModelError, check, trainable},
+    models::{Model, ModelError, check},
 };
 
 /// What a seed of numpy's generator may be: numpy's legacy seeding takes 0 to 2^32 − 1, and
@@ -371,11 +371,12 @@ impl StratifiedKFold {
 }
 
 fn too_many_folds(k: usize, n: usize) -> Result<(), ModelError> {
-    if k > n {
+    // Below 2 too: a splitter read from a file ran no setter, and 0 folds divide by 0.
+    if k < 2 || k > n {
         return Err(ModelError::InvalidSetting {
             setting: "n_splits",
             value: format!("{k} folds of {n} rows"),
-            expected: "at most one fold per row",
+            expected: "2 folds or more, and at most one fold per row",
         });
     }
     Ok(())
@@ -579,7 +580,7 @@ pub fn try_cross_val_predict<M: Model + Clone + Send + Sync>(
     cv: impl Into<Cv>,
     method: &str,
 ) -> Result<Dataset, ModelError> {
-    let reduced: Option<Dataset> = trainable(dataset, target)?;
+    let reduced: Option<Dataset> = crate::models::trainable_for(model, dataset, target)?;
     oof(model, reduced.as_ref().unwrap_or(dataset), target, cv.into(), method)
 }
 

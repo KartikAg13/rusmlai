@@ -76,3 +76,21 @@ fn a_dataset_made_in_memory_never_writes_into_a_csv_cache() {
     };
     assert_eq!(counts.iter().flatten().sum::<f64>(), 11.0); // 12 rows, one null cgpa
 }
+
+#[test]
+fn a_dataset_read_before_the_csv_changed_writes_no_chart_into_the_new_cache() {
+    let csv: PathBuf = scratch_csv("plots_stale");
+    let plots: PathBuf = cache_file(&csv, ".plots.jsonl");
+    let old: Dataset = read_csv(&csv);
+    // The CSV changes (one more row), and a new read starts the cache of the new file.
+    let mut text: String = std::fs::read_to_string(&csv).unwrap();
+    let last: String = text.lines().last().unwrap().to_string();
+    text.push_str(&format!("{last}\n"));
+    std::fs::write(&csv, text).unwrap();
+    let new: Dataset = read_csv(&csv);
+    assert_eq!(lines(&plots), 1);
+    old.hist("cgpa", "", 10).svg(); // the old rows' counts: never into the new file
+    assert_eq!(lines(&plots), 1);
+    new.hist("cgpa", "", 10).svg();
+    assert_eq!(lines(&plots), 2);
+}

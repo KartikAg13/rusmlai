@@ -67,16 +67,28 @@ pub fn cache_path(csv: &Path, suffix: &str) -> PathBuf {
 /// The entries of a JSONL file whose first line is `fingerprint` and [`PLOTS_VERSION`]. `None`
 /// if the file is missing or that line differs; lines that don't parse are skipped.
 pub fn read_jsonl<T: DeserializeOwned>(path: &Path, fingerprint: (u64, u64)) -> Option<Vec<T>> {
-    let text: String = fs::read_to_string(path).ok()?;
-    let mut lines = text.lines();
-    if serde_json::from_str::<(u64, u64, u32)>(lines.next()?).ok()? != (fingerprint.0, fingerprint.1, PLOTS_VERSION) {
+    // Bytes: a line cut inside a multibyte character is no UTF-8, and must not take the rest.
+    let bytes: Vec<u8> = fs::read(path).ok()?;
+    let mut lines = bytes.split(|b| *b == b'\n');
+    if serde_json::from_slice::<(u64, u64, u32)>(lines.next()?).ok()? != (fingerprint.0, fingerprint.1, PLOTS_VERSION) {
         return None;
     }
     Some(
         lines
-            .filter_map(|line| serde_json::from_str(line).ok())
+            .filter_map(|line| serde_json::from_slice(line).ok())
             .collect(),
     )
+}
+
+/// Whether the JSONL file at `path` starts with `fingerprint` and [`PLOTS_VERSION`], the line
+/// [`read_jsonl`] checks. Reads that line only.
+// ponytail: a newer read can rewrite the file between this check and the append; a lock if
+// two processes ever share a CSV.
+pub(crate) fn starts_with(path: &Path, fingerprint: (u64, u64)) -> bool {
+    use std::io::BufRead;
+    let mut first: String = String::new();
+    let read = fs::File::open(path).map(io::BufReader::new).and_then(|mut f| f.read_line(&mut first));
+    read.is_ok() && serde_json::from_str::<(u64, u64, u32)>(first.trim_end()).ok() == Some((fingerprint.0, fingerprint.1, PLOTS_VERSION))
 }
 
 /// `options` that refuse to open a symlink in place of the file (Unix): a cache next to a CSV
@@ -108,8 +120,11 @@ pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// (`Model::save`) also survives a power cut; a cache file is rebuilt instead.
 pub(crate) fn replace_file(path: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
     let name: Cow<str> = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
+    // A counter too, so two threads of one process never pick the same name.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n: u64 = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos: u32 = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let temp: PathBuf = path.with_file_name(format!(".{name}.{}-{nanos}.tmp", std::process::id()));
+    let temp: PathBuf = path.with_file_name(format!(".{name}.{}-{nanos}-{n}.tmp", std::process::id()));
     let written = no_symlink(OpenOptions::new().write(true).create_new(true))
         .open(&temp)
         .and_then(|mut file| {

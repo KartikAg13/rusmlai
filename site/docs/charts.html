@@ -4,7 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Charts | rusmlai</title>
-  <meta name="description" content="All 18 rusmlai data charts and 5 model evaluation displays with seaborn and scikit-learn names, chained options, palettes, themes, and plot caching.">
+  <meta name="description" content="All 18 data charts and 5 model charts, each with a simple and a full example, the seaborn version and the chart it draws.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/charts.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Charts | rusmlai">
+  <meta property="og:description" content="All 18 data charts and 5 model charts, each with a simple and a full example, the seaborn version and the chart it draws.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/charts.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/charts.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Charts, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Charts | rusmlai">
+  <meta name="twitter:description" content="All 18 data charts and 5 model charts, each with a simple and a full example, the seaborn version and the chart it draws.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/charts.png">
+  <meta name="twitter:image:alt" content="Charts, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +29,7 @@
   <link rel="stylesheet" href="../style.css">
   <script blocking="render">
     document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
     try {
       const saved = localStorage.getItem("rusmlai-theme");
       document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
@@ -30,7 +47,6 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="wordmark" href="../index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
         <span>rusmlai</span>
         <span class="wordmark-tag">v0.9</span>
       </a>
@@ -39,9 +55,12 @@
           <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
           <ul id="site-menu" class="site-menu">
             <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
             <li><a href="data.html">Data</a></li>
-            <li><a href="charts.html" aria-current="true">Charts</a></li>
+            <li><a href="charts.html" aria-current="page">Charts</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
             <li><a href="models.html">Models</a></li>
+            <li><a href="selection.html">Model selection</a></li>
             <li><a href="names.html">Python names</a></li>
             <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
           </ul>
@@ -64,110 +83,832 @@
         <li><a href="charts.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
         <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html">Model selection</a></li>
         <li><a href="names.html">Python names</a></li>
       </ul>
-      <div class="later">
-        <h2>Coming in 1.2</h2>
-        <ul>
-          <li class="soon">kNN &amp; naive Bayes</li>
-          <li class="soon">KMeans &amp; PCA</li>
-        </ul>
-      </div>
     </nav>
 
     <main id="main-content" class="article">
       <p class="chapter-kicker">Chapter 04 · Exploratory &amp; model plots</p>
       <h1>Charts</h1>
       <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">Each chart is a method on <code>Dataset</code> with seaborn’s or matplotlib’s name, returning a <code>Figure</code>. Options chain cleanly after the call, and model diagnostic displays follow scikit-learn’s display classes.</p>
+      <p id="chapter-lead" class="intro">23 charts: 18 for data, with seaborn's or matplotlib's names, and 5 for models, with scikit-learn's. Each one below has a simple and a nerdy example, its Python version and the chart it draws. Hover a chart for its numbers.</p>
 
-      <section class="doc-section" aria-labelledby="pattern">
-        <h2 id="pattern">The pattern</h2>
+<section class="doc-section" aria-labelledby="render">
+<h2 id="render">How a chart renders</h2>
 
-        <h3 id="pattern-args">Arguments and optional strings</h3>
-        <pre><code class="rust">ds.bar("course", "exam_score", "gender", "mean")
+<p>A chart is a method on <code>Dataset</code> that returns a <code>Figure</code>. The library draws it as an SVG. Where it ends up depends on where the code runs:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Where</th><th scope="col">What you get</th></tr></thead>
+<tbody>
+<tr><td>A <code>.rs</code> program</td><td>Each chart you don't save saves itself when it goes out of scope, as <code>metadata/plots/{title}.png</code> next to the CSV, and prints the path.</td></tr>
+<tr><td>A Jupyter notebook</td><td>The SVG shows under the cell. Hover a bar, box, dot or cell to see its value and the column stats.</td></tr>
+<tr><td><code>.save("x.svg")</code> or <code>.save("x.png")</code></td><td>The file you name; the extension picks the format.</td></tr>
+<tr><td><code>.show()</code> / <code>.svg()</code></td><td>Opens the chart in your viewer / gives the SVG text.</td></tr>
+</tbody></table></div>
+<p>Every chart below is the real SVG the code next to it draws, from the Kaggle Playground S6E1 training set (630,000 rows). Hover it, as in a notebook.</p>
+<p>The charts on this page use one hue each: they are drawn after this line, which gives every chart that names no colors the shades of the <code>greens</code> palette. Without it, each category gets its own color from the default <code>rusmlai</code> palette.</p>
+<pre><code class="rust">set_palette("greens"); // one hue, in shades, for every chart that names no colors</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+# rusmlai's greens palette: one hue, in shades
+sns.set_palette(["#199E70", "#3DCF9A", "#0E6B4A", "#7EE0C0", "#5BA88A", "#C4F0DE", "#2A8F6A"])</code></pre>
+<pre><code class="rust">let ds: Dataset = read_csv("train.csv");
+ds.countplot("course", "").title("Students per course");   // saved as metadata/plots/Students per course.png
+ds.hist("exam_score", "", 30).save("scores.svg");             // saved where you say</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import pandas as pd
+import seaborn as sns
+
+df = pd.read_csv("train.csv")
+sns.countplot(df, x="course").set_title("Students per course")
+plt.savefig("Students per course.png")
+plt.figure()
+sns.histplot(df, x="exam_score", bins=30)
+plt.savefig("scores.svg")</code></pre>
+<p>The arguments are column names in a fixed order. Pass <code>""</code> for a slot you don't use: <code>hue = ""</code> draws one group. <code>bar</code> and <code>heatmap</code> end with an estimator: <code>"mean"</code>, <code>"median"</code>, <code>"sum"</code>, <code>"min"</code>, <code>"max"</code>, <code>"std"</code> or <code>"count"</code>.</p>
+<pre><code class="rust">ds.bar("course", "exam_score", "gender", "mean")
     .title("Mean score by course and gender")
     .palette("colorblind");</code></pre>
-        <ul>
-          <li>Arguments are column names in fixed positional order. Pass <code>""</code> when an optional slot is unused—for example, <code>hue = ""</code> draws a single group.</li>
-          <li><code>bar</code> and <code>heatmap</code> take an estimator string at the end: <code>"mean"</code>, <code>"median"</code>, <code>"sum"</code>, <code>"min"</code>, <code>"max"</code>, <code>"std"</code>, or <code>"count"</code> (<code>""</code> picks <code>"mean"</code> with a value column or <code>"count"</code> without one).</li>
-        </ul>
+<pre class="py"><code class="python">import seaborn as sns
 
-        <h3 id="pattern-chaining">Builder checks and clean missing handling</h3>
-        <p>Every chart validates chained options via <code>Chart::check</code>: calling an option a chart doesn’t support (like <code>.stacked()</code> on a pie chart) panics with a clear message pointing at your line of code. Nulls, <code>NaN</code>, and infinite values are skipped before plotting, matching pandas.</p>
-        <figure class="chart-figure">
-          <img src="../img/mean-score-by-sleep-quality.png" width="1440" height="938" loading="lazy" alt="Bar chart of mean exam score for poor, average and good sleep quality, in gold, with a dashed reference line labeled overall mean at 62.51.">
-          <figcaption><code>ds.bar("sleep_quality", "exam_score", "", "mean").order(&amp;["poor", "average", "good"]).color("#E8C547").ylim(55.0, 70.0).hline(62.51, "overall mean")</code></figcaption>
-        </figure>
-      </section>
+ax = sns.barplot(df, x="course", y="exam_score", hue="gender", estimator="mean", palette="colorblind")
+ax.set_title("Mean score by course and gender")</code></pre>
+<ul class="chips" aria-label="All charts"><li><a href="#countplot">countplot</a></li><li><a href="#bar">bar</a></li><li><a href="#pie">pie</a></li><li><a href="#describe_bar">describe_bar</a></li><li><a href="#hist">hist</a></li><li><a href="#kdeplot">kdeplot</a></li><li><a href="#boxplot">boxplot</a></li><li><a href="#violinplot">violinplot</a></li><li><a href="#stripplot">stripplot</a></li><li><a href="#qqplot">qqplot</a></li><li><a href="#scatter">scatter</a></li><li><a href="#regplot">regplot</a></li><li><a href="#plot">plot</a></li><li><a href="#heatmap">heatmap</a></li><li><a href="#corrplot">corrplot</a></li><li><a href="#pairplot">pairplot</a></li><li><a href="#missing">missing</a></li><li><a href="#missing_matrix">missing_matrix</a></li><li><a href="#confusion">ConfusionMatrixDisplay</a></li><li><a href="#roc">RocCurveDisplay</a></li><li><a href="#precision_recall">PrecisionRecallDisplay</a></li><li><a href="#prediction_error">PredictionErrorDisplay</a></li><li><a href="#calibration">CalibrationDisplay</a></li></ul>
 
-      <section class="doc-section" aria-labelledby="all">
-        <h2 id="all">All 18 data charts</h2>
+</section>
 
-        <h3 id="all-counts">Counts, proportions, and missing data</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
-            <tbody>
-              <tr><td><code>ds.countplot("course", "")</code></td><td>row counts per category (supports <code>hue</code>)</td></tr>
-              <tr><td><code>ds.bar("course", "exam_score", "", "mean")</code></td><td>aggregated statistic per category</td></tr>
-              <tr><td><code>ds.pie("study_method")</code></td><td>each category’s share of rows (use <code>.top(n)</code> to group long tails)</td></tr>
-              <tr><td><code>ds.describe_bar("exam_score", "")</code></td><td>mean, std, min, quartiles, and max as bars</td></tr>
-              <tr><td><code>ds.missing()</code></td><td>null counts or percentages per column</td></tr>
-              <tr><td><code>ds.missing_matrix()</code></td><td>row-by-row null pattern across columns</td></tr>
-            </tbody>
-          </table>
-        </div>
+<section class="doc-section" aria-labelledby="counts">
+<h2 id="counts">Counts and shares</h2>
+<h3 id="countplot"><code>countplot</code></h3>
+<p class="item-lede">Rows per category. A hue splits each bar. Python: <code>sns.countplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="countplot examples">
+    <button type="button" role="tab" id="countplot-simple-tab" aria-controls="countplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="countplot-nerdy-tab" aria-controls="countplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="countplot-simple" aria-labelledby="countplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.countplot("course", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
 
-        <h3 id="all-dist">Distributions and spreads</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
-            <tbody>
-              <tr><td><code>ds.hist("exam_score", "", 30)</code></td><td>binned counts; chain <code>.kde()</code> for an overlaid density curve</td></tr>
-              <tr><td><code>ds.kdeplot("exam_score", "sleep_quality")</code></td><td>smooth kernel density estimate (Scott’s bandwidth)</td></tr>
-              <tr><td><code>ds.boxplot("course", "exam_score", "")</code></td><td>quartiles, 1.5 × IQR whiskers, and outliers</td></tr>
-              <tr><td><code>ds.violinplot("course", "exam_score", "")</code></td><td>mirrored density shape wrapped around an inner box</td></tr>
-              <tr><td><code>ds.stripplot("course", "exam_score", "")</code></td><td>jittered dot strip per row</td></tr>
-              <tr><td><code>ds.qqplot("exam_score")</code></td><td>sample quantiles plotted against theoretical normal quantiles</td></tr>
-            </tbody>
-          </table>
-        </div>
+sns.countplot(df, x="course")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/countplot-simple.svg" width="720" height="469" loading="lazy" alt="Bar chart of how many students take each of the seven courses."></figure>
+  </div></div>
+  <div role="tabpanel" id="countplot-nerdy" aria-labelledby="countplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.countplot("exam_difficulty", "sleep_quality")
+    .title("Share of students by difficulty and sleep")
+    .order(&amp;["easy", "moderate", "hard"])
+    .hue_order(&amp;["poor", "average", "good"])
+    .stacked()
+    .percent()
+    .colors(&amp;["#B7410E", "#E06A35", "#F3B08F"])
+    .legend("bottom");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
 
-        <h3 id="all-xy">Relationships and correlation matrices</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Call</th><th scope="col">Shows</th></tr></thead>
-            <tbody>
-              <tr><td><code>ds.scatter("study_hours", "exam_score", "")</code></td><td>one point per sampled row (default 2,500; change via <code>.sample(n)</code>)</td></tr>
-              <tr><td><code>ds.regplot("class_attendance", "exam_score", "")</code></td><td>scatter points plus a fitted OLS regression line</td></tr>
-              <tr><td><code>ds.plot("sleep_hours", "exam_score", "")</code></td><td>line plot of y against sorted x</td></tr>
-              <tr><td><code>ds.heatmap("course", "study_method", "exam_score", "mean")</code></td><td>2D category matrix colored by aggregate value</td></tr>
-              <tr><td><code>ds.corrplot()</code></td><td>Pearson correlation matrix across all numeric columns</td></tr>
-              <tr><td><code>ds.pairplot(&amp;["study_hours", "exam_score"], "")</code></td><td>pairwise grid of histograms and scatters</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+share = pd.crosstab(df["exam_difficulty"], df["sleep_quality"], normalize=True) * 100
+share = share.loc[["easy", "moderate", "hard"], ["poor", "average", "good"]]
+ax = share.plot.bar(stacked=True, color=["#B7410E", "#E06A35", "#F3B08F"])
+ax.set_title("Share of students by difficulty and sleep")
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)</code></pre>
+<figure class="chart" style="--tint: #B7410E"><img src="../img/charts/countplot-full.svg" width="720" height="469" loading="lazy" alt="Stacked bars of the share of students per exam difficulty, split by sleep quality, in three shades of rust."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="bar"><code>bar</code></h3>
+<p class="item-lede">One number per category: the mean, median, sum, min, max, std or count of a column. Python: <code>sns.barplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="bar examples">
+    <button type="button" role="tab" id="bar-simple-tab" aria-controls="bar-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="bar-nerdy-tab" aria-controls="bar-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="bar-simple" aria-labelledby="bar-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.bar("course", "exam_score", "", "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
 
-      <section class="doc-section" aria-labelledby="model-charts">
-        <h2 id="model-charts">Model evaluation charts</h2>
-        <p>Five scikit-learn display structs are exported in <code>rusmlai::prelude::*</code>. Each offers <code>from_estimator</code> (taking a fitted model, a <code>Dataset</code>, and the target column) and <code>from_predictions</code> (taking <code>Series</code> directly), returning a normal <code>Figure</code> you can chain <code>.title()</code>, <code>.theme()</code>, <code>.save()</code>, or <code>.svg()</code> onto.</p>
+sns.barplot(df, x="course", y="exam_score", estimator="mean", errorbar=None)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/bar-simple.svg" width="720" height="469" loading="lazy" alt="Bar chart of the mean exam score of each course."></figure>
+  </div></div>
+  <div role="tabpanel" id="bar-nerdy" aria-labelledby="bar-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.bar("course", "exam_score", "exam_difficulty", "mean")
+    .title("Mean score by course and exam difficulty")
+    .subtitle("S6E1 training set")
+    .hue_order(&amp;["easy", "moderate", "hard"])
+    .palette("greens")
+    .ylim(40.0, 75.0)
+    .hline(62.51, "overall mean");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import seaborn as sns
 
-        <h3 id="model-charts-reg">Regression residual and actual-vs-predicted plots</h3>
-        <pre><code class="rust">let mut model = LinearRegression::new();
-model.fit(&amp;train, "exam_score");
+ax = sns.barplot(df, x="course", y="exam_score", hue="exam_difficulty", estimator="mean",
+                 errorbar=None, hue_order=["easy", "moderate", "hard"], palette=["#199E70", "#3DCF9A", "#0E6B4A"])
+plt.suptitle("Mean score by course and exam difficulty")
+ax.set_title("S6E1 training set")
+ax.set_ylim(40, 75)
+ax.axhline(62.51, linestyle="--", label="overall mean")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/bar-full.svg" width="720" height="469" loading="lazy" alt="Grouped bars of the mean exam score per course and exam difficulty, with a dashed line at the overall mean."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="pie"><code>pie</code></h3>
+<p class="item-lede">Each category's share of the rows. <code>.top(n)</code> groups the rest as Other. Python: <code>Series.plot.pie</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="pie examples">
+    <button type="button" role="tab" id="pie-simple-tab" aria-controls="pie-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="pie-nerdy-tab" aria-controls="pie-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="pie-simple" aria-labelledby="pie-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.pie("study_method");</code></pre>
+<pre class="py"><code class="python">df["study_method"].value_counts().plot.pie()</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/pie-simple.svg" width="720" height="469" loading="lazy" alt="Pie chart of the four study methods."></figure>
+  </div></div>
+  <div role="tabpanel" id="pie-nerdy" aria-labelledby="pie-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.pie("course")
+    .title("The four biggest courses")
+    .top(4)
+    .colors(&amp;["#9A6618", "#C0851F", "#DDA94F", "#F0D199", "#F8E8C8"]);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
 
-PredictionErrorDisplay::from_estimator(&amp;model, &amp;test, "exam_score", "residual_vs_predicted")
+counts = df["course"].value_counts()
+top = pd.concat([counts[:4], pd.Series({"Other": counts[4:].sum()})])
+top.plot.pie(colors=["#9A6618", "#C0851F", "#DDA94F", "#F0D199", "#F8E8C8"],
+             title="The four biggest courses")</code></pre>
+<figure class="chart" style="--tint: #9A6618"><img src="../img/charts/pie-full.svg" width="720" height="469" loading="lazy" alt="Pie chart of the four biggest courses and one Other slice."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="describe_bar"><code>describe_bar</code></h3>
+<p class="item-lede">A column's <code>describe()</code> as bars: min, quartiles, mean and max, read from the cached stats. Python: <code>Series.describe().plot.bar</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="describe_bar examples">
+    <button type="button" role="tab" id="describe_bar-simple-tab" aria-controls="describe_bar-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="describe_bar-nerdy-tab" aria-controls="describe_bar-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="describe_bar-simple" aria-labelledby="describe_bar-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.describe_bar("exam_score", "");</code></pre>
+<pre class="py"><code class="python">df["exam_score"].describe().drop(["count", "std"]).plot.bar()</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/describe_bar-simple.svg" width="720" height="469" loading="lazy" alt="Bars of the minimum, quartiles, median, mean and maximum of exam_score."></figure>
+  </div></div>
+  <div role="tabpanel" id="describe_bar-nerdy" aria-labelledby="describe_bar-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.describe_bar("exam_score", "")
+    .title("exam_score at a glance")
+    .color("#864C7A")
+    .theme("light");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+
+plt.style.use("default")
+ax = df["exam_score"].describe().drop(["count", "std"]).plot.bar(color="#864C7A")
+ax.set_title("exam_score at a glance")</code></pre>
+<figure class="chart" style="--tint: #864C7A"><img src="../img/charts/describe_bar-full.svg" width="720" height="469" loading="lazy" alt="The same bars in plum on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="dist">
+<h2 id="dist">Distributions</h2>
+<h3 id="hist"><code>hist</code></h3>
+<p class="item-lede">Binned counts of a number column. <code>.kde()</code> adds a density curve. Python: <code>sns.histplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="hist examples">
+    <button type="button" role="tab" id="hist-simple-tab" aria-controls="hist-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="hist-nerdy-tab" aria-controls="hist-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="hist-simple" aria-labelledby="hist-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.hist("exam_score", "", 30);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.histplot(df, x="exam_score", bins=30)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/hist-simple.svg" width="720" height="469" loading="lazy" alt="Histogram of exam scores in 30 bins."></figure>
+  </div></div>
+  <div role="tabpanel" id="hist-nerdy" aria-labelledby="hist-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.hist("exam_score", "exam_difficulty", 20)
+    .title("Scores stacked by difficulty")
+    .hue_order(&amp;["easy", "moderate", "hard"])
+    .stacked()
+    .vline(62.51, "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.histplot(df, x="exam_score", hue="exam_difficulty", bins=20,
+                  hue_order=["easy", "moderate", "hard"], multiple="stack")
+ax.set_title("Scores stacked by difficulty")
+ax.axvline(62.51, linestyle="--", label="mean")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/hist-full.svg" width="720" height="469" loading="lazy" alt="Histogram of exam scores in 20 bins, stacked by exam difficulty, with a line at the mean."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="kdeplot"><code>kdeplot</code></h3>
+<p class="item-lede">A smooth density curve, with Scott's bandwidth as in scipy. Python: <code>sns.kdeplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="kdeplot examples">
+    <button type="button" role="tab" id="kdeplot-simple-tab" aria-controls="kdeplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="kdeplot-nerdy-tab" aria-controls="kdeplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="kdeplot-simple" aria-labelledby="kdeplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.kdeplot("exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.kdeplot(df, x="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/kdeplot-simple.svg" width="720" height="469" loading="lazy" alt="Density curve of exam scores."></figure>
+  </div></div>
+  <div role="tabpanel" id="kdeplot-nerdy" aria-labelledby="kdeplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.kdeplot("exam_score", "sleep_quality")
+    .title("Score density by sleep quality")
+    .hue_order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#436DA6", "#7FA3D6", "#C2D5EF"])
+    .xlim(0.0, 100.0)
+    .vline(62.51, "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.kdeplot(df, x="exam_score", hue="sleep_quality", hue_order=["poor", "average", "good"],
+                 palette=["#436DA6", "#7FA3D6", "#C2D5EF"])
+ax.set_title("Score density by sleep quality")
+ax.set_xlim(0, 100)
+ax.axvline(62.51, linestyle="--", label="mean")</code></pre>
+<figure class="chart" style="--tint: #436DA6"><img src="../img/charts/kdeplot-full.svg" width="720" height="469" loading="lazy" alt="Three density curves of exam score, one per sleep quality, from 0 to 100."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="boxplot"><code>boxplot</code></h3>
+<p class="item-lede">Quartiles, 1.5 × IQR whiskers and outliers per category. Hover a box for its five numbers. Python: <code>sns.boxplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="boxplot examples">
+    <button type="button" role="tab" id="boxplot-simple-tab" aria-controls="boxplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="boxplot-nerdy-tab" aria-controls="boxplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="boxplot-simple" aria-labelledby="boxplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.boxplot("course", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.boxplot(df, x="course", y="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/boxplot-simple.svg" width="720" height="469" loading="lazy" alt="Box plot of exam score for each course."></figure>
+  </div></div>
+  <div role="tabpanel" id="boxplot-nerdy" aria-labelledby="boxplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.boxplot("sleep_quality", "exam_score", "gender")
+    .title("Scores by sleep quality and gender")
+    .order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#1C83AF", "#39A9DB", "#9AD6F0"])
+    .hline(62.51, "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.boxplot(df, x="sleep_quality", y="exam_score", hue="gender",
+                 order=["poor", "average", "good"], palette=["#1C83AF", "#39A9DB", "#9AD6F0"])
+ax.set_title("Scores by sleep quality and gender")
+ax.axhline(62.51, linestyle="--", label="mean")</code></pre>
+<figure class="chart" style="--tint: #1C83AF"><img src="../img/charts/boxplot-full.svg" width="720" height="469" loading="lazy" alt="Box plots of exam score by sleep quality, split by gender, with a line at the mean."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="violinplot"><code>violinplot</code></h3>
+<p class="item-lede">The density of each category as a mirrored shape around an inner box. Python: <code>sns.violinplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="violinplot examples">
+    <button type="button" role="tab" id="violinplot-simple-tab" aria-controls="violinplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="violinplot-nerdy-tab" aria-controls="violinplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="violinplot-simple" aria-labelledby="violinplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.violinplot("course", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.violinplot(df, x="course", y="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/violinplot-simple.svg" width="720" height="469" loading="lazy" alt="Violin plot of exam score for each course."></figure>
+  </div></div>
+  <div role="tabpanel" id="violinplot-nerdy" aria-labelledby="violinplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.violinplot("exam_difficulty", "exam_score", "")
+    .title("Score shapes by exam difficulty")
+    .order(&amp;["easy", "moderate", "hard"])
+    .color_map(&amp;[("easy", "#D7B5CF"), ("moderate", "#B783AB"), ("hard", "#955A89")])
+    .ylim(0.0, 100.0);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.violinplot(df, x="exam_difficulty", y="exam_score", hue="exam_difficulty",
+                    order=["easy", "moderate", "hard"],
+                    palette={"easy": "#D7B5CF", "moderate": "#B783AB", "hard": "#955A89"})
+ax.set_title("Score shapes by exam difficulty")
+ax.set_ylim(0, 100)</code></pre>
+<figure class="chart" style="--tint: #B783AB"><img src="../img/charts/violinplot-full.svg" width="720" height="469" loading="lazy" alt="Violins of exam score for easy, moderate and hard exams in three shades of plum."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="stripplot"><code>stripplot</code></h3>
+<p class="item-lede">One jittered dot per row, on a sample of 2,500 rows (<code>.sample(n)</code> changes it). Python: <code>sns.stripplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="stripplot examples">
+    <button type="button" role="tab" id="stripplot-simple-tab" aria-controls="stripplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="stripplot-nerdy-tab" aria-controls="stripplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="stripplot-simple" aria-labelledby="stripplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.stripplot("exam_difficulty", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.stripplot(df.sample(2500, random_state=42), x="exam_difficulty", y="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/stripplot-simple.svg" width="720" height="469" loading="lazy" alt="Strip plot of 2,500 students: exam score per exam difficulty."></figure>
+  </div></div>
+  <div role="tabpanel" id="stripplot-nerdy" aria-labelledby="stripplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.stripplot("exam_difficulty", "exam_score", "sleep_quality")
+    .title("Every dot is a student")
+    .order(&amp;["easy", "moderate", "hard"])
+    .hue_order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#B7410E", "#E06A35", "#F3B08F"])
+    .sample(1500);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.stripplot(df.sample(1500, random_state=42), x="exam_difficulty", y="exam_score",
+                   hue="sleep_quality", order=["easy", "moderate", "hard"],
+                   hue_order=["poor", "average", "good"],
+                   palette=["#B7410E", "#E06A35", "#F3B08F"])
+ax.set_title("Every dot is a student")</code></pre>
+<figure class="chart" style="--tint: #E06A35"><img src="../img/charts/stripplot-full.svg" width="720" height="469" loading="lazy" alt="Strip plot of 1,500 students colored by sleep quality."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="qqplot"><code>qqplot</code></h3>
+<p class="item-lede">Sample quantiles against the normal's: a straight line means a normal column. Python: <code>scipy.stats.probplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="qqplot examples">
+    <button type="button" role="tab" id="qqplot-simple-tab" aria-controls="qqplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="qqplot-nerdy-tab" aria-controls="qqplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="qqplot-simple" aria-labelledby="qqplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.qqplot("exam_score");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+from scipy import stats
+
+stats.probplot(df["exam_score"], plot=plt)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/qqplot-simple.svg" width="720" height="469" loading="lazy" alt="Quantile-quantile plot of exam scores against a normal distribution."></figure>
+  </div></div>
+  <div role="tabpanel" id="qqplot-nerdy" aria-labelledby="qqplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.qqplot("exam_score")
+    .title("Are exam scores normal?")
+    .color("#FF9F1C")
+    .theme("light");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+from scipy import stats
+
+plt.style.use("default")
+stats.probplot(df["exam_score"], plot=plt)
+plt.gca().get_lines()[0].set_color("#FF9F1C")
+plt.title("Are exam scores normal?")</code></pre>
+<figure class="chart" style="--tint: #FF9F1C"><img src="../img/charts/qqplot-full.svg" width="720" height="469" loading="lazy" alt="The same plot in orange on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="xy">
+<h2 id="xy">Two numbers</h2>
+<h3 id="scatter"><code>scatter</code></h3>
+<p class="item-lede">One dot per sampled row (2,500 by default). Python: <code>sns.scatterplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="scatter examples">
+    <button type="button" role="tab" id="scatter-simple-tab" aria-controls="scatter-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="scatter-nerdy-tab" aria-controls="scatter-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="scatter-simple" aria-labelledby="scatter-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.scatter("study_hours", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.scatterplot(df.sample(2500, random_state=42), x="study_hours", y="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/scatter-simple.svg" width="720" height="469" loading="lazy" alt="Scatter plot of study hours against exam score for 2,500 students."></figure>
+  </div></div>
+  <div role="tabpanel" id="scatter-nerdy" aria-labelledby="scatter-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.scatter("study_hours", "exam_score", "exam_difficulty")
+    .title("Study hours against score")
+    .hue_order(&amp;["easy", "moderate", "hard"])
+    .palette("greens")
+    .sample(4000)
+    .hline(62.51, "mean score")
+    .vline(4.0, "4 hours");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.scatterplot(df.sample(4000, random_state=42), x="study_hours", y="exam_score",
+                     hue="exam_difficulty", hue_order=["easy", "moderate", "hard"], palette=["#199E70", "#3DCF9A", "#0E6B4A"])
+ax.set_title("Study hours against score")
+ax.axhline(62.51, linestyle="--", label="mean score")
+ax.axvline(4.0, linestyle="--", label="4 hours")</code></pre>
+<figure class="chart" style="--tint: #3DCF9A"><img src="../img/charts/scatter-full.svg" width="720" height="469" loading="lazy" alt="Scatter plot of 4,000 students colored by exam difficulty, with lines at the mean score and at 4 hours."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="regplot"><code>regplot</code></h3>
+<p class="item-lede">A scatter plus the least-squares line. Python: <code>sns.regplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="regplot examples">
+    <button type="button" role="tab" id="regplot-simple-tab" aria-controls="regplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="regplot-nerdy-tab" aria-controls="regplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="regplot-simple" aria-labelledby="regplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.regplot("class_attendance", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.regplot(df.sample(2500, random_state=42), x="class_attendance", y="exam_score")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/regplot-simple.svg" width="720" height="469" loading="lazy" alt="Scatter of class attendance against exam score with a fitted line."></figure>
+  </div></div>
+  <div role="tabpanel" id="regplot-nerdy" aria-labelledby="regplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.regplot("class_attendance", "exam_score", "")
+    .title("Attendance pays off")
+    .sample(4000)
+    .color("#5BC0EB")
+    .xlim(40.0, 100.0)
+    .ylim(0.0, 100.0);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.regplot(df.sample(4000, random_state=42), x="class_attendance", y="exam_score",
+                 color="#5BC0EB")
+ax.set_title("Attendance pays off")
+ax.set_xlim(40, 100)
+ax.set_ylim(0, 100)</code></pre>
+<figure class="chart" style="--tint: #5BC0EB"><img src="../img/charts/regplot-full.svg" width="720" height="469" loading="lazy" alt="The same chart on 4,000 students in sky blue, on fixed axes."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="plot"><code>plot</code></h3>
+<p class="item-lede">A line through the mean of y at each x. Python: <code>sns.lineplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="plot examples">
+    <button type="button" role="tab" id="plot-simple-tab" aria-controls="plot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="plot-nerdy-tab" aria-controls="plot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="plot-simple" aria-labelledby="plot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.plot("sleep_hours", "exam_score", "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.lineplot(df, x="sleep_hours", y="exam_score", errorbar=None)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/plot-simple.svg" width="720" height="469" loading="lazy" alt="Line of the mean exam score at each value of sleep hours."></figure>
+  </div></div>
+  <div role="tabpanel" id="plot-nerdy" aria-labelledby="plot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.plot("sleep_hours", "exam_score", "sleep_quality")
+    .title("Mean score by hours of sleep")
+    .hue_order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#1F487E", "#436DA6", "#8FB0DA"])
+    .theme("light")
+    .xlabel("sleep (hours)")
+    .ylabel("mean exam score");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import seaborn as sns
+
+plt.style.use("default")
+ax = sns.lineplot(df, x="sleep_hours", y="exam_score", hue="sleep_quality", errorbar=None,
+                  hue_order=["poor", "average", "good"], palette=["#1F487E", "#436DA6", "#8FB0DA"])
+ax.set(title="Mean score by hours of sleep", xlabel="sleep (hours)", ylabel="mean exam score")</code></pre>
+<figure class="chart" style="--tint: #8FB0DA"><img src="../img/charts/plot-full.svg" width="720" height="469" loading="lazy" alt="Three lines of mean score by sleep hours, one per sleep quality, on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="grids">
+<h2 id="grids">Grids</h2>
+<h3 id="heatmap"><code>heatmap</code></h3>
+<p class="item-lede">Two categories as a grid, colored by a statistic (or by the row count). Python: <code>sns.heatmap</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="heatmap examples">
+    <button type="button" role="tab" id="heatmap-simple-tab" aria-controls="heatmap-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="heatmap-nerdy-tab" aria-controls="heatmap-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="heatmap-simple" aria-labelledby="heatmap-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.heatmap("course", "study_method", "exam_score", "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+grid = df.pivot_table(index="study_method", columns="course", values="exam_score", aggfunc="mean")
+sns.heatmap(grid, annot=True, fmt=".1f", cmap="Greens")</code></pre>
+<figure class="chart" style="--tint: #18986C"><img src="../img/charts/heatmap-simple.svg" width="720" height="469" loading="lazy" alt="Heatmap of the mean exam score for each course and study method."></figure>
+  </div></div>
+  <div role="tabpanel" id="heatmap-nerdy" aria-labelledby="heatmap-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.heatmap("sleep_quality", "facility_rating", "", "")
+    .title("Students by sleep and facilities")
+    .cmap("blues")
+    .theme("light")
+    .xlabel("sleep quality")
+    .ylabel("facility rating");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import pandas as pd
+import seaborn as sns
+
+plt.style.use("default")
+counts = pd.crosstab(df["facility_rating"], df["sleep_quality"])
+ax = sns.heatmap(counts, annot=True, fmt="d", cmap="Blues")
+ax.set(title="Students by sleep and facilities", xlabel="sleep quality", ylabel="facility rating")</code></pre>
+<figure class="chart" style="--tint: #7FB9DC"><img src="../img/charts/heatmap-full.svg" width="720" height="469" loading="lazy" alt="Heatmap of student counts by sleep quality and facility rating, in blues on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="corrplot"><code>corrplot</code></h3>
+<p class="item-lede">The Pearson correlation of every pair of number columns. Python: <code>sns.heatmap(df.corr())</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="corrplot examples">
+    <button type="button" role="tab" id="corrplot-simple-tab" aria-controls="corrplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="corrplot-nerdy-tab" aria-controls="corrplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="corrplot-simple" aria-labelledby="corrplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.drop(&amp;["id"]).corrplot();</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.heatmap(df.drop(columns="id").corr(numeric_only=True), annot=True, fmt=".2f", cmap="Greens")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/corrplot-simple.svg" width="720" height="469" loading="lazy" alt="Correlation matrix of the number columns."></figure>
+  </div></div>
+  <div role="tabpanel" id="corrplot-nerdy" aria-labelledby="corrplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.select(&amp;["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"])
+    .corrplot()
+    .title("What correlates with the score")
+    .cmap("coolwarm");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+columns = ["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"]
+ax = sns.heatmap(df[columns].corr(), annot=True, fmt=".2f", cmap="coolwarm", vmin=-1, vmax=1)
+ax.set_title("What correlates with the score")</code></pre>
+<figure class="chart" style="--tint: #B40426"><img src="../img/charts/corrplot-full.svg" width="720" height="469" loading="lazy" alt="Correlation matrix of five columns in a blue to red scale."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="pairplot"><code>pairplot</code></h3>
+<p class="item-lede">Every pair of columns: histograms on the diagonal, scatters elsewhere, on one sample. Python: <code>sns.pairplot</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="pairplot examples">
+    <button type="button" role="tab" id="pairplot-simple-tab" aria-controls="pairplot-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="pairplot-nerdy-tab" aria-controls="pairplot-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="pairplot-simple" aria-labelledby="pairplot-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ds.pairplot(&amp;["study_hours", "sleep_hours", "exam_score"], "");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.pairplot(df[["study_hours", "sleep_hours", "exam_score"]].sample(1000, random_state=42))</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/pairplot-simple.svg" width="720" height="469" loading="lazy" alt="Pair grid of study hours, sleep hours and exam score."></figure>
+  </div></div>
+  <div role="tabpanel" id="pairplot-nerdy" aria-labelledby="pairplot-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ds.pairplot(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"], "exam_difficulty")
+    .title("Four columns, two by two")
+    .hue_order(&amp;["easy", "moderate", "hard"])
+    .palette("greens");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+columns = ["study_hours", "class_attendance", "sleep_hours", "exam_score", "exam_difficulty"]
+grid = sns.pairplot(df[columns].sample(1000, random_state=42), hue="exam_difficulty",
+                    hue_order=["easy", "moderate", "hard"], palette=["#199E70", "#3DCF9A", "#0E6B4A"])
+grid.figure.suptitle("Four columns, two by two")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/pairplot-full.svg" width="720" height="469" loading="lazy" alt="Pair grid of four columns colored by exam difficulty."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="missing-values">
+<h2 id="missing-values">Missing values</h2>
+<pre><code class="rust">let students: Dataset = read_csv("students.csv");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+students = pd.read_csv("students.csv")</code></pre>
+<h3 id="missing"><code>missing</code></h3>
+<p class="item-lede">Empty cells per column, read from the cached null counts. These two use a 12-row file with a few empty cells. Python: <code>df.isna().sum().plot.bar</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="missing examples">
+    <button type="button" role="tab" id="missing-simple-tab" aria-controls="missing-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="missing-nerdy-tab" aria-controls="missing-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="missing-simple" aria-labelledby="missing-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">students.missing();</code></pre>
+<pre class="py"><code class="python">students.isna().sum().plot.bar()</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/missing-simple.svg" width="720" height="469" loading="lazy" alt="Bars of empty cells per column of the students file."></figure>
+  </div></div>
+  <div role="tabpanel" id="missing-nerdy" aria-labelledby="missing-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">students
+    .missing()
+    .title("Empty cells per column")
+    .horizontal()
+    .color("#E76F51");</code></pre>
+<pre class="py"><code class="python">students.isna().sum().plot.barh(color="#E76F51", title="Empty cells per column")</code></pre>
+<figure class="chart" style="--tint: #E76F51"><img src="../img/charts/missing-full.svg" width="720" height="469" loading="lazy" alt="The same bars, horizontal and in orange."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="missing_matrix"><code>missing_matrix</code></h3>
+<p class="item-lede">Where the empty cells are, row by row. Python: <code>missingno.matrix</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="missing_matrix examples">
+    <button type="button" role="tab" id="missing_matrix-simple-tab" aria-controls="missing_matrix-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="missing_matrix-nerdy-tab" aria-controls="missing_matrix-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="missing_matrix-simple" aria-labelledby="missing_matrix-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">students.missing_matrix();</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+sns.heatmap(students.isna(), cbar=False)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/missing_matrix-simple.svg" width="720" height="469" loading="lazy" alt="Grid of the students file with empty cells marked."></figure>
+  </div></div>
+  <div role="tabpanel" id="missing_matrix-nerdy" aria-labelledby="missing_matrix-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">students
+    .missing_matrix()
+    .title("Where the empty cells are")
+    .theme("light");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import seaborn as sns
+
+plt.style.use("default")
+ax = sns.heatmap(students.isna(), cbar=False)
+ax.set_title("Where the empty cells are")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/missing_matrix-full.svg" width="720" height="469" loading="lazy" alt="The same grid on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="model-charts">
+<h2 id="model-charts">Model charts</h2>
+<p>Five scikit-learn display types. Each has <code>from_estimator</code> (a fitted model, a <code>Dataset</code> and the target column) and <code>from_predictions</code> (two <code>Series</code>). They return a normal <code>Figure</code>, so <code>.title()</code>, <code>.theme()</code> and <code>.save()</code> work as above. The examples share this setup: a classifier for "score of 60 or more" and a regressor for the score, on 20,000 rows.</p>
+<pre><code class="rust">let rows: Dataset = ds.drop(&amp;["id"]).sample(20_000, 42);
+let prep = || {
+    ColumnTransformer::new()
+        .add("num", &amp;["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+        .add(
+            "cat",
+            &amp;["gender", "course", "internet_access", "sleep_quality", "study_method", "facility_rating", "exam_difficulty"],
+            steps![OneHotEncoder::new()],
+        )
+};
+
+let labelled: Dataset = rows
+    .assign(&amp;[("passed", col("exam_score").gt_eq(lit(60.0)))])
+    .drop(&amp;["exam_score"]);
+let (train, test) = train_test_split(&amp;labelled, 0.25, 42, "passed");
+let mut clf = Pipeline::new(prep(), LogisticRegression::new());
+clf.fit(&amp;train, "passed");
+
+let (train_r, test_r) = train_test_split(&amp;rows, 0.25, 42, "");
+let mut reg = Pipeline::new(prep(), LinearRegression::new());
+reg.fit(&amp;train_r, "exam_score");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+rows = df.drop(columns="id").sample(20_000, random_state=42)
+numbers = ["age", "study_hours", "class_attendance", "sleep_hours"]
+text = ["gender", "course", "internet_access", "sleep_quality", "study_method", "facility_rating", "exam_difficulty"]
+prep = lambda: ColumnTransformer([("num", StandardScaler(), numbers), ("cat", OneHotEncoder(), text)])
+
+X, passed = rows[numbers + text], rows["exam_score"] &gt;= 60
+X_train, X_test, y_train, y_test = train_test_split(X, passed, test_size=0.25, random_state=42, stratify=passed)
+clf = Pipeline([("prep", prep()), ("model", LogisticRegression())]).fit(X_train, y_train)
+
+Xr_train, Xr_test, yr_train, yr_test = train_test_split(X, rows["exam_score"], test_size=0.25, random_state=42)
+reg = Pipeline([("prep", prep()), ("model", LinearRegression())]).fit(Xr_train, yr_train)</code></pre>
+<h3 id="confusion"><code>ConfusionMatrixDisplay</code></h3>
+<p class="item-lede">Predicted against true labels. <code>normalize</code>: <code>""</code>, <code>"true"</code>, <code>"pred"</code> or <code>"all"</code>. Python: <code>sklearn ConfusionMatrixDisplay</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ConfusionMatrixDisplay examples">
+    <button type="button" role="tab" id="confusion-simple-tab" aria-controls="confusion-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="confusion-nerdy-tab" aria-controls="confusion-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="confusion-simple" aria-labelledby="confusion-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import ConfusionMatrixDisplay
+
+ConfusionMatrixDisplay.from_estimator(clf, X_test, y_test)</code></pre>
+<figure class="chart" style="--tint: #16825D"><img src="../img/charts/confusion-simple.svg" width="720" height="469" loading="lazy" alt="Confusion matrix of passed against predicted passed."></figure>
+  </div></div>
+  <div role="tabpanel" id="confusion-nerdy" aria-labelledby="confusion-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
+    .title("Share of each true label")
+    .cmap("blues");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import ConfusionMatrixDisplay
+
+display = ConfusionMatrixDisplay.from_estimator(clf, X_test, y_test, normalize="true", cmap="Blues")
+display.ax_.set_title("Share of each true label")</code></pre>
+<figure class="chart" style="--tint: #26568B"><img src="../img/charts/confusion-full.svg" width="720" height="469" loading="lazy" alt="Confusion matrix normalized by true label, in blues."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="roc"><code>RocCurveDisplay</code></h3>
+<p class="item-lede">True positive rate against false positive rate, with the AUC. Python: <code>sklearn RocCurveDisplay</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RocCurveDisplay examples">
+    <button type="button" role="tab" id="roc-simple-tab" aria-controls="roc-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="roc-nerdy-tab" aria-controls="roc-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="roc-simple" aria-labelledby="roc-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import RocCurveDisplay
+
+RocCurveDisplay.from_estimator(clf, X_test, y_test)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/roc-simple.svg" width="720" height="469" loading="lazy" alt="ROC curve of the logistic regression."></figure>
+  </div></div>
+  <div role="tabpanel" id="roc-nerdy" aria-labelledby="roc-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
+    .title("ROC curve of LogisticRegression")
+    .color("#06D6A0")
+    .theme("light");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+from sklearn.metrics import RocCurveDisplay
+
+plt.style.use("default")
+display = RocCurveDisplay.from_estimator(clf, X_test, y_test, pos_label=True,
+                                         curve_kwargs={"color": "#06D6A0"})
+display.ax_.set_title("ROC curve of LogisticRegression")</code></pre>
+<figure class="chart" style="--tint: #06D6A0"><img src="../img/charts/roc-full.svg" width="720" height="469" loading="lazy" alt="The same ROC curve in green on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="precision_recall"><code>PrecisionRecallDisplay</code></h3>
+<p class="item-lede">Precision against recall at every threshold, with the average precision. Python: <code>sklearn PrecisionRecallDisplay</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="PrecisionRecallDisplay examples">
+    <button type="button" role="tab" id="precision_recall-simple-tab" aria-controls="precision_recall-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="precision_recall-nerdy-tab" aria-controls="precision_recall-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="precision_recall-simple" aria-labelledby="precision_recall-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PrecisionRecallDisplay
+
+PrecisionRecallDisplay.from_estimator(clf, X_test, y_test)</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/precision_recall-simple.svg" width="720" height="469" loading="lazy" alt="Precision-recall curve of the logistic regression."></figure>
+  </div></div>
+  <div role="tabpanel" id="precision_recall-nerdy" aria-labelledby="precision_recall-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
+    .title("Precision against recall")
+    .color("#FF9F1C");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PrecisionRecallDisplay
+
+display = PrecisionRecallDisplay.from_estimator(clf, X_test, y_test, pos_label=True, color="#FF9F1C")
+display.ax_.set_title("Precision against recall")</code></pre>
+<figure class="chart" style="--tint: #FF9F1C"><img src="../img/charts/precision_recall-full.svg" width="720" height="469" loading="lazy" alt="The same curve in orange."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="prediction_error"><code>PredictionErrorDisplay</code></h3>
+<p class="item-lede">A regressor's residuals against its predictions, or actual against predicted. Python: <code>sklearn PredictionErrorDisplay</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="PredictionErrorDisplay examples">
+    <button type="button" role="tab" id="prediction_error-simple-tab" aria-controls="prediction_error-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="prediction_error-nerdy-tab" aria-controls="prediction_error-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="prediction_error-simple" aria-labelledby="prediction_error-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "residual_vs_predicted");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PredictionErrorDisplay
+
+PredictionErrorDisplay.from_estimator(reg, Xr_test, yr_test, kind="residual_vs_predicted")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/prediction_error-simple.svg" width="720" height="469" loading="lazy" alt="Residuals of the linear regression against its predictions."></figure>
+  </div></div>
+  <div role="tabpanel" id="prediction_error-nerdy" aria-labelledby="prediction_error-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "actual_vs_predicted")
+    .title("Actual against predicted score")
+    .sample(2000)
+    .color("#7EB6FF");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PredictionErrorDisplay
+
+display = PredictionErrorDisplay.from_estimator(reg, Xr_test, yr_test, kind="actual_vs_predicted",
+                                                subsample=2000, scatter_kwargs={"color": "#7EB6FF"})
+display.ax_.set_title("Actual against predicted score")</code></pre>
+<figure class="chart" style="--tint: #E8C547"><img src="../img/charts/prediction_error-full.svg" width="720" height="469" loading="lazy" alt="Actual against predicted exam score for 2,000 test rows, in light blue."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="calibration"><code>CalibrationDisplay</code></h3>
+<p class="item-lede">Predicted probability against the share of positives in each bin. Python: <code>sklearn CalibrationDisplay</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="CalibrationDisplay examples">
+    <button type="button" role="tab" id="calibration-simple-tab" aria-controls="calibration-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="calibration-nerdy-tab" aria-controls="calibration-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="calibration-simple" aria-labelledby="calibration-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 10, "uniform", "");</code></pre>
+<pre class="py"><code class="python">from sklearn.calibration import CalibrationDisplay
+
+CalibrationDisplay.from_estimator(clf, X_test, y_test, n_bins=10, strategy="uniform")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/calibration-simple.svg" width="720" height="469" loading="lazy" alt="Calibration curve of the logistic regression in 10 bins."></figure>
+  </div></div>
+  <div role="tabpanel" id="calibration-nerdy" aria-labelledby="calibration-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 8, "quantile", "true")
+    .title("Do the probabilities mean what they say?")
+    .theme("light");</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+from sklearn.calibration import CalibrationDisplay
+
+plt.style.use("default")
+display = CalibrationDisplay.from_estimator(clf, X_test, y_test, n_bins=8, strategy="quantile", pos_label=True)
+display.ax_.set_title("Do the probabilities mean what they say?")</code></pre>
+<figure class="chart" style="--tint: #199E70"><img src="../img/charts/calibration-full.svg" width="720" height="469" loading="lazy" alt="Calibration curve in 8 quantile bins on the light theme."></figure>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="model-charts-more">Saved to a file, and the short forms</h3>
+<pre><code class="rust">PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "residual_vs_predicted")
     .title("LinearRegression residuals")
     .save("residuals.png");
 
-PredictionErrorDisplay::from_estimator(&amp;model, &amp;test, "exam_score", "actual_vs_predicted")
+PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "actual_vs_predicted")
     .title("Actual vs predicted")
     .sample(4000);</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PredictionErrorDisplay
 
-        <h3 id="model-charts-clf">Classification curves and confusion matrices</h3>
-        <pre><code class="rust">// Confusion matrix (normalize: "", "true", "pred", or "all")
+display = PredictionErrorDisplay.from_estimator(reg, Xr_test, yr_test, kind="residual_vs_predicted")
+display.ax_.set_title("LinearRegression residuals")
+display.figure_.savefig("residuals.png")
+
+display = PredictionErrorDisplay.from_estimator(
+    reg, Xr_test, yr_test, kind="actual_vs_predicted", subsample=4000)
+display.ax_.set_title("Actual vs predicted")</code></pre>
+<pre><code class="rust">// Confusion matrix (normalize: "", "true", "pred", or "all")
 ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
     .cmap("blues")
     .title("Normalized confusion matrix");
@@ -176,98 +917,45 @@ ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true")
 RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
 PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
 CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 10, "uniform", "");</code></pre>
-      </section>
+<pre class="py"><code class="python">from sklearn.calibration import CalibrationDisplay
+from sklearn.metrics import ConfusionMatrixDisplay, PrecisionRecallDisplay, RocCurveDisplay
 
-      <section class="doc-section" aria-labelledby="options">
-        <h2 id="options">Options</h2>
+# Confusion matrix (normalize: None, "true", "pred" or "all")
+display = ConfusionMatrixDisplay.from_estimator(clf, X_test, y_test, normalize="true", cmap="Blues")
+display.ax_.set_title("Normalized confusion matrix")
 
-        <h3 id="options-text">Text, limits, and reference lines</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Group</th><th scope="col">Methods</th></tr></thead>
-            <tbody>
-              <tr><td>Text</td><td><code>.title("...")</code>, <code>.subtitle("...")</code>, <code>.xlabel("...")</code>, <code>.ylabel("...")</code></td></tr>
-              <tr><td>Axes &amp; lines</td><td><code>.xlim(low, high)</code>, <code>.ylim(low, high)</code>, <code>.hline(y, "label")</code>, <code>.vline(x, "label")</code></td></tr>
-            </tbody>
-          </table>
-        </div>
+# ROC, Precision-Recall and Calibration
+RocCurveDisplay.from_estimator(clf, X_test, y_test)
+PrecisionRecallDisplay.from_estimator(clf, X_test, y_test)
+CalibrationDisplay.from_estimator(clf, X_test, y_test, n_bins=10, strategy="uniform")</code></pre>
+</section>
 
-        <h3 id="options-shape">Ordering, sampling, shape, and layout</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Group</th><th scope="col">Methods</th></tr></thead>
-            <tbody>
-              <tr><td>Order</td><td><code>.order(&amp;[...])</code>, <code>.hue_order(&amp;[...])</code>, <code>.sort("value" | "name" | "count")</code>, <code>.top(n)</code></td></tr>
-              <tr><td>Shape</td><td><code>.horizontal()</code>, <code>.stacked()</code>, <code>.percent()</code>, <code>.kde()</code>, <code>.values(true | false)</code></td></tr>
-              <tr><td>Layout</td><td><code>.size(w, h)</code>, <code>.legend("right" | "bottom" | "none")</code>, <code>.sample(n)</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <figure class="chart-figure">
-          <img src="../img/scores-stacked-by-difficulty.png" width="1440" height="938" loading="lazy" alt="Histogram of exam scores in 20 bins, stacked by exam difficulty easy, moderate and hard, with a vertical line labeled mean at 62.51.">
-          <figcaption><code>ds.hist("exam_score", "exam_difficulty", 20).hue_order(&amp;["easy", "moderate", "hard"]).stacked().vline(62.51, "mean")</code></figcaption>
-        </figure>
-        <figure class="chart-figure">
-          <img src="../img/courses-ranked-by-mean-score.png" width="1440" height="938" loading="lazy" alt="Horizontal bar chart of mean exam score per course, sorted from highest to lowest, on an axis from 60 to 64.">
-          <figcaption><code>ds.bar("course", "exam_score", "", "mean").sort("value").horizontal().ylim(60.0, 64.0)</code></figcaption>
-        </figure>
-      </section>
+<section class="doc-section" aria-labelledby="options">
+<h2 id="options">Options</h2>
 
-      <section class="doc-section" aria-labelledby="colors">
-        <h2 id="colors">Colors and themes</h2>
+<p>Options chain after the chart. An option a chart can't use (<code>.stacked()</code> on a pie) panics with a message at your line. Nulls, NaN and infinite values are left out before drawing, as pandas does.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Group</th><th scope="col">Methods</th></tr></thead>
+<tbody>
+<tr><td>Text</td><td><code>.title("...")</code>, <code>.subtitle("...")</code>, <code>.xlabel("...")</code>, <code>.ylabel("...")</code></td></tr>
+<tr><td>Axes and lines</td><td><code>.xlim(low, high)</code>, <code>.ylim(low, high)</code>, <code>.hline(y, "label")</code>, <code>.vline(x, "label")</code></td></tr>
+<tr><td>Order</td><td><code>.order(&amp;[...])</code>, <code>.hue_order(&amp;[...])</code>, <code>.sort("value" | "name")</code>, <code>.top(n)</code></td></tr>
+<tr><td>Shape</td><td><code>.horizontal()</code>, <code>.stacked()</code>, <code>.percent()</code>, <code>.kde()</code>, <code>.values(true | false)</code></td></tr>
+<tr><td>Layout</td><td><code>.size(w, h)</code>, <code>.legend("right" | "bottom" | "none")</code>, <code>.sample(n)</code></td></tr>
+<tr><td>Color</td><td><code>.theme("dark" | "light")</code>, <code>.palette(name)</code>, <code>.color(c)</code>, <code>.colors(&amp;[...])</code>, <code>.color_map(&amp;[(name, c)])</code>, <code>.cmap(name)</code></td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Palettes</strong> (<code>.palette</code>): <code>rusmlai</code> (default), <code>colorblind</code>, <code>tab10</code>, <code>deep</code>, <code>muted</code>, <code>pastel</code>, <code>bright</code>, <code>dark</code>, <code>greens</code>.</li>
+<li><strong>Color scales</strong> (<code>.cmap</code>): <code>greens</code> (default), <code>viridis</code>, <code>magma</code>, <code>blues</code>, <code>redgreen</code>, <code>coolwarm</code>, <code>rdbu</code>.</li>
+<li><strong>Colors</strong>: hex (<code>"#E8C547"</code>), CSS and matplotlib names (<code>"teal"</code>, <code>"tab:blue"</code>) or palette slots (<code>"C0"</code> to <code>"C9"</code>).</li>
+<li><strong>For every chart after it</strong>: <code>set_theme("light")</code>, <code>set_palette("colorblind")</code>.</li>
+</ul>
+<p>Charts that sum up the rows (bar, count, hist, kde, box, heatmap, corrplot, missing_matrix) keep their numbers in <code>metadata/train.plots.jsonl</code>, so the same chart on the same file draws again without reading the rows.</p>
 
-        <h3 id="colors-palettes">Built-in palettes and color scales</h3>
-        <ul>
-          <li><strong>Discrete palettes (<code>.palette(...)</code>):</strong> <code>rusmlai</code> (default), <code>colorblind</code>, <code>tab10</code>, <code>deep</code>, <code>muted</code>, <code>pastel</code>, <code>bright</code>, <code>dark</code>, and <code>greens</code>.</li>
-          <li><strong>Continuous color scales (<code>.cmap(...)</code>):</strong> <code>greens</code> (default), <code>viridis</code>, <code>magma</code>, <code>blues</code>, <code>redgreen</code>, <code>coolwarm</code>, and <code>rdbu</code>.</li>
-        </ul>
-
-        <h3 id="colors-custom">Custom hex colors, CSS names, and theme switching</h3>
-        <ul>
-          <li><strong>Custom paints:</strong> pass hex codes (<code>"#E8C547"</code>), CSS/matplotlib names (<code>"teal"</code>, <code>"tab:blue"</code>), or palette slots (<code>"C0"</code>..<code>"C9"</code>) via <code>.color(...)</code>, <code>.colors(&amp;[...])</code>, or <code>.color_map(&amp;[("yes", "#3A86FF"), ("no", "#FF006E")])</code>.</li>
-          <li><strong>Themes:</strong> default is <code>"dark"</code> (<code>CLASSIC</code>). Pass <code>.theme("light")</code> for a white card, or call <code>set_theme("light")</code> / <code>set_palette("colorblind")</code> for all charts that follow.</li>
-        </ul>
-        <figure class="chart-figure">
-          <img src="../img/study-hours-with-and-without-internet.png" width="1906" height="938" loading="lazy" alt="Two overlapping histograms of study hours on a white card, blue for students with internet access and pink for those without.">
-          <figcaption><code>ds.hist("study_hours", "internet_access", 16).theme("light").color_map(&amp;[("yes", "#3A86FF"), ("no", "#FF006E")])</code></figcaption>
-        </figure>
-      </section>
-
-      <section class="doc-section" aria-labelledby="output">
-        <h2 id="output">Where a chart goes</h2>
-
-        <h3 id="output-auto">Automatic rendering in notebooks vs binaries</h3>
-        <p>When a <code>Figure</code> is dropped without calling <code>.save()</code> or <code>.svg()</code>, Jupyter notebooks display it inline as SVG with hover tooltips, while standalone binaries render a 2× PNG via <code>resvg</code> to <code>metadata/plots/{title}.png</code> next to the CSV.</p>
-
-        <h3 id="output-explicit">Explicit export methods</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Method</th><th scope="col">Behavior</th></tr></thead>
-            <tbody>
-              <tr><td><code>.save("chart.png")</code> / <code>.save("chart.svg")</code></td><td>writes PNG or SVG to your exact path (and displays inline in notebooks)</td></tr>
-              <tr><td><code>.show()</code></td><td>saves the PNG and opens it in your OS image viewer (inline in notebooks)</td></tr>
-              <tr><td><code>.svg()</code></td><td>returns the SVG markup as a <code>String</code> without writing any file</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="doc-section" aria-labelledby="cache">
-        <h2 id="cache">Charts are cached too</h2>
-
-        <h3 id="cache-agg">Cached aggregations vs fresh row samples</h3>
-        <p><code>bar</code>, <code>countplot</code>, <code>hist</code>, <code>kdeplot</code>, <code>boxplot</code>, <code>heatmap</code>, <code>corrplot</code>, and <code>missing_matrix</code> persist their computed bin counts and summaries inside <code>metadata/train.plots.jsonl</code>. Calling them again on the same file loads immediately even after restarts. Row-level plots (<code>scatter</code>, <code>regplot</code>, <code>stripplot</code>, <code>pairplot</code>) sample fresh points each run.</p>
-
-        <h3 id="cache-qq">Example cached distribution check</h3>
-        <figure class="chart-figure">
-          <img src="../img/are-exam-scores-normal.png" width="1440" height="938" loading="lazy" alt="Q-Q plot of exam score quantiles against normal quantiles, with the points close to the reference line.">
-          <figcaption><code>ds.qqplot("exam_score").title("Are exam scores normal?")</code></figcaption>
-        </figure>
-      </section>
+</section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="data.html"><small>Previous</small><span>Loading data</span></a>
-        <a class="next" href="preprocessing.html"><small>Next</small><span>Preprocessing</span></a>
+        <a href="data.html"><small>Previous</small><span>Loading data</span></a><a class="next" href="preprocessing.html"><small>Next</small><span>Preprocessing</span></a>
       </nav>
     </main>
   </div>
@@ -279,6 +967,7 @@ CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 10, "uniform",
       <a href="data.html">Data</a>
       <a href="charts.html">Charts</a>
       <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
       <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
     </nav>

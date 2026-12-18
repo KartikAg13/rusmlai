@@ -11,17 +11,66 @@ use std::ops::Range;
 
 use polars::prelude::{
     ChunkApply, Column, DataFrame, DataType, Expr, Field, FillNullStrategy, Float64Chunked, IntoColumn, JoinArgs, JoinCoalesce, JoinType, LazyFrame,
-    MaintainOrderJoin, NULL, NamedFrom, PlSmallStr, PolarsResult, QuantileMethod, RankMethod, RankOptions, Series, SortMultipleOptions, SortOptions, UnionArgs, lit, when,
+    MaintainOrderJoin, NULL, NamedFrom, PlHashSet, PlSmallStr, PolarsResult, RankMethod, RankOptions, Series, SortMultipleOptions, SortOptions, UnionArgs, lit, when,
 };
 
 use crate::{
     dataset::{Dataset, clean::Value, error::DatasetError},
     error::OrFatal,
     plot::heat::pearson,
-    utils::col,
+    utils::{col, exact_in_f64},
 };
 
+/// The integer type that holds every key of `int` and of `float`, when every float key is a
+/// whole number (NaN is a missing key): `None` when there is no such type.
+fn whole_keys(int: &Column, float: &Column) -> Result<Option<DataType>, DatasetError> {
+    let floats: Series = float.as_materialized_series().cast(&DataType::Float64)?;
+    let floats: Vec<f64> = floats.f64()?.iter().flatten().filter(|v| !v.is_nan()).collect();
+    if !floats.iter().all(|v| v.fract() == 0.0) {
+        return Ok(None); // a fraction, or ±inf (whose fraction is NaN)
+    }
+    let two63: f64 = 2f64.powi(63);
+    let ranges: [(DataType, f64, f64); 2] = [(DataType::Int64, -two63, two63), (DataType::UInt64, 0.0, 2.0 * two63)];
+    Ok(ranges
+        .into_iter()
+        .find(|(to, low, high)| int.strict_cast(to).is_ok() && floats.iter().all(|v| (*low..*high).contains(v)))
+        .map(|(to, _, _)| to))
+}
+
+/// The type that keeps every whole number of `columns` exact where Polars would join them as
+/// float64 (an i64 column with a u64 one: 2^63 and 2^63 + 1 became one number): Int64, else
+/// UInt64, else exact text. `None` while float64 holds every value, as pandas joins them.
+fn exact_whole(columns: &[&Column]) -> Result<Option<DataType>, DatasetError> {
+    let columns: Vec<&Column> = columns.iter().copied().filter(|c| !c.dtype().is_null()).collect();
+    if columns.len() < 2 || !columns.iter().all(|c| c.dtype().is_integer()) {
+        return Ok(None);
+    }
+    let mut joined: DataType = columns[0].dtype().clone();
+    for column in &columns[1..] {
+        joined = polars_core::utils::try_get_supertype(&joined, column.dtype())?;
+    }
+    if !joined.is_float() || columns.iter().all(|c| exact_in_f64(c.as_materialized_series())) {
+        return Ok(None);
+    }
+    let fits = |to: &DataType| columns.iter().all(|c| c.strict_cast(to).is_ok());
+    Ok(Some([DataType::Int64, DataType::UInt64].into_iter().find(fits).unwrap_or(DataType::String)))
+}
+
 /// pandas' aggregation of `v`, a column of type `dtype`, one value per group (or per column).
+/// An error when two of the output columns `names` have one name (Polars' own `Duplicate`
+/// names nothing the user wrote).
+fn distinct_names(option: &'static str, names: impl IntoIterator<Item = String>) -> Result<(), DatasetError> {
+    let mut seen: PlHashSet<String> = PlHashSet::default();
+    match names.into_iter().find(|name| !seen.insert(name.clone())) {
+        Some(value) => Err(DatasetError::InvalidOption {
+            option,
+            value,
+            expected: "output columns of different names: rename the column, or aggregate it once",
+        }),
+        None => Ok(()),
+    }
+}
+
 fn agg(v: Expr, dtype: &DataType, func: &str) -> Result<Expr, DatasetError> {
     Ok(match func {
         // numpy sums whole numbers in 64 bits (Polars keeps Int32 and wraps); pandas joins text.
@@ -29,12 +78,15 @@ fn agg(v: Expr, dtype: &DataType, func: &str) -> Result<Expr, DatasetError> {
         "sum" if dtype.is_unsigned_integer() => v.cast(DataType::UInt64).sum(),
         "sum" if dtype.is_signed_integer() => v.cast(DataType::Int64).sum(),
         "sum" => v.sum(),
-        "mean" => v.mean(),
-        "median" => v.median(),
+        // As the cached stats: finite where the sum (1e308 + 1e308) or the gap overflows.
+        "mean" => crate::metadata::dataset::stats::ColumnStats::mean_of(&v),
+        "median" => crate::metadata::dataset::stats::ColumnStats::quantile_of(&v, 0.5),
         "min" => v.min(),
         "max" => v.max(),
-        "std" => v.std(1),
-        "var" => v.var(1),
+        // As the cached stats: on the distance from the minimum, where 7e14 beside 7e14 + 1
+        // is 0, 0, 1 and not 1% off.
+        "std" => crate::metadata::dataset::stats::ColumnStats::spread(&v.cast(DataType::Float64), |e| e.std(1), 1),
+        "var" => crate::metadata::dataset::stats::ColumnStats::spread(&v.cast(DataType::Float64), |e| e.var(1), 2),
         "count" => v.count(),
         "nunique" => v.drop_nulls().n_unique(),
         "first" => v.drop_nulls().first(),
@@ -67,6 +119,22 @@ impl Dataset {
             .collect()
     }
 
+    /// `name` as [`agg`] reads it for `func`: true / false stays itself for min, max, first and
+    /// last (pandas keeps bool), else is 1 / 0; text has no mean, median, std or var (pandas
+    /// refuses it). An unknown `func` fails here too, before any row is read.
+    fn agg_input(&self, name: &str, func: &str) -> Result<Expr, DatasetError> {
+        let dtype: &DataType = self.column(name)?.dtype();
+        let _: Expr = agg(lit(NULL), dtype, func)?; // an unknown func fails first
+        // A category (`cut`) has no number either: a cast made every std null.
+        if (dtype.is_string() || dtype.is_categorical() || dtype.is_enum()) && matches!(func, "mean" | "median" | "std" | "var") {
+            return Err(DatasetError::ColumnNotNumeric { column: name.into(), actual_dtype: dtype.to_string() });
+        }
+        match func {
+            "min" | "max" | "first" | "last" => self.value(name),
+            _ => self.number(name),
+        }
+    }
+
     /// [`Dataset::value`], with true / false as 1 / 0 so it sums and averages.
     fn number(&self, name: &str) -> Result<Expr, DatasetError> {
         let v: Expr = self.value(name)?;
@@ -77,21 +145,40 @@ impl Dataset {
     }
 
     /// `f` of each of `columns`, under its own name: one row for an aggregation, else every row.
-    fn try_each(&self, columns: &[String], f: impl Fn(&str) -> Result<Expr, DatasetError>) -> Result<Dataset, DatasetError> {
+    /// With no column, `rows` rows of none (Polars would give none: pandas keeps the rows).
+    fn try_each(&self, columns: &[String], rows: usize, f: impl Fn(&str) -> Result<Expr, DatasetError>) -> Result<Dataset, DatasetError> {
+        if columns.is_empty() {
+            return Ok(self.reshaped(DataFrame::empty_with_height(rows), |_| false));
+        }
         let exprs: Vec<Expr> = columns.iter().map(|c| Ok(f(c)?.alias(c))).collect::<Result<_, DatasetError>>()?;
         Ok(self.reshaped(self.lazy().select(exprs).collect()?, |_| false))
     }
 
     fn reduce(&self, func: &str) -> Dataset {
-        self.try_each(&self.numeric(), |c| agg(self.number(c)?, self.column(c)?.dtype(), func)).or_fatal()
+        self.try_each(&self.numeric(), 1, |c| agg(self.agg_input(c, func)?, self.column(c)?.dtype(), func)).or_fatal()
     }
 
-    /// The sorted values of `column`, without missing ones, as text (the names of the
-    /// columns that `pivot_table` and `get_dummies` make).
-    fn levels(&self, column: &str) -> Result<Vec<String>, DatasetError> {
-        let sorted: Expr = self.value(column)?.drop_nulls().unique().sort(SortOptions::default());
-        let frame: DataFrame = self.lazy().select([sorted.cast(DataType::String)]).collect()?;
-        Ok(frame.columns()[0].str()?.iter().flatten().map(String::from).collect())
+    /// The sorted values of `column`, without missing ones: each as text, pandas' name of the
+    /// column that `pivot_table` or `get_dummies` makes of it (a float as its float64 text, the
+    /// first of -0.0 and 0.0 seen), and the test that a row holds it. Floats are compared as
+    /// numbers, so -0.0 and 0.0 are one value and a Float32 row matches its float64 name.
+    fn levels(&self, column: &str) -> Result<Vec<(String, Expr)>, DatasetError> {
+        let float: bool = self.column(column)?.dtype().is_float();
+        let v: Expr = if float { self.value(column)?.cast(DataType::Float64) } else { self.value(column)? };
+        let sorted: Expr = v.drop_nulls().unique_stable().sort(SortOptions::default());
+        let frame: DataFrame = self.lazy().select([sorted.alias("v")]).collect()?;
+        // `as_text`: Polars casts no duration to text.
+        let names: Vec<String> = crate::utils::as_text(frame.column("v")?)?.str()?.iter().flatten().map(String::from).collect();
+        let duration: bool = matches!(frame.column("v")?.dtype(), DataType::Duration(_));
+        Ok(match (float, duration) {
+            (true, _) => names.into_iter().zip(frame.column("v")?.f64()?.iter().flatten()).map(|(name, v)| (name, col(column).cast(DataType::Float64).eq(lit(v)))).collect(),
+            // A duration compares by its count of time units.
+            (_, true) => {
+                let units: Series = frame.column("v")?.as_materialized_series().to_physical_repr().into_owned();
+                names.into_iter().zip(units.i64()?.iter().flatten()).map(|(name, u)| (name, col(column).to_physical().eq(lit(u)))).collect()
+            }
+            _ => names.into_iter().map(|name| (name.clone(), col(column).cast(DataType::String).eq(lit(name)))).collect(),
+        })
     }
 
     /// The rows of `self` and `other` joined on the columns `on` (`&[]`: the columns they
@@ -99,7 +186,8 @@ impl Dataset {
     /// appear once; another column in both gets `_x` and `_y`; missing keys (null or NaN)
     /// match each other;
     /// inner and left joins keep the left rows' order, a right join the right's, and an outer
-    /// join sorts the keys. (pandas: `df.merge(other, on="batch", how="left")`)
+    /// join sorts the keys. (pandas: `df.merge(other, on="batch", how="left")`) Unlike pandas,
+    /// integer keys past 2^53 never match a float key they only round to (2^53 + 1 and 2^53.0).
     ///
     /// ```
     /// # use rusmlai::prelude::*;
@@ -135,7 +223,9 @@ impl Dataset {
         self.try_merge(other, on, how).or_fatal()
     }
 
-    /// [`Dataset::merge`], or an unknown column or `how`.
+    /// [`Dataset::merge`], or an unknown column or `how`, suffixes that name a column twice, or
+    /// integer keys past 2^53 against float keys that are not all whole numbers (pandas
+    /// rounds them alike).
     pub fn try_merge(&self, other: &Dataset, on: &[&str], how: &str) -> Result<Dataset, DatasetError> {
         let (join, order): (JoinType, MaintainOrderJoin) = match how {
             "inner" => (JoinType::Inner, MaintainOrderJoin::Left),
@@ -151,28 +241,106 @@ impl Dataset {
             }
         };
         let theirs: Vec<String> = other.columns();
-        let keys: Vec<String> = match on.is_empty() {
+        let mut keys: Vec<String> = match on.is_empty() {
             true => self.columns().into_iter().filter(|c| theirs.contains(c)).collect(),
             false => on.iter().map(|c| other.column(c).and(self.column(c)).map(|_| c.to_string())).collect::<Result<_, _>>()?,
         };
+        let mut seen: PlHashSet<String> = PlHashSet::default();
+        keys.retain(|k| seen.insert(k.clone())); // a key named twice joins once
+        if keys.is_empty() {
+            // pandas: MergeError "No common columns to perform merge on".
+            return Err(DatasetError::InvalidOption {
+                option: "on",
+                value: "[]".into(),
+                expected: "a column both tables have (they share no column name)",
+            });
+        }
         let both: Vec<String> = (self.columns().into_iter()).filter(|c| theirs.contains(c) && !keys.contains(c)).collect();
         let suffixed = |end: &str| both.iter().map(|c| format!("{c}{end}")).collect::<Vec<String>>();
+        // pandas' MergeError: two output columns of one name ("v" on both sides, and a "v_x" on
+        // one side only). A "v_x" on both sides is renamed too: v_x_x and v_x_y.
+        let named = |c: &String, end: &str| if both.contains(c) { format!("{c}{end}") } else { c.clone() };
+        let outputs: Vec<String> = (self.columns().iter().map(|c| named(c, "_x")))
+            .chain(theirs.iter().filter(|c| !keys.contains(c)).map(|c| named(c, "_y")))
+            .collect();
+        let mut taken: PlHashSet<&String> = PlHashSet::default();
+        if let Some(clash) = outputs.iter().find(|c| !taken.insert(*c)).cloned() {
+            return Err(DatasetError::InvalidOption {
+                option: "merge",
+                value: clash,
+                expected: "suffixes that make no column twice: rename the column first",
+            });
+        }
+        // Number keys of two types (i64 and f64) join as the type both fit, as in pandas.
+        // Whole numbers stay whole (Int64, else UInt64, else exact text): as float64 the ids
+        // 2^53 and 2^53 + 1 would be one key.
+        let mut types: Vec<Option<DataType>> = Vec::new();
+        for k in &keys {
+            let (a, b): (&Column, &Column) = (self.column(k)?, other.column(k)?);
+            let (ta, tb): (&DataType, &DataType) = (a.dtype(), b.dtype());
+            // True is 1 and false is 0, as in pandas: a boolean key joins as the number's type.
+            if ta.is_bool() != tb.is_bool() && (ta.is_primitive_numeric() || tb.is_primitive_numeric()) {
+                types.push(Some(if ta.is_bool() { tb.clone() } else { ta.clone() }));
+                continue;
+            }
+            types.push(match ta != tb && ta.is_primitive_numeric() && tb.is_primitive_numeric() {
+                false => None,
+                true if ta.is_integer() && tb.is_integer() => Some(
+                    [DataType::Int64, DataType::UInt64]
+                        .into_iter()
+                        .find(|to| a.strict_cast(to).is_ok() && b.strict_cast(to).is_ok())
+                        .unwrap_or(DataType::String),
+                ),
+                // Integers against floats: the type both fit keeps keys apart while float64
+                // holds every integer; else the floats, all whole, join as integers.
+                true if ta.is_integer() != tb.is_integer() => {
+                    let (int, float): (&Column, &Column) = if ta.is_integer() { (a, b) } else { (b, a) };
+                    match exact_in_f64(int.as_materialized_series()) {
+                        true => Some(polars_core::utils::try_get_supertype(ta, tb)?),
+                        false => Some(whole_keys(int, float)?.ok_or_else(|| DatasetError::InvalidOption {
+                            option: "merge",
+                            value: k.clone(),
+                            expected: "whole-number float keys against integer keys past 2^53 (as float64, 2^53 and 2^53 + 1 are one key): cast the keys to one type first",
+                        })?),
+                    }
+                }
+                true => Some(polars_core::utils::try_get_supertype(ta, tb)?),
+            });
+        }
         let mut args: JoinArgs = JoinArgs::new(join).with_coalesce(JoinCoalesce::CoalesceColumns);
         args.maintain_order = order;
         args.nulls_equal = true;
         let on: Vec<Expr> = keys.iter().map(col).collect();
         // NaN keys become null on both sides, so a NaN matches a null, as in pandas.
         let missing = |ds: &Dataset| -> Result<LazyFrame, DatasetError> {
-            let keyed: Vec<Expr> = keys.iter().map(|k| ds.value(k).map(|e| e.alias(k.as_str()))).collect::<Result<_, _>>()?;
+            let keyed: Vec<Expr> = (keys.iter().zip(&types))
+                .map(|(k, to)| ds.value(k).map(|e| to.clone().map_or(e.clone(), |to| e.cast(to)).alias(k.as_str())))
+                .collect::<Result<_, _>>()?;
             Ok(ds.lazy().with_columns(keyed))
         };
         let mut joined: LazyFrame = (missing(self)?.rename(&both, suffixed("_x"), true))
             .join(missing(other)?.rename(&both, suffixed("_y"), true), &on, &on, args);
         if how == "outer" {
-            let sort: SortMultipleOptions = SortMultipleOptions { nulls_last: vec![true; on.len()], maintain_order: true, ..Default::default() };
-            joined = joined.sort_by_exprs(on, sort);
+            // Text keys of whole numbers (i64 against u64 past i64) sort as numbers, not as
+            // text ("10" before "2"): the negatives by i64, then the rest by u64.
+            let (mut by, mut nulls_last): (Vec<Expr>, Vec<bool>) = (Vec::new(), Vec::new());
+            for (k, to) in keys.iter().zip(&types) {
+                match to {
+                    Some(DataType::String) => {
+                        by.extend([col(k).is_null(), col(k).cast(DataType::UInt64), col(k).cast(DataType::Int64)]);
+                        nulls_last.extend([true, false, true]); // a negative is no u64: first
+                    }
+                    _ => (by.push(col(k)), nulls_last.push(true)).0,
+                }
+            }
+            let descending: Vec<bool> = vec![false; by.len()];
+            let sort: SortMultipleOptions = SortMultipleOptions { descending, nulls_last, maintain_order: true, ..Default::default() };
+            joined = joined.sort_by_exprs(by, sort);
         }
-        Ok(self.reshaped(joined.collect()?, |_| false))
+        // pandas' order whatever the join: the left columns where they were, then the right's others
+        // (Polars puts a right join's columns the other way round).
+        let order: Vec<Expr> = outputs.iter().map(|c| col(c.as_str())).collect();
+        Ok(self.reshaped(joined.select(order).collect()?, |_| false))
     }
 
     /// The rows of every dataset, one after the other (pandas: `pd.concat([a, b])`). Columns
@@ -224,9 +392,60 @@ impl Dataset {
             value: "[]".into(),
             expected: "one dataset or more",
         })?;
-        let parts: Vec<LazyFrame> = datasets.iter().map(|ds| ds.lazy()).collect();
+        // A dataset with rows and no column (get_dummies of an all-null column) keeps its rows,
+        // as pandas does: each part holds a column of no values while they line up.
+        let empty: bool = datasets.iter().any(|ds| ds.width() == 0 && ds.height() > 0);
+        let mut rows: String = "__rusmlai_rows__".into();
+        while datasets.iter().any(|ds| ds.columns().contains(&rows)) {
+            rows.push('_');
+        }
+        // Whole numbers that float64 would merge keep a type that holds them all.
+        let mut names: Vec<String> = Vec::new();
+        for name in datasets.iter().flat_map(|ds| ds.columns()) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let mut casts: Vec<(String, DataType)> = Vec::new();
+        let mut texts: Vec<String> = Vec::new();
+        for name in names {
+            let columns: Vec<&Column> = datasets.iter().filter_map(|ds| ds.column(&name).ok()).collect();
+            if let Some(to) = exact_whole(&columns)? {
+                casts.push((name.clone(), to));
+            }
+            // A duration beside text is text, as `melt` makes it (Polars casts no duration).
+            if columns.iter().any(|c| c.dtype().is_string()) && columns.iter().any(|c| matches!(c.dtype(), DataType::Duration(_))) {
+                texts.push(name);
+            }
+        }
+        let parts: Vec<LazyFrame> = (datasets.iter())
+            .map(|ds| {
+                let own: Vec<Expr> = (casts.iter()).filter(|(name, _)| ds.column(name).is_ok()).map(|(name, to)| col(name).cast(to.clone())).collect();
+                let mut frame: DataFrame = ds.dataframe.clone();
+                for name in &texts {
+                    if let Ok(column) = ds.column(name)
+                        && matches!(column.dtype(), DataType::Duration(_))
+                    {
+                        frame.with_column(crate::utils::as_text(column)?)?;
+                    }
+                }
+                let lazy: LazyFrame = polars::prelude::IntoLazy::lazy(frame).with_columns(own);
+                Ok(match empty {
+                    true => lazy.with_column(lit(NULL).alias(rows.as_str())),
+                    false => lazy,
+                })
+            })
+            .collect::<Result<_, DatasetError>>()?;
         let args: UnionArgs = UnionArgs { to_supertypes: true, diagonal: true, ..Default::default() };
-        Ok(first.reshaped(polars::prelude::concat(parts, args)?.collect()?, |_| false))
+        let mut frame: DataFrame = polars::prelude::concat(parts, args)?.collect()?;
+        if empty {
+            let height: usize = frame.height();
+            frame = frame.drop(&rows)?;
+            if frame.width() == 0 {
+                frame = DataFrame::empty_with_height(height);
+            }
+        }
+        Ok(first.reshaped(frame, |_| false))
     }
 
     /// One row per group of the columns `by`, with an aggregation of other columns: `agg`
@@ -274,15 +493,26 @@ impl Dataset {
             keyed = keyed.and(self.present(key)?);
         }
         let mut exprs: Vec<Expr> = Vec::new();
+        let mut outputs: Vec<String> = by.iter().map(|k| k.to_string()).collect();
         for (column, func) in aggs {
             let twice: bool = aggs.iter().filter(|(c, _)| c == column).count() > 1;
             let name: String = if twice { format!("{column}_{func}") } else { column.to_string() };
-            exprs.push(agg(self.number(column)?, self.column(column)?.dtype(), func)?.alias(name));
+            outputs.push(name.clone());
+            exprs.push(agg(self.agg_input(column, func)?, self.column(column)?.dtype(), func)?.alias(name));
         }
+        distinct_names("aggs", outputs)?;
         let keys: Vec<Expr> = by.iter().map(|k| col(*k)).collect();
-        let frame: DataFrame = (self.lazy().filter(keyed))
-            .group_by(keys.clone())
+        // A time key groups by its integers (`time_keys`) as a key expression, so an aggregation
+        // of the key column itself (`d` first and last) still reads the times.
+        let (_, back): (Vec<Expr>, Vec<Expr>) = self.time_keys(by)?;
+        let groups: Vec<Expr> = by.iter().map(|k| Ok(match self.column(k)?.dtype().is_temporal() {
+            true => col(*k).to_physical(),
+            false => col(*k),
+        })).collect::<Result<_, DatasetError>>()?;
+        let frame: DataFrame = self.lazy().filter(keyed)
+            .group_by(groups)
             .agg(exprs)
+            .with_columns(back)
             .sort_by_exprs(keys, SortMultipleOptions::default())
             .collect()?;
         Ok(self.reshaped(frame, |_| false))
@@ -320,28 +550,47 @@ impl Dataset {
 
     /// [`Dataset::pivot_table`], or an unknown column or aggregation.
     pub fn try_pivot_table(&self, values: &str, index: &str, columns: &str, aggfunc: &str) -> Result<Dataset, DatasetError> {
-        let value: Expr = self.number(values)?;
+        let value: Expr = self.agg_input(values, aggfunc)?;
         let mut cells: Vec<Expr> = Vec::new();
-        let levels: Vec<String> = self.levels(columns)?;
-        for level in &levels {
-            let here: Expr = col(columns).cast(DataType::String).eq(lit(level.as_str()));
+        let levels: Vec<(String, Expr)> = self.levels(columns)?;
+        distinct_names("columns", std::iter::once(index.to_string()).chain(levels.iter().map(|(level, _)| level.clone())))?;
+        for (level, here) in &levels {
             // A cell with no rows is missing, as in pandas, not a sum or count of 0.
             let cell: Expr = agg(value.clone().filter(here.clone()), self.column(values)?.dtype(), aggfunc)?;
-            cells.push(when(here.any(true)).then(cell).otherwise(lit(NULL)).alias(level.as_str()));
+            cells.push(when(here.clone().any(true)).then(cell).otherwise(lit(NULL)).alias(level.as_str()));
         }
-        let mut plan: LazyFrame = (self.lazy().filter(self.present(index)?))
-            .group_by([col(index)])
+        // A time index groups by its integers, as `groupby` does (Polars' streaming group_by
+        // panics on a time key; with no level, here, it is the only key).
+        let (_, back): (Vec<Expr>, Vec<Expr>) = self.time_keys(&[index])?;
+        let key: Expr = if back.is_empty() { col(index) } else { col(index).to_physical() };
+        let plan: LazyFrame = (self.lazy().filter(self.present(index)?))
+            .group_by([key])
             .agg(cells)
+            .with_columns(back)
             .sort_by_exprs([col(index)], SortMultipleOptions::default());
-        // pandas' `dropna`: no row, then no column, whose cells are all missing.
-        // With no level at all, every row is all missing.
-        let any: Option<Expr> = levels.iter().map(|l| col(l.as_str()).is_not_null()).reduce(Expr::or);
-        plan = plan.filter(any.unwrap_or(lit(false)));
+        // pandas' `dropna`: no row, then no column, whose cells are all missing, NaN (a mean of
+        // +inf and -inf) as null. With no level at all, every row is all missing.
         let frame: DataFrame = plan.collect()?;
-        let kept: Vec<Column> = (frame.columns().iter())
-            .filter(|c| c.name() == index || c.null_count() < c.len())
-            .cloned()
-            .collect();
+        let present = |c: &Column| -> Result<Vec<bool>, DatasetError> {
+            Ok(match c.dtype().is_float() {
+                true => c.cast(&DataType::Float64)?.f64()?.iter().map(|v| v.is_some_and(|x| !x.is_nan())).collect(),
+                false => c.as_materialized_series().is_not_null().iter().map(|v| v == Some(true)).collect(),
+            })
+        };
+        let mut rows: Vec<bool> = vec![false; frame.height()];
+        for (level, _) in &levels {
+            for (row, here) in rows.iter_mut().zip(present(frame.column(level.as_str())?)?) {
+                *row |= here;
+            }
+        }
+        let mask: polars::prelude::BooleanChunked = polars::prelude::BooleanChunked::new("rows".into(), &rows);
+        let frame: DataFrame = frame.filter(&mask)?;
+        let mut kept: Vec<Column> = Vec::new();
+        for c in frame.columns() {
+            if c.name() == index || present(c)?.contains(&true) {
+                kept.push(c.clone());
+            }
+        }
         Ok(self.reshaped(DataFrame::new(frame.height(), kept)?, |_| false))
     }
 
@@ -376,33 +625,53 @@ impl Dataset {
         self.try_melt(id_vars, value_vars).or_fatal()
     }
 
-    /// [`Dataset::melt`], or an unknown column, or no column to melt.
+    /// [`Dataset::melt`], or an unknown column.
     pub fn try_melt(&self, id_vars: &[&str], value_vars: &[&str]) -> Result<Dataset, DatasetError> {
         for c in id_vars {
             self.column(c)?;
         }
+        // The two new columns' names: pandas refuses an id column of either.
+        distinct_names("id_vars", id_vars.iter().map(|c| c.to_string()).chain(["variable".to_string(), "value".to_string()]))?;
         // An id column is never a value, as in pandas, even when `value_vars` names it.
         let vars: Vec<String> = match value_vars.is_empty() {
             true => self.columns(),
             false => self.names(value_vars)?,
         };
-        let vars: Vec<String> = vars.into_iter().filter(|c| !id_vars.contains(&c.as_str())).collect();
+        // A repeated name melts once, as in pandas.
+        let mut vars: Vec<String> = vars.into_iter().filter(|c| !id_vars.contains(&c.as_str())).collect();
+        let mut seen: PlHashSet<String> = PlHashSet::default();
+        vars.retain(|v| seen.insert(v.clone()));
         if vars.is_empty() {
-            return Err(DatasetError::InvalidOption { option: "value_vars", value: format!("{value_vars:?}"), expected: "a column that is not an id column" });
+            // pandas: no rows, the same columns.
+            let mut picked: Vec<Expr> = id_vars.iter().map(|c| col(*c)).collect();
+            picked.extend([lit("").alias("variable"), lit(NULL).cast(DataType::String).alias("value")]);
+            return Ok(self.reshaped(self.lazy().select(picked).limit(0).collect()?, |_| false));
         }
         // One kind (numbers, or booleans, or text): the type they all fit, as pandas keeps it.
         let dtypes: Vec<DataType> = (vars.iter()).map(|v| Ok(self.column(v)?.dtype().clone())).collect::<Result<_, DatasetError>>()?;
-        let one_kind: bool = dtypes.iter().all(|t| t.is_primitive_numeric())
-            || dtypes.iter().all(|t| t.is_bool())
-            || dtypes.iter().all(|t| t.is_string());
+        // A column of nulls only (`lit(NULL)`) fits any kind.
+        let kinds: Vec<&DataType> = dtypes.iter().filter(|t| !t.is_null()).collect();
+        let one_kind: bool = kinds.iter().all(|t| t.is_primitive_numeric())
+            || kinds.iter().all(|t| t.is_bool())
+            || kinds.iter().all(|t| t.is_string())
+            || kinds.iter().all(|t| matches!(t, DataType::Duration(_)))
+            // Dates, datetimes or times of one type stay so, as pandas keeps datetime64.
+            || kinds.first().is_some_and(|k| k.is_temporal() && kinds.iter().all(|t| t == k));
+        let columns: Vec<&Column> = vars.iter().map(|v| self.column(v)).collect::<Result<_, DatasetError>>()?;
+        let whole: Option<DataType> = exact_whole(&columns)?;
         let parts: Vec<LazyFrame> = (vars.iter())
             .map(|v| {
                 let mut picked: Vec<Expr> = id_vars.iter().map(|c| col(*c)).collect();
-                let value: Expr = if one_kind { col(v) } else { col(v).cast(DataType::String) };
+                let value: Expr = match (one_kind, self.column(v)?.dtype()) {
+                    (true, _) => whole.clone().map_or(col(v), |to| col(v).cast(to)),
+                    // Polars casts no duration to text: the texts `as_text` prints.
+                    (false, DataType::Duration(_)) => lit(crate::utils::as_text(self.column(v)?)?.as_materialized_series().clone()),
+                    (false, _) => col(v).cast(DataType::String),
+                };
                 picked.extend([lit(v.as_str()).alias("variable"), value.alias("value")]);
-                self.lazy().select(picked)
+                Ok(self.lazy().select(picked))
             })
-            .collect();
+            .collect::<Result<_, DatasetError>>()?;
         let args: UnionArgs = UnionArgs { to_supertypes: true, ..Default::default() };
         Ok(self.reshaped(polars::prelude::concat(parts, args)?.collect()?, |_| false))
     }
@@ -438,16 +707,25 @@ impl Dataset {
     /// [`Dataset::get_dummies`], or an unknown column.
     pub fn try_get_dummies(&self, columns: &[&str]) -> Result<Dataset, DatasetError> {
         let encoded: Vec<String> = match columns.is_empty() {
-            true => (self.dataframe.columns().iter()).filter(|c| c.dtype().is_string()).map(|c| c.name().to_string()).collect(),
+            // pandas' default: text and categories (a `cut` column is Polars' Categorical).
+            true => (self.dataframe.columns().iter())
+                .filter(|c| c.dtype().is_string() || c.dtype().is_categorical() || c.dtype().is_enum())
+                .map(|c| c.name().to_string())
+                .collect(),
             false => self.names(columns)?,
         };
-        let mut picked: Vec<Expr> = (self.columns().into_iter()).filter(|c| !encoded.contains(c)).map(col).collect();
+        let mut names: Vec<String> = (self.columns().into_iter()).filter(|c| !encoded.contains(c)).collect();
+        let mut picked: Vec<Expr> = names.iter().map(|c| col(c.as_str())).collect();
         for c in &encoded {
-            for level in self.levels(c)? {
-                let hit: Expr = col(c).cast(DataType::String).eq(lit(level.as_str())).fill_null(lit(false));
-                picked.push(hit.alias(format!("{c}_{level}")));
+            for (level, hit) in self.levels(c)? {
+                let hit: Expr = hit.fill_null(lit(false));
+                let name: String = format!("{c}_{level}");
+                picked.push(hit.alias(name.as_str()));
+                names.push(name);
             }
         }
+        // A level named like a column that stays, or a column named twice in `columns`.
+        distinct_names("columns", names)?;
         let frame: DataFrame = match picked.is_empty() {
             // No column left, but the rows are (pandas' shape (n, 0)).
             true => DataFrame::empty_with_height(self.height()),
@@ -478,7 +756,7 @@ impl Dataset {
     /// assert [missing[c] for c in ["id", "name", "age", "cgpa"]] == [0, 1, 1, 1]
     /// ```
     pub fn isna(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| Ok(self.present(c)?.not())).or_fatal()
+        self.try_each(&self.columns(), self.height(), |c| Ok(self.present(c)?.not())).or_fatal()
     }
 
     /// Every column as true where a value is there: [`Dataset::isna`] flipped. (pandas:
@@ -498,7 +776,7 @@ impl Dataset {
     /// assert ds.notna()["age"].tolist()[5:8] == [True, False, True]
     /// ```
     pub fn notna(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| self.present(c)).or_fatal()
+        self.try_each(&self.columns(), self.height(), |c| self.present(c)).or_fatal()
     }
 
     /// Every missing value filled with the last value above it; a column that starts missing
@@ -518,7 +796,7 @@ impl Dataset {
     /// assert ds.ffill()["age"].tolist()[5:8] == [20, 20, 23]
     /// ```
     pub fn ffill(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| Ok(self.value(c)?.fill_null_with_strategy(FillNullStrategy::Forward(None)))).or_fatal()
+        self.try_each(&self.columns(), self.height(), |c| Ok(self.value(c)?.fill_null_with_strategy(FillNullStrategy::Forward(None)))).or_fatal()
     }
 
     /// Every missing value filled with the next value below it. (pandas: `df.bfill()`)
@@ -537,7 +815,7 @@ impl Dataset {
     /// assert ds.bfill()["cgpa"].tolist()[4:7] == [5.8, 7.9, 7.9]
     /// ```
     pub fn bfill(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| Ok(self.value(c)?.fill_null_with_strategy(FillNullStrategy::Backward(None)))).or_fatal()
+        self.try_each(&self.columns(), self.height(), |c| Ok(self.value(c)?.fill_null_with_strategy(FillNullStrategy::Backward(None)))).or_fatal()
     }
 
     /// The sum of each number and true / false column (true counts 1), missing values
@@ -731,7 +1009,7 @@ impl Dataset {
         if !(0.0..=1.0).contains(&q) {
             return Err(DatasetError::InvalidOption { option: "q", value: q.to_string(), expected: "a number from 0 to 1" });
         }
-        self.try_each(&self.numeric(), |c| Ok(self.number(c)?.quantile(lit(q), QuantileMethod::Linear)))
+        self.try_each(&self.numeric(), 1, |c| Ok(crate::metadata::dataset::stats::ColumnStats::quantile_of(&self.number(c)?, q)))
     }
 
     /// How many values each column has (missing ones left out), as one row. (pandas:
@@ -752,7 +1030,7 @@ impl Dataset {
     /// assert ds.count().tolist() == [12, 11, 11, 11, 12, 12]
     /// ```
     pub fn count(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| agg(self.value(c)?, &DataType::Null, "count")).or_fatal()
+        self.try_each(&self.columns(), 1, |c| agg(self.value(c)?, &DataType::Null, "count")).or_fatal()
     }
 
     /// How many different values each column has (missing ones left out), as one row.
@@ -773,7 +1051,7 @@ impl Dataset {
     /// assert ds.nunique().tolist() == [12, 11, 6, 11, 3, 2]
     /// ```
     pub fn nunique(&self) -> Dataset {
-        self.try_each(&self.columns(), |c| agg(self.value(c)?, &DataType::Null, "nunique")).or_fatal()
+        self.try_each(&self.columns(), 1, |c| agg(self.value(c)?, &DataType::Null, "nunique")).or_fatal()
     }
 
     /// The Pearson correlation of each pair of number and true / false columns, on the rows
@@ -884,17 +1162,23 @@ impl Dataset {
         self.try_nlargest(n, column).or_fatal()
     }
 
-    /// [`Dataset::nlargest`], or the unknown column.
+    /// [`Dataset::nlargest`], or the unknown column, or a column of text or booleans (pandas' TypeError).
     pub fn try_nlargest(&self, n: usize, column: &str) -> Result<Dataset, DatasetError> {
         self.try_top(n, column, false)
     }
 
     /// The first `n` rows with a value in `column`, sorted by it, then the rows without one.
     fn try_top(&self, n: usize, column: &str, ascending: bool) -> Result<Dataset, DatasetError> {
+        // pandas refuses text (and booleans): "10" < "2" as text is not the order meant.
+        let dtype: &DataType = self.column(column)?.dtype();
+        if !(dtype.is_primitive_numeric() || dtype.is_temporal()) {
+            return Err(DatasetError::ColumnNotNumeric { column: column.into(), actual_dtype: dtype.to_string() });
+        }
         let present: Expr = self.present(column)?;
         let top: Dataset = self.try_query(present.clone())?.try_sort_values(&[column], &[ascending])?.iloc(0..n);
         match top.height() < n {
-            true => Dataset::try_concat(&[&top, &self.try_query(present.not())?.iloc(0..n - top.height())]),
+            // The rows of this dataset: they keep its roles, as a sort does.
+            true => Ok(self.subset(Dataset::try_concat(&[&top, &self.try_query(present.not())?.iloc(0..n - top.height())])?.into_dataframe())),
             false => Ok(top),
         }
     }
@@ -921,7 +1205,7 @@ impl Dataset {
         self.try_nsmallest(n, column).or_fatal()
     }
 
-    /// [`Dataset::nsmallest`], or the unknown column.
+    /// [`Dataset::nsmallest`], or the unknown column, or a column of text or booleans (pandas' TypeError).
     pub fn try_nsmallest(&self, n: usize, column: &str) -> Result<Dataset, DatasetError> {
         self.try_top(n, column, true)
     }
@@ -948,7 +1232,7 @@ impl Dataset {
         // Past the last row is no row, as in pandas (an `as i64` past i64::MAX would count from the end).
         let start: usize = rows.start.min(self.height());
         let frame: DataFrame = self.dataframe.slice(start as i64, rows.end.min(self.height()).saturating_sub(start));
-        self.reshaped(frame, |_| false)
+        self.subset(frame)
     }
 
     /// The columns of one kind: `"number"` (whole numbers and floats), `"bool"` or `"str"`
@@ -1103,15 +1387,46 @@ impl Dataset {
     /// [`Dataset::replace`], or the unknown column, or values Polars can't compare with it.
     pub fn try_replace(&self, column: &str, pairs: &[(Value, Value)]) -> Result<Dataset, DatasetError> {
         let missing: Expr = self.present(column)?.not();
+        let dtype: DataType = self.column(column)?.dtype().clone();
         // Built inside out, so the first pair that matches wins and every test reads the old value.
+        // NaN stands for every missing value, null too, as in pandas. In the column's type:
+        // 0.1 finds the float32 0.1, as numpy 2 compares.
+        let numeric: bool = dtype.is_primitive_numeric() || dtype.is_bool();
+        let text: bool = dtype.is_string() || dtype.is_categorical() || dtype.is_enum();
+        let hit = |old: &Value| match old {
+            Value::Float(v) if v.is_nan() => missing.clone(),
+            // A text against numbers (or a number against text) is equal to nothing, as in
+            // pandas; Polars would refuse the comparison.
+            Value::Text(_) if numeric => lit(false),
+            // True / false against numbers (and numbers against true / false) are equal to
+            // nothing, as in pandas; Polars would read true as 1.
+            Value::Bool(_) if dtype.is_primitive_numeric() => lit(false),
+            Value::Int(_) | Value::Float(_) if dtype.is_bool() => lit(false),
+            Value::Int(_) | Value::Float(_) | Value::Bool(_) if text => lit(false),
+            // A whole float against whole numbers compares as one: in float64, 2^53 found
+            // 2^53 + 1 too.
+            Value::Float(v) if dtype.is_integer() && v.fract() == 0.0 && Series::new(PlSmallStr::EMPTY, [*v]).strict_cast(&dtype).is_ok() => {
+                col(column).eq(lit(*v).cast(dtype.clone()))
+            }
+            // A whole float past the integer type (2^63 against i64::MAX) is equal to none of
+            // them; in float64 it would round onto the largest.
+            Value::Float(v) if dtype.is_integer() && v.is_finite() && v.fract() == 0.0 => lit(false),
+            _ => col(column).eq(old.lit_for(&dtype)),
+        };
+        // Only the pairs that find a row: one that finds none (-1 → 0.5) changes no value, so
+        // it must not turn the column to float either (2^53 + 1 would become 2^53).
+        let found: Vec<Expr> = (pairs.iter().enumerate()).map(|(i, (old, _))| hit(old).any(true).alias(format!("{i}"))).collect();
+        let found: DataFrame = self.lazy().select(found).collect()?;
+        let used: Vec<&(Value, Value)> = (pairs.iter().zip(found.columns()))
+            .filter(|(_, any)| any.bool().is_ok_and(|b| b.get(0) == Some(true)))
+            .map(|(pair, _)| pair)
+            .collect();
+        if used.is_empty() {
+            return Ok(self.reshaped(self.dataframe.clone(), |_| true));
+        }
         let mut changed: Expr = col(column);
-        for (old, new) in pairs.iter().rev() {
-            // NaN stands for every missing value, null too, as in pandas.
-            let hit: Expr = match old {
-                Value::Float(v) if v.is_nan() => missing.clone(),
-                _ => col(column).eq(old.lit()),
-            };
-            changed = when(hit).then(new.lit()).otherwise(changed);
+        for (old, new) in used.into_iter().rev() {
+            changed = when(hit(old)).then(new.lit_for(&dtype)).otherwise(changed);
         }
         self.try_assign(&[(column, changed)])
     }
@@ -1151,6 +1466,11 @@ impl Dataset {
         // unsigned), so comparing with a bound the type holds stays exact past 2^53.
         let own = |c: &str, b: f64| -> Option<Expr> {
             let dtype: DataType = dtype(c);
+            // Past float32's range, float64 (1e50 is its inf); cast, or Polars narrows a plain
+            // literal to the column's type.
+            if dtype == DataType::Float32 && (b as f32).is_infinite() && b.is_finite() {
+                return Some(lit(b).cast(DataType::Float64));
+            }
             let back: Option<f64> = match dtype.is_float() {
                 true => Some(b),
                 false => Series::new(PlSmallStr::EMPTY, [b]).cast(&dtype).ok()?.cast(&DataType::Float64).ok()?.f64().ok()?.get(0),
@@ -1255,6 +1575,13 @@ impl Dataset {
         Ok(self.reshaped(DataFrame::new(self.height(), columns)?, |c| !floats.contains(&c)))
     }
 
+    /// `periods` within ± the rows: a shift past them is all missing either way, and Polars
+    /// overflows on `i64::MIN` (`abs`).
+    fn within(&self, periods: i64) -> i64 {
+        let rows: i64 = self.height() as i64;
+        periods.clamp(-rows, rows)
+    }
+
     /// Every column moved down `periods` rows (up when negative), missing values coming in.
     /// (pandas: `df.shift(1)`)
     ///
@@ -1276,7 +1603,8 @@ impl Dataset {
     /// assert before[1:3] == [0, 1]
     /// ```
     pub fn shift(&self, periods: i64) -> Dataset {
-        self.try_each(&self.columns(), |c| Ok(col(c).shift(lit(periods)))).or_fatal()
+        let periods: i64 = self.within(periods);
+        self.try_each(&self.columns(), self.height(), |c| Ok(col(c).shift(lit(periods)))).or_fatal()
     }
 
     /// Each value of every number column minus the one `periods` rows above it, as floats;
@@ -1304,6 +1632,7 @@ impl Dataset {
     /// assert pd.isna(steps["cgpa"][5]) and pd.isna(steps["cgpa"][6])
     /// ```
     pub fn diff(&self, periods: i64) -> Dataset {
+        let periods: i64 = self.within(periods);
         let step = |c: &str| {
             // Integers subtract in i128, then turn into floats: as floats, 2^53 and 2^53 + 1
             // are one value, and as i64 a UInt64 past i64::MAX is lost.
@@ -1324,7 +1653,7 @@ impl Dataset {
             let v: Expr = self.value(c)?.cast(DataType::Float64);
             Ok(v.clone() - v.shift(lit(periods)))
         };
-        self.try_each(&self.numbers(), step).or_fatal()
+        self.try_each(&self.numbers(), self.height(), step).or_fatal()
     }
 
     /// The rank of each value of every number column within its column, as floats, smallest
@@ -1382,8 +1711,8 @@ impl Dataset {
         };
         let options: RankOptions = RankOptions { method, descending: !ascending };
         let dense: bool = matches!(method, RankMethod::Dense);
-        self.try_each(&self.numbers(), |c| {
-            let rank: Expr = self.value(c)?.rank(options, None).cast(DataType::Float64);
+        self.try_each(&self.numbers(), self.height(), |c| {
+            let rank: Expr = self.key(c)?.rank(options, None).cast(DataType::Float64);
             Ok(match (pct, dense) {
                 (false, _) => rank,
                 (true, true) => rank.clone() / rank.max(),
@@ -1591,7 +1920,7 @@ mod tests {
         let long: Dataset = ds.melt(&["id"], &["id", "x"]);
         assert_eq!((long.to_list("id"), long.to_list("value")), (vec![1.0, 2.0], vec![3.0, 4.0]));
         assert_eq!(long.dataframe, ds.melt(&["id"], &["x"]).dataframe);
-        assert!(matches!(ds.try_melt(&["id"], &["id"]), Err(DatasetError::InvalidOption { .. })));
+        assert_eq!(ds.melt(&["id"], &["id"]).shape(), (0, 3)); // pandas: no rows, same columns
     }
 
     #[test]

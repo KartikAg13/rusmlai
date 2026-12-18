@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model selection | rusmlai</title>
+  <meta name="description" content="train_test_split, KFold, StratifiedKFold, cross_val_score, cross_val_predict, GridSearchCV and the metrics, next to scikit-learn.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/selection.html">
+  <meta name="theme-color" content="#0e1015">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Model selection | rusmlai">
+  <meta property="og:description" content="train_test_split, KFold, StratifiedKFold, cross_val_score, cross_val_predict, GridSearchCV and the metrics, next to scikit-learn.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/selection.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/selection.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Model selection, a chapter of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Model selection | rusmlai">
+  <meta name="twitter:description" content="train_test_split, KFold, StratifiedKFold, cross_val_score, cross_val_predict, GridSearchCV and the metrics, next to scikit-learn.">
+  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/selection.png">
+  <meta name="twitter:image:alt" content="Model selection, a chapter of the rusmlai guide">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <script blocking="render">
+    document.documentElement.className = "js";
+    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
+    try {
+      const saved = localStorage.getItem("rusmlai-theme");
+      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../site.js" defer></script>
+</head>
+<body style="--chapter: var(--c1)">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="../index.html">
+        <span>rusmlai</span>
+        <span class="wordmark-tag">v0.9</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
+          <ul id="site-menu" class="site-menu">
+            <li><a href="index.html">Guide</a></li>
+            <li><a href="notebooks.html">Notebooks</a></li>
+            <li><a href="data.html">Data</a></li>
+            <li><a href="charts.html">Charts</a></li>
+            <li><a href="preprocessing.html">Preprocessing</a></li>
+            <li><a href="models.html">Models</a></li>
+            <li><a href="selection.html" aria-current="page">Model selection</a></li>
+            <li><a href="names.html">Python names</a></li>
+            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
+          </ul>
+        </nav>
+        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span class="theme-label">Obsidian</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide chapters">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="selection.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Model selection</a></li>
+        <li><a href="names.html">Python names</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="article">
+      <p class="chapter-kicker">Chapter 07 · Splits, folds, search &amp; metrics</p>
+      <h1>Model selection</h1>
+      <div class="axis" aria-hidden="true"></div>
+      <p id="chapter-lead" class="intro">Split the rows, score a model on folds, search its settings and measure it, with scikit-learn's names and the same rows for the same seed.</p>
+
+<section class="doc-section" aria-labelledby="setup">
+<h2 id="setup">The examples' setup</h2>
+
+<p>The examples use the setup of the <a href="models.html#setup">Models</a> page: <code>train</code> / <code>test</code> to predict <code>exam_score</code>, <code>train_c</code> / <code>test_c</code> to predict <code>passed</code>.</p>
+<pre><code class="rust">use rusmlai::polars::prelude::{col, lit, NamedFrom, Series};
+use rusmlai::{prelude::*, steps};
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let text = ["gender", "course", "internet_access", "sleep_quality",
+            "study_method", "facility_rating", "exam_difficulty"];
+
+// Linear models and trees want numbers: one code per category
+let mut encode = ColumnTransformer::new()
+    .add("text", &amp;text, steps![OrdinalEncoder::new()])
+    .remainder("passthrough")
+    .verbose_feature_names_out(false);
+let numbers: Dataset = encode.fit_transform(&amp;ds);
+
+// Regression: predict the score
+let (train, test) = train_test_split(&amp;numbers, 0.2, 42, "");
+
+// Classification: did the student score 60 or more?
+let labelled: Dataset = numbers
+    .assign(&amp;[("passed", col("exam_score").gt_eq(lit(60.0)))])
+    .drop(&amp;["exam_score"]);
+let (train_c, test_c) = train_test_split(&amp;labelled, 0.2, 42, "passed");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OrdinalEncoder
+
+df = pd.read_csv("train.csv").drop(columns="id")
+text = ["gender", "course", "internet_access", "sleep_quality",
+        "study_method", "facility_rating", "exam_difficulty"]
+
+# Linear models and trees want numbers: one code per category
+encode = ColumnTransformer([("text", OrdinalEncoder(), text)], remainder="passthrough",
+                           verbose_feature_names_out=False).set_output(transform="pandas")
+numbers = encode.fit_transform(df)
+
+# Regression: predict the score
+X, y = numbers.drop(columns="exam_score"), numbers["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Classification: did the student score 60 or more?
+passed = y &gt;= 60
+Xc_train, Xc_test, yc_train, yc_test = train_test_split(X, passed, test_size=0.2, random_state=42, stratify=passed)</code></pre>
+</section>
+
+<section class="doc-section" aria-labelledby="splits">
+<h2 id="splits">Split the rows</h2>
+<h3 id="train-test-split"><code>train_test_split</code></h3>
+<p class="item-lede">Cuts the rows into a training part and a test part. Python: <code>sklearn.model_selection.train_test_split</code>.</p>
+<ul><li>The rows are shuffled with numpy's own generator (MT19937), so the same seed gives the same rows as scikit-learn.</li>
+<li>A split keeps the parent's column roles and its cache folder.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="train_test_split examples">
+    <button type="button" role="tab" id="train-test-split-simple-tab" aria-controls="train-test-split-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="train-test-split-nerdy-tab" aria-controls="train-test-split-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="train-test-split-simple" aria-labelledby="train-test-split-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_csv("train.csv");
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, ""); // 20% test, seed 42
+println!("{} train rows, {} test rows", train.height(), test.height());</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+
+df = pd.read_csv("train.csv")
+train, test = train_test_split(df, test_size=0.2, random_state=42)
+print(f"{len(train)} train rows, {len(test)} test rows")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="train-test-split-nerdy" aria-labelledby="train-test-split-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let ds: Dataset = read_csv("train.csv");
+// Keep each course's share the same in both parts
+let (train, test) = train_test_split(&amp;ds, 0.25, 7, "course");
+println!("{}", train.value_counts("course", true));
+println!("{}", test.value_counts("course", true));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+
+df = pd.read_csv("train.csv")
+# Keep each course's share the same in both parts
+train, test = train_test_split(df, test_size=0.25, random_state=7, stratify=df["course"])
+print(train["course"].value_counts(normalize=True))
+print(test["course"].value_counts(normalize=True))</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="kfold"><code>KFold / StratifiedKFold</code></h3>
+<p class="item-lede">Cuts the rows into k folds; each fold is the test part once. The stratified one keeps the class shares in every fold. Python: <code>sklearn.model_selection.KFold</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="KFold / StratifiedKFold examples">
+    <button type="button" role="tab" id="kfold-simple-tab" aria-controls="kfold-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="kfold-nerdy-tab" aria-controls="kfold-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="kfold-simple" aria-labelledby="kfold-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds = Dataset::new(df!("x" =&gt; [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).unwrap(), "");
+for (train_rows, test_rows) in KFold::new().n_splits(5).split(&amp;ds) {
+    println!("train {train_rows:?} test {test_rows:?}");
+}</code></pre>
+<pre class="py"><code class="python">import numpy as np
+from sklearn.model_selection import KFold
+
+x = np.arange(10).reshape(-1, 1)
+for train_rows, test_rows in KFold(n_splits=5).split(x):
+    print(f"train {train_rows} test {test_rows}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="kfold-nerdy" aria-labelledby="kfold-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Shuffled folds: the same rows as scikit-learn with the same seed
+let folds = StratifiedKFold::new().n_splits(5).shuffle(true).random_state(7);
+let rows = folds.split(&amp;train_c, "passed");
+println!("fold 0 tests {} rows", rows[0].1.len());
+
+// Any `cv` setting takes a fold count or a splitter
+let scores: Vec&lt;f64&gt; = cross_val_score(&amp;LogisticRegression::new(), &amp;train_c, "passed", folds, "accuracy");</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+
+# Shuffled folds: the same rows as rusmlai with the same seed
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=7)
+rows = list(folds.split(Xc_train, yc_train))
+print(f"fold 0 tests {len(rows[0][1])} rows")
+
+# Any `cv` setting takes a fold count or a splitter
+scores = cross_val_score(LogisticRegression(), Xc_train, yc_train, cv=folds, scoring="accuracy")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="cross-validation">
+<h2 id="cross-validation">Cross-validation</h2>
+<h3 id="cross-val-score"><code>cross_val_score</code></h3>
+<p class="item-lede">Trains a copy of the model per fold and scores it on that fold. All folds train in parallel. Python: <code>sklearn.model_selection.cross_val_score</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="cross_val_score examples">
+    <button type="button" role="tab" id="cross-val-score-simple-tab" aria-controls="cross-val-score-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="cross-val-score-nerdy-tab" aria-controls="cross-val-score-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="cross-val-score-simple" aria-labelledby="cross-val-score-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let scores: Vec&lt;f64&gt; = cross_val_score(&amp;Ridge::new(), &amp;train, "exam_score", 5, "r2");
+let mean = scores.iter().sum::&lt;f64&gt;() / scores.len() as f64;
+println!("R² per fold {scores:.4?}, mean {mean:.4}");</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Ridge
+from sklearn.model_selection import cross_val_score
+
+scores = cross_val_score(Ridge(), X_train, y_train, cv=5, scoring="r2")
+print(f"R² per fold {scores}, mean {scores.mean():.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="cross-val-score-nerdy" aria-labelledby="cross-val-score-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let folds = StratifiedKFold::new().n_splits(5).shuffle(true);
+let scores: Vec&lt;f64&gt; = cross_val_score(&amp;LGBMClassifier::new(), &amp;train_c, "passed", folds, "roc_auc");
+let oof: Dataset = cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict");</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_val_score
+from xgboost import XGBRegressor
+
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+scores = cross_val_score(LGBMClassifier(verbose=-1), Xc_train, yc_train, cv=folds, scoring="roc_auc")
+oof = cross_val_predict(XGBRegressor(), X_train, y_train, cv=5)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="cross-val-predict"><code>cross_val_predict</code></h3>
+<p class="item-lede">Predicts every row with a model that did not see it: the out-of-fold (OOF) predictions that stacking and blends learn from. Python: <code>sklearn.model_selection.cross_val_predict</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="cross_val_predict examples">
+    <button type="button" role="tab" id="cross-val-predict-simple-tab" aria-controls="cross-val-predict-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="cross-val-predict-nerdy-tab" aria-controls="cross-val-predict-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="cross-val-predict-simple" aria-labelledby="cross-val-predict-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let oof: Dataset = cross_val_predict(&amp;LinearRegression::new(), &amp;train, "exam_score", 5, "predict");
+oof.head(5);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import cross_val_predict
+
+oof = cross_val_predict(LinearRegression(), X_train, y_train, cv=5)
+print(oof[:5])</code></pre>
+  </div></div>
+  <div role="tabpanel" id="cross-val-predict-nerdy" aria-labelledby="cross-val-predict-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let folds = StratifiedKFold::new().n_splits(5).shuffle(true);
+let proba: Dataset = cross_val_predict(&amp;HistGradientBoostingClassifier::new(), &amp;train_c, "passed", folds, "predict_proba");
+println!("{:?}", proba.columns()); // one column per class</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
+
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+proba = cross_val_predict(HistGradientBoostingClassifier(), Xc_train, yc_train, cv=folds,
+                          method="predict_proba")
+print(proba.shape)  # one column per class</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="search">
+<h2 id="search">Search settings</h2>
+<h3 id="grid-search-cv"><code>GridSearchCV</code></h3>
+<p class="item-lede">Tries every combination of the settings you list, scores each by cross-validation, then refits the best on all rows. Python: <code>sklearn.model_selection.GridSearchCV</code>.</p>
+<ol class="flow">
+<li>Every combination times every fold is one task on the thread pool.</li>
+<li>Each task trains a copy and scores its fold with <code>scoring</code>.</li>
+<li>The best mean score wins; <code>refit(true)</code>, the default, trains it on all rows through the model cache.</li>
+</ol>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="GridSearchCV examples">
+    <button type="button" role="tab" id="grid-search-cv-simple-tab" aria-controls="grid-search-cv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="grid-search-cv-nerdy-tab" aria-controls="grid-search-cv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="grid-search-cv-simple" aria-labelledby="grid-search-cv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut search = GridSearchCV::new(RandomForestClassifier::new())
+    .param_grid("max_depth", [8, 12, 16])
+    .param_grid("min_samples_leaf", [1, 20])
+    .cv(5)
+    .scoring("roc_auc");
+search.fit(&amp;train_c, "passed");
+println!("{} {}", search.best_params_, search.best_score_);</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import GridSearchCV
+
+search = GridSearchCV(
+    RandomForestClassifier(),
+    {"max_depth": [8, 12, 16], "min_samples_leaf": [1, 20]},
+    cv=5,
+    scoring="roc_auc",
+)
+search.fit(Xc_train, yc_train)
+print(search.best_params_, search.best_score_)</code></pre>
+  </div></div>
+  <div role="tabpanel" id="grid-search-cv-nerdy" aria-labelledby="grid-search-cv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut search = GridSearchCV::new(Ridge::new())
+    .param_grid("alpha", [0.1, 1.0, 10.0, 100.0])
+    .param_grid("fit_intercept", [true, false])
+    .cv(KFold::new().n_splits(5).shuffle(true))
+    .scoring("neg_root_mean_squared_error");
+search.fit(&amp;train, "exam_score");
+
+// scikit-learn's columns: mean_test_score, std_test_score, rank_test_score, split0_test_score, ...
+let table: Dataset = search.cv_results_.sort_values(&amp;["rank_test_score"], &amp;[true]);
+println!("{}", table.select(&amp;["param_alpha", "param_fit_intercept", "mean_test_score", "rank_test_score"]));
+
+// The best model, refit on every training row
+println!("test RMSE {:.3}", -search.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import GridSearchCV, KFold
+
+search = GridSearchCV(
+    Ridge(),
+    {"alpha": [0.1, 1.0, 10.0, 100.0], "fit_intercept": [True, False]},
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="neg_root_mean_squared_error",
+)
+search.fit(X_train, y_train)
+
+table = pd.DataFrame(search.cv_results_).sort_values("rank_test_score")
+print(table[["param_alpha", "param_fit_intercept", "mean_test_score", "rank_test_score"]])
+
+# The best model, refit on every training row
+print(f"test RMSE {-search.score(X_test, y_test):.3f}")</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="class-weights">
+<h2 id="class-weights">Class weights</h2>
+<h3 id="compute-sample-weight"><code>compute_sample_weight</code></h3>
+<p class="item-lede">A weight per row that makes each class count the same in total. Python: <code>sklearn.utils.class_weight.compute_sample_weight</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="compute_sample_weight examples">
+    <button type="button" role="tab" id="compute-sample-weight-simple-tab" aria-controls="compute-sample-weight-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="compute-sample-weight-nerdy-tab" aria-controls="compute-sample-weight-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="compute-sample-weight-simple" aria-labelledby="compute-sample-weight-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::polars::prelude::*;
+
+let y = Series::new("y".into(), ["a", "a", "a", "b"]);
+let weights: Vec&lt;f64&gt; = compute_sample_weight("balanced", &amp;y);
+println!("{weights:?}"); // [0.667, 0.667, 0.667, 2.0]</code></pre>
+<pre class="py"><code class="python">from sklearn.utils.class_weight import compute_sample_weight
+
+weights = compute_sample_weight("balanced", ["a", "a", "a", "b"])
+print(weights)  # [0.667 0.667 0.667 2.   ]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="compute-sample-weight-nerdy" aria-labelledby="compute-sample-weight-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::polars::prelude::*;
+
+let y = Series::new("y".into(), ["a", "a", "a", "b"]);
+let weights: Vec&lt;f64&gt; = compute_sample_weight([("a", 1.0), ("b", 5.0)], &amp;y);
+println!("{weights:?}"); // [1.0, 1.0, 1.0, 5.0]</code></pre>
+<pre class="py"><code class="python">from sklearn.utils.class_weight import compute_sample_weight
+
+weights = compute_sample_weight({"a": 1.0, "b": 5.0}, ["a", "a", "a", "b"])
+print(weights)  # [1. 1. 1. 5.]</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="metrics">
+<h2 id="metrics">Metrics</h2>
+
+<p>Metrics take the true values and the predictions as Polars <code>Series</code>, with scikit-learn's names and results (most to 1e-12 or better).</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Task</th><th scope="col">Functions</th></tr></thead>
+<tbody>
+<tr><td>Regression</td><td><code>r2_score</code>, <code>mean_squared_error</code>, <code>root_mean_squared_error</code>, <code>mean_absolute_error</code></td></tr>
+<tr><td>Labels</td><td><code>accuracy_score</code>, <code>balanced_accuracy_score</code>, <code>precision_score</code>, <code>recall_score</code>, <code>f1_score</code>, <code>confusion_matrix</code>, <code>classification_report</code></td></tr>
+<tr><td>Probabilities</td><td><code>log_loss</code>, <code>roc_auc_score</code>, <code>roc_curve</code>, <code>average_precision_score</code>, <code>precision_recall_curve</code>, <code>calibration_curve</code></td></tr>
+</tbody></table></div>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="metrics examples">
+    <button type="button" role="tab" id="metrics-ex-simple-tab" aria-controls="metrics-ex-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="metrics-ex-nerdy-tab" aria-controls="metrics-ex-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="metrics-ex-simple" aria-labelledby="metrics-ex-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Ridge::new();
+model.fit(&amp;train, "exam_score");
+let truth = Series::new("y".into(), test.to_list("exam_score"));
+let predicted: Series = model.predict(&amp;test);
+println!("R² {:.4}", r2_score(&amp;truth, &amp;predicted));
+println!("RMSE {:.3}", root_mean_squared_error(&amp;truth, &amp;predicted));
+println!("MAE {:.3}", mean_absolute_error(&amp;truth, &amp;predicted));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+
+model = Ridge().fit(X_train, y_train)
+predicted = model.predict(X_test)
+print(f"R² {r2_score(y_test, predicted):.4f}")
+print(f"RMSE {root_mean_squared_error(y_test, predicted):.3f}")
+print(f"MAE {mean_absolute_error(y_test, predicted):.3f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="metrics-ex-nerdy" aria-labelledby="metrics-ex-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut clf = LogisticRegression::new();
+clf.fit(&amp;train_c, "passed");
+let truth: Series = test_c.dataframe().column("passed").unwrap().as_materialized_series().clone();
+let predicted: Series = clf.predict(&amp;test_c);
+let proba: Dataset = clf.predict_proba(&amp;test_c);
+let positive = Series::new("p".into(), proba.to_list("true"));
+
+println!("{}", classification_report(&amp;truth, &amp;predicted)); // a Dataset: precision, recall, f1, support
+println!("{:?}", confusion_matrix(&amp;truth, &amp;predicted, "true"));
+println!("F1 {:.4}", f1_score(&amp;truth, &amp;predicted, "", "binary"));
+println!("ROC AUC {:.4}", roc_auc_score(&amp;truth, &amp;positive));
+println!("log loss {:.4}", log_loss(&amp;truth, &amp;proba));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (classification_report, confusion_matrix, f1_score,
+                             log_loss, roc_auc_score)
+
+clf = LogisticRegression().fit(Xc_train, yc_train)
+predicted = clf.predict(Xc_test)
+proba = clf.predict_proba(Xc_test)
+
+print(classification_report(yc_test, predicted))
+print(confusion_matrix(yc_test, predicted, normalize="true"))
+print(f"F1 {f1_score(yc_test, predicted):.4f}")
+print(f"ROC AUC {roc_auc_score(yc_test, proba[:, 1]):.4f}")
+print(f"log loss {log_loss(yc_test, proba):.4f}")</code></pre>
+  </div></div>
+</div>
+<h3 id="scorers">Scorer names</h3>
+<p>The <code>scoring</code> setting of <code>cross_val_score</code>, <code>GridSearchCV</code>, <code>LogisticRegressionCV</code> and <code>HillClimbing</code> takes these names. Higher is always better, so losses are negated, as in scikit-learn.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Task</th><th scope="col">Names</th></tr></thead>
+<tbody>
+<tr><td>Regression</td><td><code>r2</code>, <code>neg_mean_squared_error</code>, <code>neg_root_mean_squared_error</code>, <code>neg_mean_absolute_error</code></td></tr>
+<tr><td>Classification</td><td><code>accuracy</code>, <code>balanced_accuracy</code>, <code>roc_auc</code>, <code>neg_log_loss</code>, <code>precision</code>, <code>recall</code>, <code>f1</code>, each of the last three also with <code>_micro</code>, <code>_macro</code>, <code>_weighted</code></td></tr>
+</tbody></table></div>
+</section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="models.html"><small>Previous</small><span>Models</span></a><a class="next" href="names.html"><small>Next</small><span>Python names</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span>rusmlai, tabular machine learning in Rust</span>
+    <nav aria-label="Footer">
+      <a href="index.html">Guide</a>
+      <a href="data.html">Data</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="selection.html">Model selection</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

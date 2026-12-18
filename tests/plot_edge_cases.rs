@@ -59,7 +59,7 @@ const CHARTS: &[Chart] = &[
         d.try_pairplot(&["y", "z", "y"], "h")
     }),
     ("ConfusionMatrixDisplay", |d| ConfusionMatrixDisplay::try_from_predictions(&c(d, "x"), &c(d, "h"), "")),
-    ("ConfusionMatrixDisplay true", |d| ConfusionMatrixDisplay::try_from_predictions(&c(d, "h"), &c(d, "n"), "true")),
+    ("ConfusionMatrixDisplay true", |d| ConfusionMatrixDisplay::try_from_predictions(&c(d, "h").cast(&DataType::String)?, &c(d, "n").cast(&DataType::String)?, "true")),
     ("RocCurveDisplay", |d| RocCurveDisplay::try_from_predictions(&c(d, "h"), &c(d, "y"), "")),
     ("PrecisionRecallDisplay", |d| PrecisionRecallDisplay::try_from_predictions(&c(d, "h"), &c(d, "z"), "")),
     ("PredictionErrorDisplay", |d| PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "z"), "residual_vs_predicted")),
@@ -156,16 +156,14 @@ fn hostile() -> Vec<(&'static str, DataFrame)> {
 const REFUSED: &[(&str, &[&str], &str)] = &[
     ("one row", &["bar std", "corrplot"], "Undefined"),
     ("one row", &["kdeplot", "kdeplot hue", "qqplot"], "NoSpread"),
-    ("one row", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("one row", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
     ("constant", &["corrplot"], "Undefined"),
     ("constant", &["kdeplot", "kdeplot hue"], "NoSpread"),
-    ("constant", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("constant", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
     ("constant 1e20", &["corrplot"], "Undefined"),
     ("constant 1e20", &["kdeplot", "kdeplot hue"], "NoSpread"),
-    ("constant 1e20", &["RocCurveDisplay", "CalibrationDisplay"], "Model"),
+    ("constant 1e20", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
     ("NaN and inf", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
-    ("±1e300 and 1e-12 spread", &["bar std"], "Undefined"),
-    ("±1e300 and 1e-12 spread", &["kdeplot", "kdeplot hue"], "NoSpread"),
     ("odd names", &["bar std"], "Undefined"),
     ("odd names", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
     ("5,000 categories", &["bar std", "ConfusionMatrixDisplay", "ConfusionMatrixDisplay true"], "Undefined"),
@@ -189,7 +187,7 @@ fn variant(e: &PlotError) -> &'static str {
 
 /// What is wrong with an SVG: it doesn't parse, or a tag holds NaN, inf or a negative size.
 fn svg_problem(svg: &str) -> Option<String> {
-    if let Err(e) = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()) {
+    if let Err(e) = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()) {
         return Some(format!("does not parse: {e}"));
     }
     let tags: String = svg
@@ -358,4 +356,17 @@ fn describe_bar_skips_nan_like_pandas() {
         assert!(svg.contains("n=2,  nulls=1"), "{estimator}: the NaN row counts as missing");
     }
     assert!(ds.try_describe_bar("", "mean").map(|figure| figure.svg()).is_ok());
+}
+
+/// The 2026-12-17 review: a density or a line past float64 wrote "NaN" into the SVG.
+#[test]
+fn no_nan_in_densities_of_tiny_or_wide_ranges() {
+    let violin = Dataset::new(df!("g" => ["a", "a"], "x" => [0.0, 1e-310]).unwrap(), "").violinplot("g", "x", "").svg();
+    assert!(!violin.contains("NaN"), "violin");
+    let hist = Dataset::new(df!("x" => [0.0, 1.0, 2.0]).unwrap(), "").hist("x", "", 1).xlim(0.0, 1e307).percent().kde().svg();
+    assert!(!hist.contains("NaN") && !hist.contains("inf"), "hist");
+    let std = Dataset::new(df!("g" => ["a", "a"], "x" => [-1e200, 1e200]).unwrap(), "").bar("g", "x", "", "std").svg();
+    assert!(!std.contains("NaN"));
+    let tiny = Dataset::new(df!("x" => [0.0, 1e-321, 5e-322]).unwrap(), "").hist("x", "", 10).svg();
+    assert!(!tiny.contains("outside"), "tiny");
 }

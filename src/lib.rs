@@ -88,7 +88,9 @@ pub mod prelude {
             try_recall_score, mean_absolute_error, mean_squared_error,
             precision_recall_curve, r2_score, roc_auc_score, roc_curve, root_mean_squared_error,
             try_average_precision_score, try_calibration_curve, try_confusion_matrix,
-            try_log_loss, try_precision_recall_curve,
+            try_log_loss, try_precision_recall_curve, try_balanced_accuracy_score,
+            try_mean_absolute_error, try_mean_squared_error, try_r2_score, try_roc_auc_score,
+            try_roc_curve, try_root_mean_squared_error,
         },
         models::{
             AdaBoostClassifier, BaggingClassifier, BaggingRegressor, Classifier, DecisionTreeClassifier,

@@ -30,6 +30,7 @@ use crate::models::{above_zero, at_least_zero, share};
 
 /// LightGBM's settings, with its names and defaults (lightgbm 4.7).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)] // a misspelled setting is an error, never ignored
 pub(crate) struct LgbmParams {
     /// `None`: `"regression"` for a regressor, `"binary"` or `"multiclass"` for a classifier.
     objective: Option<String>,
@@ -154,11 +155,12 @@ impl Library for LgbmParams {
         rule(self.min_data_in_bin >= 1, "min_data_in_bin", self.min_data_in_bin, "1 or more")?;
         above_zero("alpha", self.alpha)?;
         above_zero("fair_c", self.fair_c)?;
-        let step: f64 = self.poisson_max_delta_step;
-        rule(step.is_finite(), "poisson_max_delta_step", step, "a finite number")?;
+        above_zero("poisson_max_delta_step", self.poisson_max_delta_step)?;
         let power: f64 = self.tweedie_variance_power;
         rule((1.0..2.0).contains(&power), "tweedie_variance_power", power, "1.0 up to below 2.0")?;
-        above_zero("scale_pos_weight", self.scale_pos_weight)
+        above_zero("scale_pos_weight", self.scale_pos_weight)?;
+        // LightGBM: "Cannot set is_unbalance and scale_pos_weight at the same time".
+        rule(!self.is_unbalance || self.scale_pos_weight == 1.0, "scale_pos_weight", self.scale_pos_weight, "1.0 while is_unbalance is on, as in LightGBM")
     }
 
     fn plan(&self, _rows: usize) -> Plan {
@@ -173,6 +175,7 @@ impl Library for LgbmParams {
             },
             max_depth: (self.max_depth > 0).then_some(self.max_depth as usize),
             max_leaf_nodes: Some(self.num_leaves),
+            depth_wise: false,
             min_samples_leaf: self.min_child_samples,
             max_features: 1.0,
             by_tree: self.colsample_bytree,
@@ -236,13 +239,14 @@ impl Library for LgbmParams {
         })
     }
 
-    fn classification<'a>(&self, y: &'a [u32], classes: usize) -> Result<Loss<'a>, ModelError> {
+    fn classification<'a>(&self, y: &'a [u32], classes: usize, train: usize) -> Result<Loss<'a>, ModelError> {
         match (self.objective(true, classes), classes) {
             // One class boosts as two, as LightGBM's wrapper does.
             ("binary", 1 | 2) => {
-                // LightGBM's `is_unbalance`: the rarer class counts as much as the other.
-                let positives: f64 = y.iter().filter(|c| **c == 1).count() as f64;
-                let negatives: f64 = y.len() as f64 - positives;
+                // LightGBM's `is_unbalance`: the rarer class counts as much as the other, counted
+                // on the training rows (the eval_set's follow them in `y`).
+                let positives: f64 = y[..train].iter().filter(|c| **c == 1).count() as f64;
+                let negatives: f64 = train as f64 - positives;
                 let mut labels: [f64; 2] = [1.0, 1.0];
                 if self.is_unbalance && positives > 0.0 && negatives > 0.0 {
                     match positives > negatives {
@@ -632,10 +636,12 @@ impl LGBMClassifier {
     }
 
     /// `true` makes the rarer of two classes count as much as the other in the gradients
-    /// (not in the start). Default `false`.
+    /// (not in the start); not with a `scale_pos_weight` other than 1, as in LightGBM. Default
+    /// `false`.
+    #[track_caller]
     pub fn is_unbalance(mut self, is_unbalance: bool) -> Self {
         self.params.is_unbalance = is_unbalance;
-        self
+        self.checked()
     }
 
     /// How much more a row of the second class counts in the gradients, above 0. Default 1.
@@ -707,6 +713,7 @@ macro_rules! lgbm_export {
                     trees: &self.estimators_,
                     baseline: &self.baseline,
                     names: &self.feature_names_in_,
+                    categorical: &self.is_categorical_,
                     objective,
                 };
                 crate::models::export::lightgbm_text(&model, path.as_ref())

@@ -74,12 +74,17 @@ impl DesignMatrix {
         self.y.len()
     }
 
-    /// The mean of every feature and of the target, from the sums of the check: no pass.
+    /// The mean of every feature and of the target, from the sums of the check: no pass, but
+    /// for a sum past f64::MAX of finite values ([1e308, 1e308]), whose mean is Σ x / n.
     pub fn means(&self) -> (Vec<f64>, f64) {
         let n: f64 = self.rows() as f64;
+        let mean = |sum: f64, values: &Series| match sum.is_finite() {
+            true => sum / n,
+            false => column(values).iter().map(|x| x / n).sum(),
+        };
         (
-            self.sums.iter().map(|sum| sum / n).collect(),
-            self.y_sum / n,
+            self.sums.iter().zip(&self.columns).map(|(sum, values)| mean(*sum, values)).collect(),
+            mean(self.y_sum, &self.y),
         )
     }
 

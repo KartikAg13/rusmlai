@@ -2,8 +2,8 @@
 name = "rusmlai"
 version = "0.9.0"
 edition = "2024"
-# The highest of the locked dependencies (sysinfo, through Polars).
-rust-version = "1.95"
+# The compiler the crate is built and tested with.
+rust-version = "1.100"
 description = "Tabular machine learning with pandas, scikit-learn and seaborn names, on Polars"
 license = "Apache-2.0"
 repository = "https://github.com/KartikAg13/rusmlai"
@@ -17,7 +17,7 @@ keywords = [
 ]
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", ".cargo/"]
+exclude = ["site/", "bench-python/", "benches/", ".cargo/", ".claude/"]
 
 [dependencies.comfy-table]
 version = "8.0"
@@ -116,7 +116,7 @@ features = ["dates"]
 
 # `read_sql` on a SQLite file, with SQLite compiled in: no system library needed.
 [dependencies.rusqlite]
-version = "0.43.0"
+version = "0.44.0"
 default-features = false
 features = ["bundled"]
 

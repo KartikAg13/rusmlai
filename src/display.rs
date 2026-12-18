@@ -44,13 +44,16 @@ pub struct Figure {
 
 impl Figure {
     pub(crate) fn new(chart: Chart, csv: Option<&OsStr>) -> Self {
-        let dir: &Path = csv
-            .and_then(|path| Path::new(path).parent())
-            .unwrap_or(Path::new(""));
+        // A dataset with no file (made in memory) saves its charts in the temp folder, as with
+        // the cache off, never into the working directory.
+        let folder: PathBuf = match csv.filter(|path| !path.is_empty()).and_then(|path| Path::new(path).parent()) {
+            Some(dir) => dir.join(CACHE_DIRECTORY).join("plots"),
+            None => std::env::temp_dir().join("rusmlai"),
+        };
         Self {
             chart,
             style: Style::default(),
-            folder: dir.join(CACHE_DIRECTORY).join("plots"),
+            folder,
             displayed: Cell::new(false),
             saved: Cell::new(false),
         }
@@ -207,6 +210,8 @@ impl Figure {
             "" => self.chart.name,
             name => name,
         };
+        // At most 150 bytes: a file name has 255, and the temp file adds ".{pid}-{nanos}-{n}.tmp".
+        let name: &str = &name[..name.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|end| *end <= 150).last().unwrap_or(0)];
         let folder: PathBuf = if cache_on() {
             self.folder.clone()
         } else {
@@ -238,11 +243,14 @@ impl Figure {
 
 /// The SVG drawn at `PNG_SCALE` times its size with the system's fonts.
 fn png(svg: &str) -> Result<Vec<u8>, String> {
-    let options: usvg::Options = usvg::Options {
-        fontdb: fonts(),
-        ..usvg::Options::default()
+    // usvg 0.51 takes the fonts as a resolver; one for the process, so the font list is read once.
+    static FONT: OnceLock<usvg::FontdbResolver> = OnceLock::new();
+    let resolvers: usvg::Resolvers = usvg::Resolvers {
+        font: FONT.get_or_init(|| usvg::FontdbResolver::new(fonts)),
+        ..usvg::Resolvers::default()
     };
-    let tree: usvg::Tree = usvg::Tree::from_str(svg, &options).map_err(|e| e.to_string())?;
+    let tree: usvg::Tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).map_err(|e| e.to_string())?;
     let (w, h): (f32, f32) = (tree.size().width(), tree.size().height());
     let scale: f32 = PNG_SCALE.min((MAX_PNG_PIXELS / (w * h)).sqrt());
     let size: IntSize = tree
@@ -477,7 +485,8 @@ mod tests {
             .countplot("a/b", "")
             .title("../a/b: c?");
         let _ = fig.svg(); // no auto-save
-        assert_eq!(fig.auto_path(), Path::new("metadata/plots/ab c.png"));
+        // A dataset with no file saves to the temp folder, never into the working directory.
+        assert_eq!(fig.auto_path(), std::env::temp_dir().join("rusmlai/ab c.png"));
         let dots: Figure = crate::dataset::Dataset::new(polars::df!("x" => ["y"]).unwrap(), "")
             .countplot("x", "")
             .title("...");
