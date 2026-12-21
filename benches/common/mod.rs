@@ -5,14 +5,21 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
+
+use indexmap::IndexMap;
 
 use polars::{
     frame::DataFrame,
     io::{SerReader, csv::read::CsvReadOptions},
 };
+use rusmlai::dataset::Dataset;
 use rusmlai::metadata::{
+    Metadata,
     constants::{DATASET_CACHE, PLOTS_CACHE},
+    dataset::{DatasetCache, info::ColumnInfo},
+    plot::PlotCache,
     utils::cache_path,
 };
 
@@ -51,4 +58,24 @@ pub fn load(csv: &Path) -> DataFrame {
 pub fn remove_caches(csv: &Path) {
     let _ = fs::remove_file(cache_path(csv, DATASET_CACHE));
     let _ = fs::remove_file(cache_path(csv, PLOTS_CACHE));
+}
+
+/// The table with each column's dtype and null counts but no stats yet, so a call computes the
+/// stats it needs, as pandas computes on each call.
+pub fn bare(df: &DataFrame) -> Metadata {
+    let columns: IndexMap<String, Arc<ColumnInfo>> =
+        df.columns().iter().map(|c| (c.name().to_string(), Arc::new(ColumnInfo::new(c)))).collect();
+    Metadata {
+        filepath: None,
+        height: df.height(),
+        width: df.width(),
+        dataset_cache: DatasetCache::new(columns),
+        plot_cache: PlotCache::default(),
+    }
+}
+
+/// `df` as a dataset with no stats: the null counts are taken now, the stats on first use.
+pub fn stats_free(df: DataFrame) -> Dataset {
+    let metadata: Metadata = bare(&df);
+    Dataset::from_parts(df, metadata)
 }

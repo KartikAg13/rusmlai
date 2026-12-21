@@ -51,3 +51,7 @@ heaptrack.*
 # Secrets and local settings
 .env
 .claude/settings.local.json
+
+# Local tool settings (the preview server config) and packaged crates
+/.claude/
+*.crate

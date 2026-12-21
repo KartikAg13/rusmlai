@@ -1116,12 +1116,24 @@ fn box_svg(
     let [min, q25, median, q75, max] = five.map(|v| scale.y(v));
     let (x0, cap): (f64, f64) = (cx - w / 2.0, w * 0.25);
     let (left, right): (f64, f64) = (cx - cap, cx + cap);
-    format!(
-        r##"<line x1="{cx}" y1="{min}" x2="{cx}" y2="{max}" stroke="{color}" stroke-width="1.5"/><line x1="{left}" y1="{min}" x2="{right}" y2="{min}" stroke="{color}" stroke-width="1.5"/><line x1="{left}" y1="{max}" x2="{right}" y2="{max}" stroke="{color}" stroke-width="1.5"/><rect x="{x0}" y="{q75}" width="{w}" height="{}" fill="{color}" fill-opacity="0.35" stroke="{color}" stroke-width="1.5" rx="2"><title>{}</title></rect><line x1="{x0}" y1="{median}" x2="{}" y2="{median}" stroke="{median_color}" stroke-width="2"/>"##,
-        (q25 - q75).abs().max(1.0),
-        escape(hover),
-        x0 + w
-    )
+    // Only the marks inside `.ylim`, as matplotlib clips them: a box, cap or median past an
+    // edge sat flat on it. The whisker is cut at the edge (`scale.y` clamps).
+    let mut out: String = format!(r##"<g><title>{}</title><line x1="{cx}" y1="{min}" x2="{cx}" y2="{max}" stroke="{color}" stroke-width="1.5"/>"##, escape(hover));
+    for (value, y) in [(five[0], min), (five[4], max)] {
+        if scale.holds(value) {
+            out.push_str(&format!(r##"<line x1="{left}" y1="{y}" x2="{right}" y2="{y}" stroke="{color}" stroke-width="1.5"/>"##));
+        }
+    }
+    if !scale.misses(five[1], five[3]) {
+        out.push_str(&format!(
+            r##"<rect x="{x0}" y="{q75}" width="{w}" height="{}" fill="{color}" fill-opacity="0.35" stroke="{color}" stroke-width="1.5" rx="2"/>"##,
+            (q25 - q75).abs().max(1.0)
+        ));
+    }
+    if scale.holds(five[2]) {
+        out.push_str(&format!(r##"<line x1="{x0}" y1="{median}" x2="{}" y2="{median}" stroke="{median_color}" stroke-width="2"/>"##, x0 + w));
+    }
+    out + "</g>"
 }
 
 /// The old strip plot: sampled points, spread sideways inside each category.

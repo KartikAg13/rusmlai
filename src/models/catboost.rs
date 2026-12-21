@@ -436,7 +436,14 @@ fn bootstrap(base: &[f64], g: &[f64], k: usize, how: Bootstrap, seed: u64) -> Ve
     };
     match how {
         Bootstrap::No => base.to_vec(),
-        Bootstrap::Bayesian(t) => draw(&|row, rng| base[row] * (-uniform(rng).max(f64::MIN_POSITIVE).ln()).powf(t)),
+        Bootstrap::Bayesian(t) => {
+            let draws: Vec<f64> = draw(&|_, rng| -uniform(rng).max(f64::MIN_POSITIVE).ln());
+            // (−ln u)^t passes f64::MAX at t = 1000 (inf, then inf − inf = NaN in the sums): in
+            // units of the largest draw then, which keeps every ratio.
+            let top: f64 = draws.iter().copied().fold(0.0, f64::max);
+            let unit: f64 = if top.powf(t).is_finite() { 1.0 } else { top };
+            draws.iter().zip(base).map(|(d, b)| b * (d / unit).powf(t)).collect()
+        }
         Bootstrap::Bernoulli(share) => draw(&|row, rng| if uniform(rng) < share { base[row] } else { 0.0 }),
         Bootstrap::Mvs(share) => {
             // Each row's gradient size; the cut μ where Σ min(1, size / μ) is share × rows.
@@ -946,7 +953,9 @@ impl Library for CatBoostParams {
             }
         }
         rule(self.iterations > 0, "iterations", self.iterations, "1 or more")?;
-        self.learning_rate.map_or(Ok(()), |rate| above_zero("learning_rate", rate))?;
+        // CatBoost keeps the rate as float32: 1e50 was inf there, 1e-50 was 0.
+        let float32 = |rate: f64| (f64::from(f32::MIN_POSITIVE)..=f64::from(f32::MAX)).contains(&rate);
+        self.learning_rate.map_or(Ok(()), |rate| rule(float32(rate), "learning_rate", rate, "a number from 1.2e-38 to 3.4e38 (float32's), as CatBoost keeps it"))?;
         rule((1..=16).contains(&self.depth), "depth", self.depth, "1 to 16")?;
         at_least_zero("l2_leaf_reg", self.l2_leaf_reg)?;
         rule((1..=65_534).contains(&self.border_count), "border_count", self.border_count, "1 to 65,534")?;

@@ -81,6 +81,10 @@ fn extras(c: &mut Criterion) {
     linear.fit(&design, "exam_score");
     let (actual, fitted): (Series, Series) =
         (design.dataframe().column("exam_score").unwrap().as_materialized_series().clone(), linear.predict(&design));
+    // The prediction-error charts on the first 1,000 rows on both sides, every one drawn (a
+    // sample of 630,000 would draw other rows than scikit-learn's `subsample`).
+    let (actual_1000, fitted_1000): (Series, Series) = (actual.head(Some(1000)), fitted.head(Some(1000)));
+    let design_1000: Dataset = Dataset::new(design.dataframe().head(Some(1000)), "");
     g.bench_function("metric/confusion_matrix", |b| b.iter(|| black_box(confusion_matrix(&y, &predicted, ""))));
     g.bench_function("metric/precision_recall_curve", |b| b.iter(|| black_box(precision_recall_curve(&y, &score, ""))));
     g.bench_function("metric/average_precision_score", |b| b.iter(|| black_box(average_precision_score(&y, &score, ""))));
@@ -96,7 +100,44 @@ fn extras(c: &mut Criterion) {
         b.iter(|| black_box(CalibrationDisplay::from_predictions(&y, &score, 10, "uniform", "").svg()))
     });
     g.bench_function("chart/PredictionErrorDisplay", |b| {
-        b.iter(|| black_box(PredictionErrorDisplay::from_predictions(&actual, &fitted, "residual_vs_predicted").sample(1000).svg()))
+        b.iter(|| black_box(PredictionErrorDisplay::from_predictions(&actual_1000, &fitted_1000, "residual_vs_predicted").svg()))
+    });
+    g.bench_function("chart_from_estimator/ConfusionMatrixDisplay", |b| {
+        b.iter(|| black_box(ConfusionMatrixDisplay::from_estimator(&logistic, &scaled, HEART, "").svg()))
+    });
+    g.bench_function("chart_from_estimator/RocCurveDisplay", |b| {
+        b.iter(|| black_box(RocCurveDisplay::from_estimator(&logistic, &scaled, HEART, "").svg()))
+    });
+    g.bench_function("chart_from_estimator/PrecisionRecallDisplay", |b| {
+        b.iter(|| black_box(PrecisionRecallDisplay::from_estimator(&logistic, &scaled, HEART, "").svg()))
+    });
+    g.bench_function("chart_from_estimator/CalibrationDisplay", |b| {
+        b.iter(|| black_box(CalibrationDisplay::from_estimator(&logistic, &scaled, HEART, 10, "uniform", "").svg()))
+    });
+    g.bench_function("chart_from_estimator/PredictionErrorDisplay", |b| {
+        b.iter(|| black_box(PredictionErrorDisplay::from_estimator(&linear, &design_1000, "exam_score", "residual_vs_predicted").svg()))
+    });
+    // The everyday metrics (2026-12-20): regression ones on S6E1's least squares fit, class ones
+    // on S6E2's logistic predictions.
+    let proba: Dataset = logistic.predict_proba(&scaled);
+    g.bench_function("metric/r2_score", |b| b.iter(|| black_box(r2_score(&actual, &fitted))));
+    g.bench_function("metric/mean_squared_error", |b| b.iter(|| black_box(mean_squared_error(&actual, &fitted))));
+    g.bench_function("metric/root_mean_squared_error", |b| b.iter(|| black_box(root_mean_squared_error(&actual, &fitted))));
+    g.bench_function("metric/mean_absolute_error", |b| b.iter(|| black_box(mean_absolute_error(&actual, &fitted))));
+    g.bench_function("metric/accuracy_score", |b| b.iter(|| black_box(accuracy_score(&y, &predicted))));
+    g.bench_function("metric/log_loss", |b| b.iter(|| black_box(log_loss(&y, &proba))));
+    g.bench_function("metric/precision_score", |b| b.iter(|| black_box(precision_score(&y, &predicted, "Presence", "binary"))));
+    g.bench_function("metric/recall_score", |b| b.iter(|| black_box(recall_score(&y, &predicted, "Presence", "binary"))));
+    g.bench_function("metric/f1_score", |b| b.iter(|| black_box(f1_score(&y, &predicted, "Presence", "binary"))));
+    g.bench_function("metric/classification_report", |b| b.iter(|| black_box(classification_report(&y, &predicted))));
+    // statsmodels' OLS table: a fit plus the standard errors, t and p values, formatted (its
+    // `summary()` formats every number into its tables).
+    g.bench_function("summary/LinearRegression", |b| {
+        b.iter(|| {
+            let mut model: LinearRegression = LinearRegression::new();
+            model.fit(&design, "exam_score");
+            black_box(model.try_summary(&design, "exam_score").unwrap().to_string())
+        })
     });
     let kfold: KFold = KFold::new().shuffle(true);
     let stratified: StratifiedKFold = StratifiedKFold::new().shuffle(true);
@@ -104,6 +145,31 @@ fn extras(c: &mut Criterion) {
     g.bench_function("split/StratifiedKFold", |b| b.iter(|| black_box(stratified.split(&s6e2, HEART))));
     g.bench_function("oof/LogisticRegression", |b| {
         b.iter(|| black_box(cross_val_predict(&LogisticRegression::new(), &scaled, HEART, stratified, "predict_proba")))
+    });
+    let tree: DecisionTreeClassifier = DecisionTreeClassifier::new().max_depth(4);
+    // A fresh dataset each time: the trees' buckets stay on the columns (scikit-learn sorts
+    // every fit).
+    let heart: DataFrame = s6e2.dataframe().clone();
+    g.bench_function("cross_val_score/DecisionTreeClassifier", |b| {
+        b.iter_batched(
+            || Dataset::new(heart.clone(), ""),
+            |fresh| black_box(cross_val_score(&tree, &fresh, HEART, stratified, "accuracy")),
+            BatchSize::PerIteration,
+        )
+    });
+    g.bench_function("fit/GridSearchCV", |b| {
+        b.iter_batched(
+            || Dataset::new(heart.clone(), ""),
+            |fresh| {
+                let mut search = GridSearchCV::new(tree.clone())
+                    .cv(stratified)
+                    .scoring("accuracy")
+                    .param_grid("max_depth", [2, 4]);
+                search.fit(&fresh, HEART);
+                black_box(search)
+            },
+            BatchSize::PerIteration,
+        )
     });
     g.bench_function("fit/RidgeCV", |b| {
         b.iter(|| {
@@ -120,18 +186,34 @@ fn extras(c: &mut Criterion) {
     let mut fitted = stack();
     fitted.fit(&scaled, HEART);
     eprintln!("stack train accuracy {:.6}", fitted.score(&scaled, HEART));
+    // A fresh dataset each time: the trees' buckets stay on the columns, and scikit-learn
+    // bins every fit.
     g.bench_function("fit/StackingClassifier", |b| {
-        b.iter(|| {
-            let mut model = stack();
-            model.fit(&scaled, HEART);
-            black_box(model)
-        })
+        b.iter_batched(
+            || Dataset::new(scaled.dataframe().clone(), ""),
+            |fresh| {
+                let mut model = stack();
+                model.fit(&fresh, HEART);
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
 
     let text: Dataset = s6e1.select(&[&TEXT[..], &["exam_score"]].concat());
     let numbers: Dataset = s6e1.select(&NUMERIC);
+    // The encoders and the pipeline from tables with no stats, as scikit-learn computes what it
+    // needs in each fit (`cached/*`: from the stats a read cached, rusmlai only).
+    let free = |ds: &Dataset| {
+        let frame: DataFrame = ds.dataframe().clone();
+        move || common::stats_free(frame.clone())
+    };
     g.bench_function("fit_transform/TargetEncoder", |b| {
-        b.iter(|| black_box(TargetEncoder::new().target_type("continuous").fit_transform(&text, "exam_score")))
+        b.iter_batched(
+            free(&text),
+            |fresh| black_box(TargetEncoder::new().target_type("continuous").fit_transform(&fresh, "exam_score")),
+            BatchSize::SmallInput,
+        )
     });
     // A TargetEncoder inside a Pipeline: cross-fitted encodings of the training rows, then a
     // Ridge on them and the numbers.
@@ -145,27 +227,30 @@ fn extras(c: &mut Criterion) {
     fitted.fit(&s6e1, "exam_score");
     eprintln!("Pipeline(TargetEncoder, Ridge): train r2 {:.6}", fitted.score(&s6e1, "exam_score"));
     g.bench_function("fit/Pipeline(TargetEncoder,Ridge)", |b| {
-        b.iter(|| {
-            let mut model = pipe();
-            model.try_train(&s6e1, "exam_score").unwrap();
-            black_box(model)
-        })
+        b.iter_batched(
+            free(&s6e1),
+            |fresh| {
+                let mut model = pipe();
+                model.try_train(&fresh, "exam_score").unwrap();
+                black_box(model)
+            },
+            BatchSize::SmallInput,
+        )
     });
     g.bench_function("fit_transform/KBinsDiscretizer", |b| {
-        b.iter(|| black_box(KBinsDiscretizer::new().fit_transform(&numbers)))
+        b.iter_batched(free(&numbers), |fresh| black_box(KBinsDiscretizer::new().fit_transform(&fresh)), BatchSize::SmallInput)
     });
     g.bench_function("fit_transform/QuantileTransformer", |b| {
-        b.iter(|| black_box(QuantileTransformer::new().fit_transform(&numbers)))
+        b.iter_batched(free(&numbers), |fresh| black_box(QuantileTransformer::new().fit_transform(&fresh)), BatchSize::SmallInput)
     });
-    // From the stats `read_csv` already cached, and with them computed in the timing, as
-    // pandas' value_counts computes its counts.
+    // The counts computed in the timing, as pandas' value_counts computes them; `cached/*` reads
+    // the counts a read cached.
     let categories: Dataset = s6e1.select(&TEXT);
     g.bench_function("fit_transform/CountEncoder", |b| {
-        b.iter(|| black_box(CountEncoder::new().fit_transform(&categories)))
+        b.iter_batched(free(&categories), |fresh| black_box(CountEncoder::new().fit_transform(&fresh)), BatchSize::SmallInput)
     });
-    let frame: DataFrame = categories.dataframe().clone();
-    g.bench_function("fit_transform/CountEncoder/with-stats", |b| {
-        b.iter(|| black_box(CountEncoder::new().fit_transform(&Dataset::new(frame.clone(), ""))))
+    g.bench_function("cached/fit_transform/CountEncoder", |b| {
+        b.iter(|| black_box(CountEncoder::new().fit_transform(&categories)))
     });
 
     // Extra Trees: 10 full trees, like the forests of `bench-python/forests.py`, on the

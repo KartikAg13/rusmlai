@@ -15,6 +15,7 @@ from trees import median_ms
 
 def main() -> None:
     repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 7
+    selected = set(sys.argv[2:])
     ds = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
     print(
         f"query rows {len(ds[ds['study_hours'] > 5.0])}, drop_duplicates rows "
@@ -33,7 +34,6 @@ def main() -> None:
         "value_counts": lambda: ds["course"].value_counts(),
     }
     means = ds.groupby("course").agg({"exam_score": "mean"}).reset_index()
-    number = ds.select_dtypes("number")
     works |= {
         "merge": lambda: ds.merge(means, on="course", how="left"),
         "concat": lambda: pd.concat([ds, ds]),
@@ -44,28 +44,46 @@ def main() -> None:
         "melt": lambda: ds.melt(id_vars=["id"], value_vars=["study_hours", "sleep_hours"]),
         "get_dummies": lambda: pd.get_dummies(ds, columns=["course"]),
         "isna": lambda: ds.isna(),
+        "notna": lambda: ds.notna(),
         "ffill": lambda: ds.ffill(),
+        "bfill": lambda: ds.bfill(),
         "sum": lambda: ds.sum(numeric_only=True),
         "mean": lambda: ds.mean(numeric_only=True),
         "median": lambda: ds.median(numeric_only=True),
+        "min": lambda: ds.min(numeric_only=True),
+        "max": lambda: ds.max(numeric_only=True),
         "std": lambda: ds.std(numeric_only=True),
+        "var": lambda: ds.var(numeric_only=True),
         "quantile": lambda: ds.quantile(0.25, numeric_only=True),
         "count": lambda: ds.count(),
         "nunique": lambda: ds.nunique(),
         "corr": lambda: ds.corr(numeric_only=True),
         "unique": lambda: ds["course"].unique(),
         "nlargest": lambda: ds.nlargest(100, "exam_score"),
+        "nsmallest": lambda: ds.nsmallest(100, "exam_score"),
+        "iloc": lambda: ds.iloc[100_000:200_000],
         "select_dtypes": lambda: ds.select_dtypes("number"),
         "assign": lambda: ds.assign(older=ds["age"] + 1),
         "replace": lambda: ds.replace({"course": {"b.sc": "bsc"}}),
-        "clip": lambda: number.clip(0, 50),
+        "clip": lambda: ds.select_dtypes("number").clip(0, 50),
         "round": lambda: ds.round(1),
         "shift": lambda: ds.shift(1),
-        "diff": lambda: number.diff(),
+        "diff": lambda: ds.select_dtypes("number").diff(),
+        "rank": lambda: ds.select_dtypes("number").rank(method="average"),
     }
+    holes = ds.assign(study_hours=ds["study_hours"].mask(ds["id"] % 10 == 0))
+    works |= {
+        "nulls/dropna": lambda: holes.dropna(),
+        "nulls/fillna": lambda: holes.fillna({"study_hours": 0.0}),
+        "nulls/ffill": lambda: holes.ffill(),
+        "nulls/bfill": lambda: holes.bfill(),
+    }
+    if unknown := selected - works.keys():
+        raise SystemExit(f"Unknown clean benchmarks: {', '.join(sorted(unknown))}")
     print(f"median of {repeats} runs", file=sys.stderr)
     for name, work in works.items():
-        print(f"clean/{name:<24} {median_ms(work, repeats):>10.2f}ms", file=sys.stderr)
+        if not selected or name in selected:
+            print(f"clean/{name:<24} {median_ms(work, repeats):>12.5f}ms", file=sys.stderr)
 
 
 if __name__ == "__main__":

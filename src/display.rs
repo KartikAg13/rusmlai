@@ -334,10 +334,13 @@ pub(crate) fn in_notebook() -> bool {
     std::env::var_os("EVCXR_IS_RUNTIME").is_some()
 }
 
-/// Opens `path` in the system's default app (`xdg-open`, or `open` on macOS), without waiting.
+/// Opens `path` in the system's default app (`xdg-open`, `open` on macOS, `explorer` on
+/// Windows), without waiting.
 pub(crate) fn open_in_viewer(path: &Path) {
     let opener: &str = if cfg!(target_os = "macos") {
         "open"
+    } else if cfg!(windows) {
+        "explorer"
     } else {
         "xdg-open"
     };
@@ -448,7 +451,11 @@ impl fmt::Display for TableView {
 
 /// Escapes text for HTML and SVG. The chart renderer uses it too.
 pub(crate) fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
+    // XML 1.0 has no control character but tab, newline and \r, even as `&#12;`: a form
+    // feed in a label made the SVG unreadable, so such a character shows as U+FFFD.
+    let xml = |c: char| if c < ' ' && !matches!(c, '\t' | '\n' | '\r') || matches!(c, '\u{FFFE}' | '\u{FFFF}') { '\u{FFFD}' } else { c };
+    s.chars().map(xml).collect::<String>()
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -461,6 +468,7 @@ mod tests {
     #[test]
     fn escape_covers_html_characters() {
         assert_eq!(escape(r#"a & <b> "c""#), "a &amp; &lt;b&gt; &quot;c&quot;");
+        assert_eq!(escape("a\u{c}b\tc\u{ffff}"), "a\u{fffd}b\tc\u{fffd}");
     }
 
     #[test]

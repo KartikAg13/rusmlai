@@ -1,6 +1,6 @@
 //! [`Dataset::journal`]: one HTML page with every model fitted on a CSV, read from its
-//! [`ModelCache`]. It works offline: the charts are rusmlai's own SVG, whose points show their
-//! values on hover, and the table sorts with a few lines of inline JavaScript.
+//! [`ModelCache`]. It works offline and has no JavaScript: the charts are rusmlai's own SVG,
+//! whose points show their values on hover.
 
 use std::{
     fs,
@@ -141,7 +141,7 @@ fn chart(run: &Run) -> String {
         let texts: Texts = Texts {
             x: "split".into(),
             y: metric.into(),
-            value: format!("mean {metric}"),
+            value: metric.into(),
             ..Texts::default()
         };
         let body: Body = Body::Bar(PlotResult::Series {
@@ -356,7 +356,7 @@ impl Dataset {
     /// The page lists every model fitted on the CSV or on a split or transform of it, read from
     /// the model cache: settings, rows, fit time, the latest train and test stats (a score of
     /// the rows the model trained on is "train", any other is "test"), loss curves when the model
-    /// trains in rounds, and each numeric setting against the score. It needs no internet.
+    /// trains in rounds, and the train and test score when it doesn't. It needs no internet.
     ///
     /// ```no_run
     /// use rusmlai::prelude::*;
@@ -377,8 +377,13 @@ impl Dataset {
     pub fn journal(&self) {
         let path: PathBuf = self.try_journal().or_fatal();
         if in_notebook() {
+            // In a frame of its own: the page's styles (`body`, `h1`, `code`, ...) would restyle
+            // the whole notebook.
             let html: String = fs::read_to_string(&path).or_fatal();
-            println!("EVCXR_BEGIN_CONTENT text/html\n{html}\nEVCXR_END_CONTENT");
+            println!(
+                "EVCXR_BEGIN_CONTENT text/html\n<iframe srcdoc=\"{}\" style=\"width: 100%; height: 800px; border: 0\"></iframe>\nEVCXR_END_CONTENT",
+                escape(&html)
+            );
         } else {
             open_in_viewer(&path);
         }
@@ -389,7 +394,8 @@ impl Dataset {
     ///
     /// # Errors
     ///
-    /// - [`ModelError::NoCache`] when the dataset was made in memory, so it has no CSV.
+    /// - [`ModelError::NoCache`] when the dataset was made in memory, so it has no CSV, or the
+    ///   cache is off ([`set_cache`](crate::metadata::set_cache)).
     /// - [`ModelError::Io`] when the page can't be written.
     ///
     /// ```

@@ -1,10 +1,12 @@
 //! Column stats and the one-plan computation behind them.
 
+use std::borrow::Cow;
+
 use polars::datatypes::DataType;
 use polars::frame::{DataFrame, column::Column};
 use polars::lazy::dsl::Expr;
 use polars::lazy::frame::{IntoLazy, LazyFrame};
-use polars::prelude::{DslPlan, Engine, NULL, len, lit, when};
+use polars::prelude::{ChunkAgg, ChunkVar, DslPlan, Engine, Float64Chunked, NewChunkedArray, PlSmallStr, len, lit, when};
 use serde::{Deserialize, Serialize};
 
 use crate::metadata::error::MetadataError;
@@ -32,6 +34,7 @@ use crate::utils::col;
 /// assert abs(cgpa.var() - cgpa.std() ** 2) < 1e-12  # both with ddof = 1, like rusmlai
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NumericStats {
     #[serde(with = "stat")]
     /// Arithmetic mean.
@@ -100,6 +103,7 @@ pub struct NumericStats {
 /// assert abs(entropy(batch.value_counts()) - math.log(3)) < 1e-12  # nats, like rusmlai
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CategoricalStats {
     /// Distinct non-null values.
     pub unique_count: usize,
@@ -164,12 +168,13 @@ impl ColumnStats {
     /// result scaled back.
     /// The mean of `x` as the cached stats give it: where the sum overflows (1e308 and
     /// 1e308) and the values are finite, the sum of each one's share, (x − min) / 2n, then back.
+    /// Polars sums in pairs, so 128 of 1e308 and 128 of −1e308 overflow to inf − inf = NaN.
     pub(crate) fn mean_of(x: &Expr) -> Expr {
         let plain: Expr = x.clone().mean();
         let min: Expr = x.clone().min();
         let n: Expr = x.clone().count().cast(DataType::Float64);
         let wide: Expr = (((x.clone() * lit(0.5) - min.clone() * lit(0.5)) / n).sum() + min.clone() * lit(0.5)) * lit(2.0);
-        let overflowed: Expr = plain.clone().is_infinite().and(min.is_finite()).and(x.clone().max().is_finite());
+        let overflowed: Expr = plain.clone().is_finite().not().and(min.is_finite()).and(x.clone().max().is_finite());
         when(overflowed).then(wide).otherwise(plain)
     }
 
@@ -181,6 +186,48 @@ impl ColumnStats {
         let halved: Expr = x.clone() * h.clone();
         let of: Expr = if q == 0.5 { halved.median() } else { halved.quantile(lit(q), polars::prelude::QuantileMethod::Linear) };
         of / h
+    }
+
+    /// [`ColumnStats::mean_of`] over values without null or NaN: the expression reads min and
+    /// max inside each branch, which Polars computes again for each (`Dataset::mean` was 5×
+    /// slower than pandas).
+    pub(crate) fn mean_of_values(values: &[f64]) -> f64 {
+        let plain: f64 = Float64Chunked::from_slice(PlSmallStr::EMPTY, values).mean().unwrap_or(f64::NAN);
+        let (min, max): (f64, f64) = extent(values);
+        if plain.is_finite() || !min.is_finite() || !max.is_finite() {
+            return plain;
+        }
+        let n: f64 = values.len() as f64;
+        let shares = values.iter().map(|&x| (x * 0.5 - min * 0.5) / n);
+        let sum: f64 = Float64Chunked::from_iter_values(PlSmallStr::EMPTY, shares).sum().unwrap_or(0.0);
+        (sum + min * 0.5) * 2.0
+    }
+
+    /// [`ColumnStats::spread`] over values without null or NaN, as `[std, variance]`: the same
+    /// rules in two passes, where the expression made Polars find min and max dozens of times
+    /// (the stats of one column were 5× slower than pandas).
+    pub(crate) fn spreads(values: &[f64]) -> [f64; 2] {
+        let (min, max): (f64, f64) = extent(values);
+        Self::spreads_within(values, min, max)
+    }
+
+    /// [`ColumnStats::spreads`] of values whose [`extent`] is `(min, max)`, already known.
+    pub(crate) fn spreads_within(values: &[f64], min: f64, max: f64) -> [f64; 2] {
+        let var = |v: Vec<f64>| Float64Chunked::from_vec(PlSmallStr::EMPTY, v).var(1).unwrap_or(f64::NAN);
+        let big: bool = max.abs() > 1e300 || min.abs() > 1e300;
+        let (h, grow): (f64, f64) = if big { (0.5, 2.0) } else { (1.0, 1.0) };
+        let half: Vec<f64> = values.iter().map(|&x| x * h - min * h).collect();
+        let range: f64 = max * h - min * h;
+        let unit: f64 = if range > 0.0 { range } else { 1.0 };
+        // `half` moves into the variance; the rare branch below makes it again, the same way.
+        let plain: f64 = var(half);
+        let std: f64 = plain.sqrt() * grow;
+        if std > 1e-100 && std < 1e100 {
+            return [plain.sqrt() * grow, plain * grow * grow];
+        }
+        let up: f64 = if unit < 1e-250 { 2f64.powi(600) } else { 1.0 };
+        let scaled: f64 = var(values.iter().map(|&x| x * h - min * h).map(|x| (x * up) / (unit * up)).collect());
+        [scaled.sqrt() * grow * unit, scaled * grow * grow * unit * unit]
     }
 
     pub(crate) fn spread(x: &Expr, f: impl Fn(Expr) -> Expr, power: i32) -> Expr {
@@ -225,18 +272,7 @@ impl ColumnStats {
         for (i, column) in columns.iter().enumerate() {
             let name: &str = column.name().as_str();
             if column.dtype().is_numeric() {
-                // NaN is missing, as in pandas: the stats skip it like a null.
-                let x: Expr = col(name).cast(DataType::Float64).fill_nan(lit(NULL).cast(DataType::Float64));
-                aggregates.extend([
-                    x.clone().mean().alias(format!("{i}:mean")),
-                    // On x − min: the spread is the same, and [b, b, b + 1] at b = 7e14 is then
-                    // [0, 0, 1], exact, where Polars' variance of the raw values was 1% off.
-                    // Halved first, which is exact, so [-1e308, 1e308] spans 1e308, not inf.
-                    Self::spread(&x, |v| v.std(1), 1).alias(format!("{i}:std")),
-                    Self::spread(&x, |v| v.var(1), 2).alias(format!("{i}:var")),
-                    x.clone().min().alias(format!("{i}:min")),
-                    x.max().alias(format!("{i}:max")),
-                ]);
+                // Mean, std, variance, min and max come from the values in Rust (`moments`).
                 if column.dtype().is_integer() {
                     let distinct: Expr = col(name).drop_nulls().n_unique().cast(DataType::Float64);
                     aggregates.push(distinct.alias(format!("{i}:unique")));
@@ -262,14 +298,14 @@ impl ColumnStats {
 
         let numeric: Vec<&Column> = columns.iter().filter(|c| c.dtype().is_numeric()).collect();
         let threads: usize = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let (mut outs, quartiles): (Vec<DataFrame>, Vec<[f64; 3]>) = std::thread::scope(|s| {
+        let (mut outs, quartiles): (Vec<DataFrame>, Vec<NumericStats>) = std::thread::scope(|s| {
             let handles: Vec<_> = numeric
                 .chunks(numeric.len().div_ceil(threads).max(1))
                 .map(|chunk| {
                     s.spawn(move || {
                         chunk
                             .iter()
-                            .map(|c| NumericStats::quartiles(c))
+                            .map(|c| NumericStats::moments(c))
                             .collect::<Vec<_>>()
                     })
                 })
@@ -279,7 +315,7 @@ impl ColumnStats {
                 Engine::Auto,
                 lazy.get_current_optimizations(),
             );
-            let quartiles: Result<Vec<[f64; 3]>, MetadataError> = handles
+            let quartiles: Result<Vec<NumericStats>, MetadataError> = handles
                 .into_iter()
                 .flat_map(|h| h.join().unwrap())
                 .collect();
@@ -294,27 +330,12 @@ impl ColumnStats {
             .enumerate()
             .map(|(i, column)| {
                 if column.dtype().is_numeric() {
-                    let [median, q25, q75] = quartiles.next().unwrap();
-                    let (min, max): (f64, f64) = (unwrap_f64(&aggregated, &format!("{i}:min"))?, unwrap_f64(&aggregated, &format!("{i}:max"))?);
-                    let mut mean: f64 = unwrap_f64(&aggregated, &format!("{i}:mean"))?;
-                    // The sum of 1e308 and 1e308 is inf, but their mean is not: between two finite
-                    // values the mean is finite, so the sum is redone as a running mean.
-                    if !mean.is_finite() && min.is_finite() && max.is_finite() {
-                        mean = NumericStats::wide_mean(column, min)?;
-                    }
                     Ok(ColumnStats::Numeric(NumericStats {
-                        mean,
-                        median,
-                        std: unwrap_f64(&aggregated, &format!("{i}:std"))?,
-                        variance: unwrap_f64(&aggregated, &format!("{i}:var"))?,
-                        min: unwrap_f64(&aggregated, &format!("{i}:min"))?,
-                        max: unwrap_f64(&aggregated, &format!("{i}:max"))?,
-                        quantile_25: q25,
-                        quantile_75: q75,
                         unique_count: match column.dtype().is_integer() {
                             true => Some(unwrap_f64(&aggregated, &format!("{i}:unique"))? as usize),
                             false => None,
                         },
+                        ..quartiles.next().unwrap()
                     }))
                 } else {
                     CategoricalStats::categorical(&counts.next().unwrap(), column.name().as_str())
@@ -325,34 +346,102 @@ impl ColumnStats {
     }
 }
 
+/// The values of a numeric column as float64, without null and NaN (missing, as in pandas).
+pub(crate) fn present_values(column: &Column) -> Result<Vec<f64>, polars::prelude::PolarsError> {
+    let column: Column = column.cast(&DataType::Float64)?;
+    let ca = column.f64()?;
+    Ok(if ca.null_count() == 0 {
+        ca.into_no_null_iter().filter(|v| !v.is_nan()).collect()
+    } else {
+        ca.iter().flatten().filter(|v| !v.is_nan()).collect()
+    })
+}
+
+/// [`present_values`], borrowed from a float64 column of one chunk with no null and no NaN
+/// (`read_csv` gives one chunk per column), else copied. The chunked array comes too when it
+/// has no validity mask, so its own `mean` takes the very path a copy of its values would.
+fn present(column: &Column) -> Result<(Cow<'_, [f64]>, Option<&Float64Chunked>), polars::prelude::PolarsError> {
+    if let Ok(ca) = column.f64()
+        && ca.chunks().len() == 1
+        && let Ok(slice) = ca.cont_slice()
+        && !slice.iter().any(|v| v.is_nan())
+    {
+        let whole: Option<&Float64Chunked> = ca.chunks()[0].validity().is_none().then_some(ca);
+        return Ok((Cow::Borrowed(slice), whole));
+    }
+    Ok((Cow::Owned(present_values(column)?), None))
+}
+
+/// The smallest and largest of values without NaN; NaN for none.
+pub(crate) fn extent(values: &[f64]) -> (f64, f64) {
+    values.iter().fold((f64::NAN, f64::NAN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+}
+
 impl NumericStats {
     /// The mean of a column whose sum overflows: a running mean of the halves, taken from
     /// `min` (each step stays within the range of the values).
-    fn wide_mean(column: &Column, min: f64) -> Result<f64, MetadataError> {
-        let column: Column = column.cast(&DataType::Float64)?;
+    fn wide_mean(values: &[f64], min: f64) -> f64 {
         let mut mean: f64 = 0.0;
         let mut seen: f64 = 0.0;
-        for v in column.f64()?.iter().flatten().filter(|v| !v.is_nan()) {
+        for &v in values {
             seen += 1.0;
             mean += ((v * 0.5 - min * 0.5) - mean) / seen;
         }
-        Ok(2.0 * (mean + min * 0.5))
+        2.0 * (mean + min * 0.5)
     }
 
-    fn quartiles(column: &Column) -> Result<[f64; 3], MetadataError> {
-        let column: Column = column.cast(&DataType::Float64)?;
-        let ca = column.f64()?;
-        // NaN is missing, as in pandas: left out like a null.
-        let mut values: Vec<f64> = if ca.null_count() == 0 {
-            ca.into_no_null_iter().filter(|v| !v.is_nan()).collect()
-        } else {
-            ca.iter().flatten().filter(|v| !v.is_nan()).collect()
+    /// Every stat of a numeric column but its distinct count, from its values in Rust.
+    fn moments(column: &Column) -> Result<NumericStats, MetadataError> {
+        let (present, whole) = present(column)?;
+        // The spread first: the quantiles reorder the values, and the sums would then add in
+        // another order. The quantiles sort a copy of their own.
+        let spread: NumericStats = Self::spread_of(&present, whole);
+        let mut values: Vec<f64> = present.into_owned();
+        Ok(NumericStats {
+            median: Self::quantile(&mut values, 0.5),
+            quantile_25: Self::quantile(&mut values, 0.25),
+            quantile_75: Self::quantile(&mut values, 0.75),
+            ..spread
+        })
+    }
+
+    /// Mean, std, variance, min and max of a numeric column, by the code [`ColumnStats`] uses,
+    /// with the median and quartiles NaN: the numbers a scaler fits from, without the sorts.
+    /// Never stored, so a column's cached stats stay whole.
+    pub(crate) fn moments_only(column: &Column) -> Result<NumericStats, MetadataError> {
+        let (present, whole) = present(column)?;
+        Ok(Self::spread_of(&present, whole))
+    }
+
+    /// [`NumericStats::moments_only`] of values without null and NaN; `whole` is the chunked
+    /// array they were borrowed from, when it has no validity mask (its mean needs no copy).
+    fn spread_of(values: &[f64], whole: Option<&Float64Chunked>) -> NumericStats {
+        let (min, max): (f64, f64) = extent(values);
+        let mean: Option<f64> = match whole {
+            Some(ca) => ca.mean(),
+            None => Float64Chunked::from_slice(PlSmallStr::EMPTY, values).mean(),
         };
-        Ok([
-            Self::quantile(&mut values, 0.5),
-            Self::quantile(&mut values, 0.25),
-            Self::quantile(&mut values, 0.75),
-        ])
+        let mut mean: f64 = mean.unwrap_or(f64::NAN);
+        // The sum of 1e308 and 1e308 is inf, but their mean is not: between two finite
+        // values the mean is finite, so the sum is redone as a running mean.
+        if !mean.is_finite() && min.is_finite() && max.is_finite() {
+            mean = Self::wide_mean(values, min);
+        }
+        // On x − min: the spread is the same, and [b, b, b + 1] at b = 7e14 is then
+        // [0, 0, 1], exact, where Polars' variance of the raw values was 1% off.
+        // Halved first, which is exact, so [-1e308, 1e308] spans 1e308, not inf.
+        let [std, variance]: [f64; 2] = ColumnStats::spreads_within(values, min, max);
+        NumericStats {
+            mean,
+            std,
+            variance,
+            min,
+            max,
+            median: f64::NAN,
+            quantile_25: f64::NAN,
+            quantile_75: f64::NAN,
+            unique_count: None,
+        }
     }
 
     pub(crate) fn quantile(values: &mut [f64], q: f64) -> f64 {
@@ -482,6 +571,39 @@ mod tests {
     }
 
     #[test]
+    fn the_rust_moments_are_the_expressions() {
+        let tiny: f64 = 5e-324;
+        let cases: [Vec<f64>; 8] = [
+            vec![1.0, 2.0, 4.0],
+            vec![7e14, 7e14, 7e14 + 1.0],
+            vec![-1e308, 1e308],
+            vec![0.0, 1e200],
+            vec![0.0, 1e-200, 3e-200],
+            vec![0.0, tiny],
+            vec![1e308; 300],
+            vec![5.0],
+        ];
+        for v in cases {
+            let frame: DataFrame = df!("x" => &v).unwrap();
+            let x: Expr = col("x");
+            let out: DataFrame = frame
+                .lazy()
+                .select([
+                    ColumnStats::mean_of(&x).alias("mean"),
+                    ColumnStats::spread(&x, |e| e.std(1), 1).alias("std"),
+                    ColumnStats::spread(&x, |e| e.var(1), 2).alias("var"),
+                ])
+                .collect()
+                .unwrap();
+            let [std, var]: [f64; 2] = ColumnStats::spreads(&v);
+            for (name, got) in [("mean", ColumnStats::mean_of_values(&v)), ("std", std), ("var", var)] {
+                let want: f64 = unwrap_f64(&out, name).unwrap();
+                assert!(want.is_nan() && got.is_nan() || want == got || (want - got).abs() <= 1e-15 * want.abs(), "{name} of {v:?}: {want} vs {got}");
+            }
+        }
+    }
+
+    #[test]
     fn quartiles_match_polars_linear() {
         let values: Vec<f64> = (0..101)
             .map(|i| ((i * 37) % 101) as f64 * 0.5 - 7.0)
@@ -592,6 +714,32 @@ mod tests {
             let expected: f64 = reference(&values, q);
             let got: f64 = NumericStats::quantile(&mut values.clone(), q);
             proptest::prop_assert!((got - expected).abs() <= 1e-9 * expected.abs().max(1.0), "{got} vs {expected}");
+        }
+    }
+
+    /// A float64 column of one chunk is read in place; split in two chunks it is copied, as
+    /// every column was before. Both give the same bits, the rare branch of tiny spreads too.
+    #[test]
+    fn borrowed_and_copied_values_give_the_same_bits() {
+        use polars::prelude::{NamedFrom, Series};
+        let sets: [Vec<f64>; 4] = [
+            (0..10_001).map(|i| ((i * 7919) % 10_007) as f64 * 0.37 - 1234.5).collect(),
+            (0..5_000).map(|i| 7e14 + (i % 3) as f64).collect(),
+            (0..4_000).map(|i| (i % 5) as f64 * 1e-200).collect(),
+            vec![-1e308, 1e308, 0.0, 5e307],
+        ];
+        let bits = |n: &NumericStats| {
+            [n.mean, n.std, n.variance, n.min, n.max, n.median, n.quantile_25, n.quantile_75].map(f64::to_bits)
+        };
+        for values in sets {
+            let one: Column = Series::new("x".into(), values.clone()).into();
+            let mut two: Series = Series::new("x".into(), values[..values.len() / 2].to_vec());
+            two.append(&Series::new("x".into(), values[values.len() / 2..].to_vec())).unwrap();
+            let two: Column = two.into();
+            assert!(matches!(present(&one).unwrap(), (Cow::Borrowed(_), Some(_))));
+            assert!(matches!(present(&two).unwrap(), (Cow::Owned(_), None)));
+            assert_eq!(bits(&NumericStats::moments(&one).unwrap()), bits(&NumericStats::moments(&two).unwrap()));
+            assert_eq!(bits(&NumericStats::moments_only(&one).unwrap()), bits(&NumericStats::moments_only(&two).unwrap()));
         }
     }
 }

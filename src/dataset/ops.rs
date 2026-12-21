@@ -17,7 +17,7 @@ use polars::prelude::{
 use crate::{
     dataset::{Dataset, clean::Value, error::DatasetError},
     error::OrFatal,
-    plot::heat::pearson,
+    plot::heat::{centered, pearson_centered, pearson_of},
     utils::{col, exact_in_f64},
 };
 
@@ -155,7 +155,59 @@ impl Dataset {
     }
 
     fn reduce(&self, func: &str) -> Dataset {
-        self.try_each(&self.numeric(), 1, |c| agg(self.agg_input(c, func)?, self.column(c)?.dtype(), func)).or_fatal()
+        match func {
+            "mean" | "std" | "var" => self.try_moments(func),
+            _ => self.try_each(&self.numeric(), 1, |c| agg(self.agg_input(c, func)?, self.column(c)?.dtype(), func)),
+        }
+        .or_fatal()
+    }
+
+    /// `mean`, `std` or `var` as [`agg`] gives them, in Rust over each column's values: `agg`'s
+    /// expressions read min and max inside every branch, which Polars computes again for each
+    /// (`std` was 12× slower than pandas). The column types are the expressions'.
+    fn try_moments(&self, func: &str) -> Result<Dataset, DatasetError> {
+        use crate::metadata::dataset::stats::{ColumnStats, NumericStats, present_values};
+        let names: Vec<String> = self.numeric();
+        let exprs: Vec<Expr> = (names.iter())
+            .map(|c| Ok(agg(self.agg_input(c, func)?, self.column(c)?.dtype(), func)?.alias(c)))
+            .collect::<Result<_, DatasetError>>()?;
+        if names.is_empty() {
+            return self.try_each(&names, 1, |_| unreachable!());
+        }
+        let schema = self.lazy().select(exprs).collect_schema()?;
+        let columns: Vec<Column> = (names.iter())
+            .map(|c| {
+                let dtype: DataType = schema.get(c).cloned().unwrap_or(DataType::Float64);
+                let info = self.try_column_info(c)?;
+                // A number column reads its cached stats (or the five numbers alone): the same
+                // values by the same code. Not true / false (no number stats), nor a mean whose
+                // sum may overflow: there the cache keeps a running mean, this the shares' sum.
+                let present: usize = self.height() - info.missing_count;
+                if info.dtype.is_primitive_numeric() {
+                    let s: NumericStats = self.try_spread(c)?;
+                    let safe: bool = s.min.abs().max(s.max.abs()) <= f64::MAX / (2.0 * present.max(1) as f64);
+                    if func != "mean" || safe {
+                        let (v, least): (f64, usize) = match func {
+                            "mean" => (s.mean, 1),
+                            "std" => (s.std, 2),
+                            _ => (s.variance, 2),
+                        };
+                        let v: Option<f64> = (present >= least).then_some(v);
+                        return Ok(Column::new(c.into(), [v]).cast(&dtype)?);
+                    }
+                }
+                let values: Vec<f64> = present_values(self.column(c)?)?;
+                // Polars' null: no value for a mean, fewer than two for a std or var.
+                let (v, least): (f64, usize) = match func {
+                    "mean" => (ColumnStats::mean_of_values(&values), 1),
+                    "std" => (ColumnStats::spreads(&values)[0], 2),
+                    _ => (ColumnStats::spreads(&values)[1], 2),
+                };
+                let v: Option<f64> = (values.len() >= least).then_some(v);
+                Ok(Column::new(c.into(), [v]).cast(&schema.get(c).cloned().unwrap_or(DataType::Float64))?)
+            })
+            .collect::<Result<_, DatasetError>>()?;
+        Ok(self.reshaped(DataFrame::new_infer_height(columns)?, |_| false))
     }
 
     /// The sorted values of `column`, without missing ones: each as text, pandas' name of the
@@ -1086,16 +1138,40 @@ impl Dataset {
 
     /// [`Dataset::corr`] that returns an error instead of panicking.
     pub fn try_corr(&self) -> Result<Dataset, DatasetError> {
+        use polars_core::runtime::THREAD_POOL;
+        use rayon::prelude::*;
         let names: Vec<String> = self.numeric();
         let n: usize = names.len();
-        let pairs: Vec<Expr> = (0..n)
-            .flat_map(|i| (i..n).map(move |j| (i, j)))
-            .map(|(i, j)| pearson(&names[i], &names[j]).alias(format!("{i},{j}")))
-            .collect();
-        let rs: DataFrame = self.lazy().select(pairs).collect()?;
+        // Each column as float64, a missing or infinite value NaN: `pearson` keeps the rows
+        // where both are finite. A column finite in every row is centered once for all pairs.
+        let values: Vec<Vec<f64>> = (names.iter())
+            .map(|c| {
+                let v: Column = self.column(c)?.cast(&DataType::Float64)?;
+                Ok(v.f64()?.iter().map(|v| v.filter(|v| v.is_finite()).unwrap_or(f64::NAN)).collect())
+            })
+            .collect::<Result<_, DatasetError>>()?;
+        let whole: Vec<Option<(Vec<f64>, bool)>> = THREAD_POOL.install(|| {
+            values.par_iter().map(|v| v.iter().all(|v| v.is_finite()).then(|| centered(v))).collect()
+        });
+        let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).collect();
+        let rs: Vec<f64> = THREAD_POOL.install(|| {
+            (pairs.par_iter())
+                .map(|&(i, j)| match (&whole[i], &whole[j]) {
+                    (Some(a), Some(b)) => pearson_centered(a, b),
+                    _ => {
+                        let (a, b): (Vec<f64>, Vec<f64>) = (values[i].iter().zip(&values[j]))
+                            .filter(|(a, b)| a.is_finite() && b.is_finite())
+                            .map(|(a, b)| (*a, *b))
+                            .unzip();
+                        pearson_of(&a, &b)
+                    }
+                })
+                .collect()
+        });
         let r = |i: usize, j: usize| -> Result<f64, DatasetError> {
-            let name: String = format!("{},{}", i.min(j), i.max(j));
-            Ok(rs.column(&name)?.f64()?.get(0).unwrap_or(f64::NAN).clamp(-1.0, 1.0))
+            let (i, j): (usize, usize) = (i.min(j), i.max(j));
+            // Rounding can leave 1.0000000000000002.
+            Ok(rs[pairs.binary_search(&(i, j)).unwrap_or(0)].clamp(-1.0, 1.0))
         };
         let mut label: String = "column".into();
         while self.columns().contains(&label) {
@@ -1728,6 +1804,62 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    /// `frame` with dtypes and null counts but no stats, as a transform's output.
+    fn stats_free(frame: polars::prelude::DataFrame) -> Dataset {
+        use std::sync::Arc;
+        let columns: indexmap::IndexMap<String, Arc<crate::metadata::dataset::info::ColumnInfo>> = (frame.columns().iter())
+            .map(|c| (c.name().to_string(), Arc::new(crate::metadata::dataset::info::ColumnInfo::new(c))))
+            .collect();
+        let metadata = crate::metadata::Metadata {
+            filepath: None,
+            height: frame.height(),
+            width: frame.width(),
+            dataset_cache: crate::metadata::dataset::DatasetCache::new(columns),
+            plot_cache: crate::metadata::plot::PlotCache::default(),
+        };
+        Dataset::from_parts(frame, metadata)
+    }
+
+    #[test]
+    fn mean_std_and_var_from_the_cache_are_the_bits_of_the_values() {
+        use crate::metadata::dataset::stats::{ColumnStats, present_values};
+        let frame: DataFrame = df!(
+            "f" => [Some(1.5), None, Some(f64::NAN), Some(7e14), Some(2.25)],
+            "i" => [Some(3i64), Some(-8), None, Some(41), Some(5)],
+            "wide" => [7e14, 7e14 + 1.0, 7e14, 7e14 + 3.0, 7e14],
+            "near" => [1e307, 1e307, -3e306, 1e307, 2e307],
+            "over" => [1e308, 1e308, 1e308, 1e308, 1e308],
+            "tiny" => [0.0, 5e-324, 1e-320, 0.0, 5e-324],
+            "b" => [true, false, true, true, false],
+            "t" => ["a", "b", "c", "d", "e"]
+        )
+        .unwrap();
+        // The code before the cache was read: a copy of each column's values.
+        let want = |func: &str, ds: &Dataset, c: &str| -> Option<f64> {
+            let values: Vec<f64> = present_values(ds.column(c).unwrap()).unwrap();
+            let (v, least) = match func {
+                "mean" => (ColumnStats::mean_of_values(&values), 1),
+                "std" => (ColumnStats::spreads(&values)[0], 2),
+                _ => (ColumnStats::spreads(&values)[1], 2),
+            };
+            (values.len() >= least).then_some(v)
+        };
+        let cached: Dataset = Dataset::new(frame.clone(), "");
+        let free: Dataset = stats_free(frame);
+        for func in ["mean", "std", "var"] {
+            let (a, b): (Dataset, Dataset) = (cached.reduce(func), free.reduce(func));
+            assert_eq!(a.columns(), ["f", "i", "wide", "near", "over", "tiny", "b"]);
+            for c in a.columns() {
+                let bits = |ds: &Dataset| ds.to_list(&c).iter().map(|v| v.to_bits()).collect::<Vec<u64>>();
+                let expected: Vec<u64> = vec![want(func, &cached, &c).unwrap_or(f64::NAN).to_bits()];
+                assert_eq!(bits(&a), expected, "{func} of {c}, cached");
+                assert_eq!(bits(&b), expected, "{func} of {c}, no stats");
+            }
+        }
+        // Nothing is stored: a column's stats stay all or nothing.
+        assert!(free.metadata.dataset_cache.columns.values().all(|info| info.stats.get().is_none()));
+    }
 
     #[test]
     fn corr_names_its_label_column_apart_from_the_data() {

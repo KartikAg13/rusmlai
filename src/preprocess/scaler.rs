@@ -7,7 +7,7 @@
 //! Nulls and NaN stay as they are.
 
 use indexmap::IndexMap;
-use polars::prelude::{Column, DataFrame, DataType, Expr, IntoLazy, NULL, lit, when};
+use polars::prelude::{Column, DataType, Expr, NULL, lit, when};
 
 use crate::{
     dataset::Dataset,
@@ -28,33 +28,45 @@ type Learned = (IndexMap<String, f64>, IndexMap<String, f64>);
 fn fit_data(dataset: &Dataset, transformer: &'static str) -> Result<Option<Dataset>, PreprocessError> {
     crate::preprocess::numbers_finite(dataset, transformer)?;
     // Text of numbers ("1.5") reads as numbers, as scikit-learn's fit and transform read it.
-    let texts: Vec<Expr> = (dataset.dataframe.columns().iter())
+    // The copy keeps the other columns' stats and leaves the cast ones without (`apply`), so
+    // a fit computes only the numbers it reads.
+    let texts: Exprs = (dataset.dataframe.columns().iter())
         .filter(|c| c.dtype().is_string())
-        .map(|c| col(c.name().as_str()).cast(DataType::Float64))
+        .map(|c| (c.name().to_string(), col(c.name().as_str()).cast(DataType::Float64)))
         .collect();
     let read: Option<Dataset> = match texts.is_empty() {
         true => None,
-        false => Some(Dataset::new(dataset.dataframe.clone().lazy().with_columns(texts).collect()?, "")),
+        false => {
+            let mut exprs: Exprs = crate::preprocess::identity(dataset);
+            exprs.extend(texts);
+            Some(crate::preprocess::apply(dataset, &exprs)?)
+        }
     };
     let dataset: &Dataset = read.as_ref().unwrap_or(dataset);
-    let (mut nan, mut floats): (bool, Vec<Expr>) = (false, Vec::new());
+    let (mut nan, mut floats): (bool, Exprs) = (false, Exprs::new());
     for name in dataset.columns() {
-        let stats: &NumericStats = dataset.try_numeric_stats(&name)?;
-        // Polars' min and max skip NaN and keep ±inf.
-        if stats.min.is_infinite() || stats.max.is_infinite() {
-            return Err(PreprocessError::Infinite { transformer, column: name });
-        }
         let info = dataset.try_column_info(&name)?;
+        // A number column without stats was checked for ±inf above (`numbers_finite`: floats
+        // by one query, text read as numbers too; whole numbers hold none), and `learn` reads
+        // its numbers once. A column with stats, or no number column (its error), reads them.
+        if info.stats.get().is_some() || !info.dtype.is_numeric() {
+            let stats: &NumericStats = dataset.try_numeric_stats(&name)?;
+            // Polars' min and max skip NaN and keep ±inf.
+            if stats.min.is_infinite() || stats.max.is_infinite() {
+                return Err(PreprocessError::Infinite { transformer, column: name });
+            }
+        }
         nan |= info.missing_count > info.null_count;
         if dataset.column(&name)?.dtype().is_float() {
-            floats.push(col(&name).fill_nan(lit(NULL).cast(DataType::Float64)));
+            floats.insert(name.clone(), col(&name).fill_nan(lit(NULL).cast(DataType::Float64)));
         }
     }
     if !nan {
         return Ok(read);
     }
-    let frame: DataFrame = dataset.dataframe.clone().lazy().with_columns(floats).collect()?;
-    Ok(Some(Dataset::new(frame, "")))
+    let mut exprs: Exprs = crate::preprocess::identity(dataset);
+    exprs.extend(floats);
+    Ok(Some(crate::preprocess::apply(dataset, &exprs)?))
 }
 
 fn learn(
@@ -67,10 +79,10 @@ fn learn(
     let mut first: IndexMap<String, f64> = IndexMap::new();
     let mut second: IndexMap<String, f64> = IndexMap::new();
     for column in dataset.columns() {
-        let stats: &NumericStats = dataset.try_numeric_stats(&column)?;
+        let stats: NumericStats = dataset.try_spread(&column)?;
         let nulls: usize = dataset.try_column_info(&column)?.missing_count;
         let n: f64 = (dataset.metadata.height - nulls) as f64;
-        let (a, b): (f64, f64) = f(stats, n);
+        let (a, b): (f64, f64) = f(&stats, n);
         first.insert(column.clone(), a);
         second.insert(column, b);
     }
@@ -79,9 +91,44 @@ fn learn(
 
 /// A learned map read back from JSON, where serde_json wrote NaN (a column with no number)
 /// as `null`.
-fn nan_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, f64>, D::Error> {
-    let map: IndexMap<String, Option<f64>> = serde::Deserialize::deserialize(d)?;
-    Ok(map.into_iter().map(|(k, v)| (k, v.unwrap_or(f64::NAN))).collect())
+/// A learned map whose values may be ±inf (MinMax's `scale_` beside its halves, RobustScaler's
+/// past f64::MAX) or NaN: written as "inf" / "-inf" / "nan", since serde_json writes `null`,
+/// which read back as NaN. `null` of an older file still reads as NaN.
+mod nan_map {
+    use indexmap::IndexMap;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Number {
+        Plain(f64),
+        Text(String),
+        Null(()),
+    }
+
+    pub(super) fn serialize<S: Serializer>(map: &IndexMap<String, f64>, s: S) -> Result<S::Ok, S::Error> {
+        let text = |v: f64| match v.is_finite() {
+            true => Number::Plain(v),
+            false => Number::Text(if v.is_nan() { "nan".into() } else if v > 0.0 { "inf".into() } else { "-inf".into() }),
+        };
+        map.iter().map(|(k, v)| (k, text(*v))).collect::<IndexMap<&String, Number>>().serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<IndexMap<String, f64>, D::Error> {
+        let map: IndexMap<String, Number> = Deserialize::deserialize(d)?;
+        map.into_iter()
+            .map(|(k, v)| match v {
+                Number::Plain(x) => Ok((k, x)),
+                Number::Null(()) => Ok((k, f64::NAN)),
+                Number::Text(t) => match t.as_str() {
+                    "nan" => Ok((k, f64::NAN)),
+                    "inf" => Ok((k, f64::INFINITY)),
+                    "-inf" => Ok((k, f64::NEG_INFINITY)),
+                    _ => Err(serde::de::Error::custom(format!("a number, \"inf\", \"-inf\" or \"nan\", not \"{t}\""))),
+                },
+            })
+            .collect()
+    }
 }
 
 /// `f(column, x)` for every input `x` (cast to `Float64`); `None` means `fit` never saw it.
@@ -155,11 +202,11 @@ pub struct StandardScaler {
     with_mean: bool,
     with_std: bool,
     /// Column to its mean, learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub mean_: IndexMap<String, f64>,
     /// Column to its population std (1 for a constant column, or with `with_std(false)`; NaN
     /// for a column with no number), learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -212,7 +259,12 @@ impl Transform for StandardScaler {
             // the range first.
             let std: f64 = match n == 1.0 {
                 true => 0.0,
-                false if stats.variance.is_finite() && !(stats.variance == 0.0 && stats.std > 0.0) => (stats.variance * (n - 1.0) / n).sqrt(),
+                // The ratio first only where the product overflows (±8e153 six times), so every
+                // other scale keeps its bits.
+                false if stats.variance.is_finite() && !(stats.variance == 0.0 && stats.std > 0.0) => match stats.variance * (n - 1.0) {
+                    wide if wide.is_finite() => (wide / n).sqrt(),
+                    _ => (stats.variance * ((n - 1.0) / n)).sqrt(),
+                },
                 false => stats.std * ((n - 1.0) / n).sqrt(),
             };
             // scikit-learn's `_is_constant_feature`: a variance within rounding of 0 is 0, so
@@ -244,11 +296,23 @@ impl Transform for StandardScaler {
             // scale ([0, 1e-310, 2e-310] gave [-inf, NaN, inf]): both sides times 2^600 (exact).
             let up: f64 = if scale.abs() < 1e-250 { 2f64.powi(600) } else { 1.0 };
             Some(match up == 1.0 {
-                true => (x - lit(center)) / lit(scale),
+                true => centred(x, center, scale),
                 false => ((x - lit(center)) * lit(up)) / lit(scale * up),
             })
         })
     }
+}
+
+/// (x − center) / scale, where a row whose x − center passes f64::MAX (-1.5e308 less a mean
+/// of 5e307) takes the halves, which are exact there, so its finite answer is not ±inf. That
+/// needs |center| ≥ 2^970 (f64::MAX is 2^1024 − 2^971), so any other column skips the test.
+fn centred(x: Expr, center: f64, scale: f64) -> Expr {
+    let plain: Expr = (x.clone() - lit(center)) / lit(scale);
+    if center.abs() < 1e290 {
+        return plain;
+    }
+    let over: Expr = (x.clone() - lit(center)).abs().eq(lit(f64::INFINITY)).and(x.clone().abs().lt(lit(f64::INFINITY)));
+    when(over).then((x * lit(0.5) - lit(center * 0.5)) / lit(scale * 0.5)).otherwise(plain)
 }
 
 /// Maps each column's min and max to `feature_range` (0 to 1 by default), like scikit-learn.
@@ -276,10 +340,10 @@ pub struct MinMaxScaler {
     range: (f64, f64),
     clip: bool,
     /// Column to `feature_range.0 - data_min × scale_`, learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub min_: IndexMap<String, f64>,
     /// Column to `(feature_range.1 - feature_range.0) / (data_max - data_min)`, learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
     /// Column to half its `scale_` and half its `min_`, for the columns whose own overflow
     /// (a range of 1 to [-1e308, 1e308]); the output is twice `x · scale + min` of these.
@@ -367,7 +431,9 @@ impl Transform for MinMaxScaler {
             halved.borrow_mut().push((!own).then(|| {
                 let scale_half: f64 = if half < floor { hl } else { hl * 0.5 / half };
                 let halves: (f64, f64) = (scale_half, low * 0.5 - stats.min * scale_half);
-                match (halves.0 != 0.0 || hl == 0.0) && halves.1.is_finite() {
+                // x · scale_half itself must stay finite: 2 · 1e308 for a range of ±1e308.
+                let products: bool = (stats.max * scale_half).is_finite() && (stats.min * scale_half).is_finite();
+                match (halves.0 != 0.0 || hl == 0.0) && halves.1.is_finite() && products {
                     true => Ok(halves),
                     false => Err((stats.min, if half < floor { 0.5 } else { half })),
                 }
@@ -435,10 +501,10 @@ impl Transform for MinMaxScaler {
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MaxAbsScaler {
     /// Column to its largest absolute value, learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub max_abs_: IndexMap<String, f64>,
     /// `max_abs_`, with 1 in place of 0.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
 }
 
@@ -507,12 +573,18 @@ pub struct RobustScaler {
     quantile_range: (f64, f64),
     unit_variance: bool,
     /// Column to its median (0 with `with_centering(false)`), learned by `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub center_: IndexMap<String, f64>,
     /// Column to its quantile range (1 below 10 ε, or with `with_scaling(false)`), learned by
     /// `fit`.
-    #[serde(deserialize_with = "nan_map")]
+    #[serde(with = "nan_map")]
     pub scale_: IndexMap<String, f64>,
+    /// Column to half its quantile range, for the columns whose `scale_` passes f64::MAX
+    /// (quartiles of ±1.7e308, or a narrow `unit_variance` range): the output is
+    /// (x/2 − center/2) / this times the normal range of `unit_variance` (1 without it). A
+    /// scaler saved before 2026-12-20 (later) stored this divided by that range already.
+    #[serde(default, with = "nan_map")]
+    halves: IndexMap<String, f64>,
 }
 
 impl Default for RobustScaler {
@@ -524,11 +596,19 @@ impl Default for RobustScaler {
             unit_variance: false,
             center_: IndexMap::new(),
             scale_: IndexMap::new(),
+            halves: IndexMap::new(),
         }
     }
 }
 
 impl RobustScaler {
+    /// The normal range that `unit_variance` divides the scale by; 1 without it (or with
+    /// scaling off: no scale to adjust, whatever the range).
+    fn adjust(&self) -> f64 {
+        let (q_min, q_max): (f64, f64) = self.quantile_range;
+        if self.unit_variance && self.with_scaling { normal_ppf(q_max / 100.0) - normal_ppf(q_min / 100.0) } else { 1.0 }
+    }
+
     /// A scaler on the median and the interquartile range.
     pub fn new() -> Self {
         Self::default()
@@ -585,12 +665,7 @@ impl Transform for RobustScaler {
         // Another range: each column's two quantiles, numpy's linear ones as the cached
         // quartiles are (Polars' of [-1e308, 1e308] spanned inf, and gave inf for both).
         let custom: bool = !cached && self.with_scaling;
-        // Scaling off: no scale to adjust, whatever the range.
-        let adjust: f64 = if self.unit_variance && self.with_scaling {
-            normal_ppf(q_max / 100.0) - normal_ppf(q_min / 100.0)
-        } else {
-            1.0
-        };
+        let adjust: f64 = self.adjust();
         // The normal quantiles of 0 % and 100 % are ±inf: a scale of 0, and inf and NaN out
         // (in scikit-learn too).
         if !adjust.is_finite() {
@@ -602,22 +677,29 @@ impl Transform for RobustScaler {
         }
         self.center_.clear();
         self.scale_.clear();
+        self.halves.clear();
         for name in dataset.columns() {
             let stats: &NumericStats = dataset.try_numeric_stats(&name)?;
-            let range: f64 = match custom {
-                _ if !self.with_scaling => 1.0,
-                false => stats.quantile_75 - stats.quantile_25,
+            let (low, high): (f64, f64) = match custom {
+                _ if !self.with_scaling => (0.0, 1.0),
+                false => (stats.quantile_25, stats.quantile_75),
                 true => {
                     let column: Column = dataset.column(&name)?.cast(&DataType::Float64)?;
                     let mut values: Vec<f64> = column.f64()?.iter().flatten().filter(|v| !v.is_nan()).collect();
-                    NumericStats::quantile(&mut values, q_max / 100.0) - NumericStats::quantile(&mut values, q_min / 100.0)
+                    (NumericStats::quantile(&mut values, q_min / 100.0), NumericStats::quantile(&mut values, q_max / 100.0))
                 }
             };
+            let range: f64 = high - low;
             let scale: f64 = if self.with_scaling {
                 nonzero(range) / adjust
             } else {
                 1.0
             };
+            // The scale overflows (a range past f64::MAX, or divided by a narrow normal range):
+            // the half range, with the normal range kept apart until the end.
+            if scale.is_infinite() && low.is_finite() && high.is_finite() {
+                self.halves.insert(name.clone(), high * 0.5 - low * 0.5);
+            }
             let center: f64 = if self.with_centering {
                 stats.median
             } else {
@@ -631,7 +713,16 @@ impl Transform for RobustScaler {
 
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
         each(inputs, "RobustScaler", |name, x| {
-            Some((x - lit(*self.center_.get(name)?)) / lit(*self.scale_.get(name)?))
+            let center: f64 = *self.center_.get(name)?;
+            Some(match self.halves.get(name) {
+                // Polars divides by a product with the inverse, subnormal past 4.5e307: both
+                // sides go down by 2^10 first, as in MinMaxScaler.
+                Some(half) => {
+                    let down: f64 = if *half > 1e300 { 2f64.powi(-10) } else { 1.0 };
+                    ((x * lit(0.5) - lit(center * 0.5)) * lit(down)) / lit(half * down) * lit(self.adjust())
+                }
+                None => centred(x, center, *self.scale_.get(name)?),
+            })
         })
     }
 }
@@ -915,5 +1006,98 @@ mod tests {
     #[should_panic(expected = "feature_range = '(-inf, 1)' is not valid")]
     fn an_infinite_feature_range_panics_at_the_setter() {
         let _ = MinMaxScaler::new().feature_range(f64::NEG_INFINITY, 1.0);
+    }
+}
+
+/// The fits that need only the mean, spread, min or max compute those alone on a table with
+/// no stats, and store nothing.
+#[cfg(test)]
+mod spread_tests {
+    use std::sync::Arc;
+
+    use indexmap::IndexMap;
+    use polars::prelude::{DataFrame, df};
+
+    use super::{MaxAbsScaler, MinMaxScaler, StandardScaler};
+    use crate::{
+        dataset::Dataset,
+        metadata::{Metadata, dataset::{DatasetCache, info::ColumnInfo}, plot::PlotCache},
+        preprocess::{PreprocessError, SimpleImputer, Transform},
+    };
+
+    /// `frame` with each column's dtype and null counts but no stats, as a transform's output.
+    fn stats_free(frame: DataFrame) -> Dataset {
+        let columns: IndexMap<String, Arc<ColumnInfo>> =
+            frame.columns().iter().map(|c| (c.name().to_string(), Arc::new(ColumnInfo::new(c)))).collect();
+        let metadata: Metadata = Metadata {
+            filepath: None,
+            height: frame.height(),
+            width: frame.width(),
+            dataset_cache: DatasetCache::new(columns),
+            plot_cache: PlotCache::default(),
+        };
+        Dataset { dataframe: frame, metadata }
+    }
+
+    /// NaN (the fit's copy without it), a null, a wide range and text of numbers.
+    fn frame() -> DataFrame {
+        df!(
+            "a" => [1.5, 2.0, f64::NAN, 7e14, 7e14 + 1.0],
+            "b" => [Some(1i64), None, Some(3), Some(4), Some(40)],
+            "t" => ["1.5", "2", "3", "4", "5e3"],
+        )
+        .unwrap()
+    }
+
+    fn bits(map: &IndexMap<String, f64>) -> Vec<(String, u64)> {
+        map.iter().map(|(k, v)| (k.clone(), v.to_bits())).collect()
+    }
+
+    fn untouched(ds: &Dataset) {
+        for (name, info) in &ds.metadata.dataset_cache.columns {
+            assert!(info.stats.get().is_none(), "{name} got stats");
+        }
+    }
+
+    #[test]
+    fn scalers_learn_the_same_without_stats_and_store_none() {
+        let (cached, free): (Dataset, Dataset) = (Dataset::new(frame(), ""), stats_free(frame()));
+        let fit = |ds: &Dataset| {
+            let mut s: StandardScaler = StandardScaler::new();
+            s.try_fit(ds).unwrap();
+            let mut m: MinMaxScaler = MinMaxScaler::new();
+            m.try_fit(ds).unwrap();
+            let mut x: MaxAbsScaler = MaxAbsScaler::new();
+            x.try_fit(ds).unwrap();
+            [bits(&s.mean_), bits(&s.scale_), bits(&m.min_), bits(&m.scale_), bits(&x.max_abs_), bits(&x.scale_)]
+        };
+        assert_eq!(fit(&free), fit(&cached));
+        untouched(&free);
+    }
+
+    #[test]
+    fn the_imputer_mean_is_the_same_without_stats_and_stores_none() {
+        let numbers = || frame().drop("t").unwrap();
+        let (cached, free): (Dataset, Dataset) = (Dataset::new(numbers(), ""), stats_free(numbers()));
+        let fit = |ds: &Dataset| {
+            let mut imputer: SimpleImputer = SimpleImputer::new();
+            imputer.try_fit(ds).unwrap();
+            imputer.statistics_
+        };
+        assert_eq!(fit(&free), fit(&cached));
+        untouched(&free);
+    }
+
+    #[test]
+    fn infinity_is_still_refused_without_stats() {
+        let infinite = || df!("ok" => [1.0, 2.0], "x" => [1.0, f64::INFINITY], "y" => [f64::NEG_INFINITY, 0.0]).unwrap();
+        for ds in [stats_free(infinite()), Dataset::new(infinite(), "")] {
+            let column = |e: PreprocessError| match e {
+                PreprocessError::Infinite { column, .. } => column,
+                other => panic!("{other}"),
+            };
+            assert_eq!(column(StandardScaler::new().try_fit(&ds).unwrap_err()), "x");
+            assert_eq!(column(SimpleImputer::new().try_fit(&ds).unwrap_err()), "x");
+        }
     }
 }

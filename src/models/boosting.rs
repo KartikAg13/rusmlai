@@ -579,9 +579,16 @@ impl Loss<'_> {
                 false => ((1.0 - q) * (s - y), 1.0 - q, 1.0),
             },
             Loss::XgbAbsolute(_) => {
-                let (r, delta): (f32, f32) = (s as f32 - y as f32, scale as f32);
+                let (r, delta): (f32, f32) = (residual32(s, y), scale as f32);
                 let norm: f32 = delta.hypot(r);
-                let curvature: f32 = if norm > 0.0 { delta / norm } else { 1.0 };
+                // Past float32 (3e38 against -3e38) the norm in f64: inf / inf was NaN.
+                let curvature: f32 = if norm.is_infinite() {
+                    (f64::from(delta) / f64::from(delta).hypot(f64::from(r))) as f32
+                } else if norm > 0.0 {
+                    delta / norm
+                } else {
+                    1.0
+                };
                 ((s - y).abs(), f64::from(r * curvature), f64::from(curvature))
             }
             Loss::XgbQuantile(_, q) => {
@@ -589,7 +596,7 @@ impl Loss<'_> {
                 if scale <= 0.0 {
                     return (loss, 0.0, 0.0);
                 }
-                let (r, scale): (f32, f32) = (s as f32 - y as f32, scale as f32);
+                let (r, scale): (f32, f32) = (residual32(s, y), scale as f32);
                 // A subnormal scale times 0.04 is 0 in float32: x is then ±inf, or 0 at r = 0
                 // (0 / 0 was NaN, and every prediction with it).
                 let unit: f32 = 0.04 * scale;
@@ -609,8 +616,10 @@ impl Loss<'_> {
             Loss::Tweedie(_, rho) => {
                 let (a, b): (f64, f64) = (((1.0 - rho) * s).exp(), ((2.0 - rho) * s).exp());
                 // At power 1 the y term divides by 0: its limit, up to a constant, is Poisson's.
-                let loss: f64 = if *rho == 1.0 { b - y * s } else { -y * a / (1.0 - rho) + b / (2.0 - rho) };
-                (loss, -y * a + b, -y * (1.0 - rho) * a + (2.0 - rho) * b)
+                // y · a is 0 at y = 0, where a = inf (s far below 0) gave 0 · inf = NaN.
+                let ya: f64 = times(y, a);
+                let loss: f64 = if *rho == 1.0 { b - y * s } else { -ya / (1.0 - rho) + b / (2.0 - rho) };
+                (loss, -ya + b, -(1.0 - rho) * ya + (2.0 - rho) * b)
             }
             Loss::Huber(_, alpha) => {
                 let r: f64 = s - y;
@@ -687,8 +696,8 @@ impl Loss<'_> {
                         let (p, softplus): (f64, f64) = logistic(scores[row]);
                         let hit: f64 = f64::from(y[row]);
                         let w: f64 = weight(row) * labels[y[row] as usize];
-                        *g = (w * (p - hit)) as f32;
-                        *h = (w * floored(p * (1.0 - p), rules)) as f32;
+                        *g = within32(w * (p - hit));
+                        *h = within32(w * floored(p * (1.0 - p), rules));
                         // XGBoost's and LightGBM's metrics weigh the rows, not the classes of
                         // `scale_pos_weight` / `is_unbalance`, which only the gradients see.
                         if measure {
@@ -731,14 +740,14 @@ impl Loss<'_> {
                         let (loss, gradient, hessian): (f64, f64, f64) = self.point(y[row], scores[row], rules, scale);
                         let w: f64 = weight(row);
                         // Within float32: a log link past exp(88) (a gamma leaf far below the
-                        // mean) gave ±inf, and every later leaf -inf / inf = NaN.
-                        let narrow = |v: f64| v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
-                        *g = narrow(w * gradient);
+                        // mean) gave ±inf, and every later leaf -inf / inf = NaN. A row of
+                        // weight 0 (out of the bag) adds 0, not 0 · inf.
+                        *g = within32(times(w, gradient));
                         if let Some(h) = h.as_deref_mut() {
-                            h[i] = narrow(w * hessian);
+                            h[i] = within32(times(w, hessian));
                         }
                         if measure {
-                            add(&mut sums, row, w * loss);
+                            add(&mut sums, row, times(w, loss));
                         }
                     }
                     sums
@@ -759,8 +768,8 @@ impl Loss<'_> {
                 g.par_iter_mut().zip(h.par_iter_mut()).enumerate().for_each(|(class, (g, h))| {
                     for (row, (g, h)) in g.iter_mut().zip(h.iter_mut()).enumerate() {
                         let (p, w): (f64, f64) = (shares[row * k + class], weight(row));
-                        *g = (w * (p - f64::from(y[row] as usize == class))) as f32;
-                        *h = (w * floored(factor * p * (1.0 - p), rules)) as f32;
+                        *g = within32(w * (p - f64::from(y[row] as usize == class)));
+                        *h = within32(w * floored(factor * p * (1.0 - p), rules));
                     }
                 })
             });
@@ -777,7 +786,7 @@ impl Loss<'_> {
 fn xgb_scale(rows: impl Iterator<Item = (f64, f64, f64)>) -> f64 {
     let (mut sum, mut total): (f64, f64) = (0.0, 0.0);
     for (y, s, w) in rows {
-        sum += w * f64::from((s as f32 - y as f32).abs().sqrt());
+        sum += w * f64::from(residual32(s, y).abs().sqrt());
         total += w;
     }
     if total <= 0.0 {
@@ -785,6 +794,23 @@ fn xgb_scale(rows: impl Iterator<Item = (f64, f64, f64)>) -> f64 {
     }
     let root: f64 = sum / total;
     f64::from((root * root) as f32)
+}
+
+/// `v` within float32's range, as float32.
+fn within32(v: f64) -> f32 {
+    v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+}
+
+/// `w · v`, 0 at w = 0 whatever v is (0 · inf is NaN).
+fn times(w: f64, v: f64) -> f64 {
+    if w == 0.0 { 0.0 } else { w * v }
+}
+
+/// score − y in float32, as XGBoost has it, or the f64 difference within float32 where that
+/// overflows (3e38 − (−3e38)).
+fn residual32(s: f64, y: f64) -> f32 {
+    let r: f32 = s as f32 - y as f32;
+    if r.is_finite() { r } else { within32(s - y) }
 }
 
 /// A class hessian, at least 1e-16 in XGBoost (`fmaxf(h, eps)`).
@@ -2492,6 +2518,19 @@ mod tests {
             let first: Dataset = Dataset::new(data.dataframe().slice(0, 4), "");
             assert_close(&first_values(model.predict(&first)), &want, 1e-6);
         }
+    }
+
+    #[test]
+    fn a_tie_between_a_number_and_a_category_goes_to_the_category() {
+        // scikit-learn puts categorical features first, so of two features that split the
+        // rows alike it takes the category: HistGradientBoostingRegressor(max_iter=1) on
+        // x = [0]*20 + [1]*20, c = ["a"]*20 + ["b"]*20 splits its root on c (gain 10.0).
+        let x: Vec<f64> = (0..40).map(|i| f64::from(u8::from(i >= 20))).collect();
+        let c: Vec<&str> = (0..40).map(|i| if i < 20 { "a" } else { "b" }).collect();
+        let ds: Dataset = Dataset::new(polars::df!("x" => &x, "c" => c, "y" => &x).unwrap(), "");
+        let mut model = HistGradientBoostingRegressor::new().max_iter(1);
+        model.fit(&ds, "y");
+        assert_eq!((model.estimators_[0].feature()[0], model.estimators_[0].is_categorical()[0]), (1, 1));
     }
 
     #[test]

@@ -77,6 +77,7 @@ impl std::fmt::Debug for BinCache {
 /// assert_eq!(stats.median, 2.0);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ColumnInfo {
     /// The column's Polars dtype.
     pub dtype: DataType,
@@ -89,6 +90,9 @@ pub struct ColumnInfo {
     /// What the column is for, set with the stats, carried over to the two sides of a split,
     /// or chosen by [`Dataset::set_role`](crate::dataset::Dataset::set_role). Empty: a feature.
     pub(crate) role: OnceLock<ColumnRole>,
+    /// The role was chosen with `set_role`, not detected: a rename keeps it whatever the new
+    /// name would give.
+    pub(crate) chosen: bool,
     /// The column in buckets, once a tree model made them.
     pub(crate) bins: BinCache,
 }
@@ -102,6 +106,7 @@ impl ColumnInfo {
             missing_count: missing(column),
             stats: OnceLock::new(),
             role: OnceLock::new(),
+            chosen: false,
             bins: BinCache::default(),
         }
     }
@@ -125,6 +130,12 @@ impl ColumnInfo {
     /// What the column is for; a column whose stats were never computed is a feature.
     pub fn role(&self) -> ColumnRole {
         self.role.get().copied().unwrap_or(ColumnRole::Feature)
+    }
+
+    /// This info with the role of `parent` (another table's column of the same name), chosen
+    /// by hand or not.
+    pub(crate) fn with_role_of(self, parent: &ColumnInfo) -> ColumnInfo {
+        ColumnInfo { chosen: parent.chosen, ..self.with_role(parent.role.get().copied()) }
     }
 
     /// This info with `role`, whatever it had.

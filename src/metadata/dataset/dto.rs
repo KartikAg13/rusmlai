@@ -22,8 +22,12 @@ use crate::metadata::dataset::{info::ColumnInfo, role::ColumnRole, stats::Column
 /// version 9 (2026-12-17) takes the median of [inf, inf] as inf, and the std of [0, 5e-324] as
 /// more than 0 (x − min is halved only past 1e300); version 10 (2026-12-18) takes a quantile
 /// between an infinite and a finite value as the infinite one ([-inf, 0] has the median -inf),
-/// and reads a CSV that starts with a byte order mark, or a quote after spaces, as pandas does.
-pub const STATS_VERSION: u32 = 10;
+/// and reads a CSV that starts with a byte order mark, or a quote after spaces, as pandas does;
+/// version 11 (2026-12-18) reads a quote inside an unquoted field as text, and a CSV column of
+/// missing values only as float64, as pandas does; version 12 (2026-12-20) ends a CSV line at a
+/// lone `\r` and reads `"a"b` as `ab`, as pandas does; version 13 (2026-12-20, later) skips a
+/// blank line after a byte order mark, and `to_csv` writes no stats for a lone blank header.
+pub const STATS_VERSION: u32 = 13;
 
 /// The `{stem}.json` file.
 #[derive(Serialize, Deserialize)]
@@ -74,6 +78,7 @@ impl From<ColumnInfoDTO> for ColumnInfo {
             missing_count: dto.missing_count,
             stats: dto.stats.map_or_else(OnceLock::new, OnceLock::from),
             role: dto.role.map_or_else(OnceLock::new, OnceLock::from),
+            chosen: false,
             bins: Default::default(),
         }
     }

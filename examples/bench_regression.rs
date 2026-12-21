@@ -6,7 +6,7 @@
 //!
 //! A first fit (the "cold" fit), then 5 more fits if it took under 20 s, else 3, each on a freshly
 //! read table (`BENCH_REPEATS` overrides the count; 0 is a smoke test) (so no fit reuses the buckets of the one before, as scikit-learn bins every fit) and
-//! each followed by a predict of the test rows. Settings are rusmlai's defaults, which are the
+//! each followed by separately timed `predict` and `score` calls on the test rows. Settings are rusmlai's defaults, which are the
 //! libraries' defaults, with the same exceptions as the Python side: 10 trees in the forests and
 //! no early stopping in `HistGradientBoostingRegressor`.
 
@@ -35,8 +35,10 @@ fn bench<M: Regressor + Clone>(template: M, name: &str) -> Value {
     let test: Dataset = table(name, "test");
     let mut fits: Vec<f64> = Vec::new();
     let mut predicts: Vec<f64> = Vec::new();
+    let mut scores: Vec<f64> = Vec::new();
     let mut repeats: usize = 0;
     let mut prediction: Option<Series> = None;
+    let mut r2: f64 = f64::NAN;
     let mut model: M = template.clone();
     while fits.len() <= repeats {
         let train: Dataset = table(name, "train");
@@ -47,6 +49,9 @@ fn bench<M: Regressor + Clone>(template: M, name: &str) -> Value {
         let start: Instant = Instant::now();
         prediction = Some(model.predict(&test));
         predicts.push(start.elapsed().as_secs_f64());
+        let start: Instant = Instant::now();
+        r2 = model.score(&test, TARGET);
+        scores.push(start.elapsed().as_secs_f64());
         if fits.len() == 1 {
             repeats = std::env::var("BENCH_REPEATS").ok().and_then(|n| n.parse().ok()).unwrap_or(if fits[0] < 20.0 { 5 } else { 3 });
         }
@@ -69,9 +74,11 @@ fn bench<M: Regressor + Clone>(template: M, name: &str) -> Value {
         "cold_fit_seconds": fits[0],
         "fit_seconds": median(&fits),
         "predict_seconds": median(&predicts),
+        "score_seconds": median(&scores),
         "fits": fits,
         "predicts": predicts,
-        "r2": model.score(&test, TARGET),
+        "scores": scores,
+        "r2": r2,
         "rmse": root_mean_squared_error(&truth, prediction.as_ref().unwrap()),
         "params": model.params(),
         "versions": {"rusmlai": env!("CARGO_PKG_VERSION")},
@@ -79,6 +86,7 @@ fn bench<M: Regressor + Clone>(template: M, name: &str) -> Value {
 }
 
 fn main() {
+    set_cache(false);
     let args: Vec<String> = std::env::args().collect();
     let (name, out): (&str, &str) = (&args[1], &args[2]);
     let mut result: Value = match name {

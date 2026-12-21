@@ -6,8 +6,7 @@ use rusmlai::prelude::*;
 const DIAGNOSIS: &[(&str, &str)] = &[("Presence", "#D1495B"), ("Absence", "#00798C")];
 
 fn main() {
-    let dataset: Dataset =
-        read_csv("/home/kartikag234/Documents/rusmlai/tests/fixtures/s6e2/train.csv");
+    let dataset: Dataset = read_csv(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/s6e2/train.csv"));
     dataset.metadata(&[]);
     dataset.head(5);
     dataset.describe();

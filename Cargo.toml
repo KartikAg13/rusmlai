@@ -17,7 +17,13 @@ keywords = [
 ]
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", ".cargo/", ".claude/"]
+# Only `students` runs on a tracked file: the other examples need local Kaggle files or `site/`.
+exclude = [
+    "site/", "bench-python/", "benches/", ".cargo/", ".claude/",
+    "examples/bench_classification.rs", "examples/bench_regression.rs", "examples/journal_mockup.rs",
+    "examples/s6e1.rs", "examples/s6e2.rs", "examples/showdown.rs", "examples/showdown_hgb.rs",
+    "examples/site_charts.rs",
+]
 
 [dependencies.comfy-table]
 version = "8.0"
@@ -53,6 +59,10 @@ features = ['serde']
 # rolling_* and round, and the str methods (with regex; `strings` fails to build without
 # `rolling_window`, which links the polars-time crate it needs). `dtype-u8` / `dtype-u16`: the
 # codes of the category columns `cut` makes, so `to_physical()` (pandas' `.cat.codes`) works.
+# `dtype-i8` / `dtype-i16` / `dtype-decimal`: Parquet files with such columns (pandas, pyarrow
+# and DuckDB write them; without the feature Polars panics on a decimal column).
+# The temporal `dtype-*`: `rolling_window` gives polars-core those types but not polars-expr,
+# whose group_by on a date, datetime, duration or time key then hit `unreachable!()`.
 [dependencies.polars]
 version = "0.55.2"
 default-features = false
@@ -62,6 +72,13 @@ features = [
     "csv",
     "cum_agg",
     "cutqcut",
+    "dtype-date",
+    "dtype-datetime",
+    "dtype-decimal",
+    "dtype-duration",
+    "dtype-i16",
+    "dtype-i8",
+    "dtype-time",
     "dtype-u16",
     "dtype-u8",
     "fmt_no_tty",
@@ -152,7 +169,6 @@ debug = false
 bench = false
 
 [profile.dev]
-split-debuginfo = "unpacked"
 # PNG charts: unoptimized, drawing and encoding take most of a second per chart. Only crates
 # outside Polars' tree, so this never rebuilds Polars.
 package.fdeflate.opt-level = 3
@@ -214,4 +230,8 @@ harness = false
 
 [[bench]]
 name = "persist"
+harness = false
+
+[[bench]]
+name = "coverage"
 harness = false

@@ -272,7 +272,11 @@ impl SimpleImputer {
                 })
                 .collect();
             marked = apply(dataset, &exprs)?;
-            marked.try_fill_stats()?;
+            // One pass for the stats "median" and "most_frequent" read; "mean" computes its
+            // five numbers alone (`try_spread`), and "constant" reads none.
+            if !matches!(self.strategy.as_str(), "mean" | "constant") {
+                marked.try_fill_stats()?;
+            }
             &marked
         } else {
             dataset
@@ -309,8 +313,11 @@ impl SimpleImputer {
                 // scikit-learn: 0 for an all-missing number column; a text column stays missing.
                 _ if empty && dtype.is_string() => lit(polars::prelude::NULL).cast(DataType::String),
                 _ if empty => zero,
-                "mean" => lit(dataset.try_numeric_stats(&column)?.mean),
+                "mean" => lit(dataset.try_spread(&column)?.mean),
                 "median" => lit(dataset.try_numeric_stats(&column)?.median),
+                // Only text reads the cached mode: any other column's stats would be computed
+                // here for nothing (a number column's in full, then refused).
+                "most_frequent" if !dtype.is_string() => mode(dataset, &column)?,
                 "most_frequent" => match dataset.try_categorical_stats(&column) {
                     // The cache names categories as text, which is the value itself only in a
                     // text column: a true/false, date or numeric column needs its own dtype.
@@ -422,22 +429,28 @@ impl Transform for SimpleImputer {
         Ok(())
     }
 
-    /// A column with no nulls in `dataset` is left as it is, so it keeps its cached stats.
-    fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
-        all_fitted(dataset, &self.fitted_columns())?;
-        let mut outputs: Exprs = self.exprs(&identity(dataset))?;
-        // Infinity is refused as in `fit` (scikit-learn: "Input X contains infinity").
-        no_infinity(dataset, &outputs, "SimpleImputer", false)?;
-        self.check_input(dataset, &self.statistics_.keys().cloned().collect::<Vec<String>>())?;
+    /// A column with no nulls in `dataset` is left as it is (an integer past 2^53 is not
+    /// rounded through a float fill).
+    fn exprs_on(&self, dataset: &Dataset, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
+        let mut outputs: Exprs = self.exprs(inputs)?;
         for (name, expr) in &mut outputs {
-            if self.statistics_.contains_key(name) {
+            if let (true, Some(input)) = (self.statistics_.contains_key(name), inputs.get(name)) {
                 let info = dataset.try_column_info(name)?;
                 if info.null_count == 0 && !self.may_hold(name, info) {
-                    *expr = col(name.as_str());
+                    *expr = input.clone();
                 }
             }
         }
-        apply(dataset, &outputs)
+        Ok(outputs)
+    }
+
+    /// A column with no nulls in `dataset` is left as it is, so it keeps its cached stats.
+    fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
+        all_fitted(dataset, &self.fitted_columns())?;
+        // Infinity is refused as in `fit` (scikit-learn: "Input X contains infinity").
+        no_infinity(dataset, &self.exprs(&identity(dataset))?, "SimpleImputer", false)?;
+        self.check_input(dataset, &self.statistics_.keys().cloned().collect::<Vec<String>>())?;
+        apply(dataset, &self.exprs_on(dataset, &identity(dataset))?)
     }
 }
 
@@ -481,6 +494,43 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    /// `frame` with dtypes and null counts but no stats, as a transform's output.
+    fn stats_free(frame: polars::prelude::DataFrame) -> Dataset {
+        use std::sync::Arc;
+        let columns: indexmap::IndexMap<String, Arc<crate::metadata::dataset::info::ColumnInfo>> = (frame.columns().iter())
+            .map(|c| (c.name().to_string(), Arc::new(crate::metadata::dataset::info::ColumnInfo::new(c))))
+            .collect();
+        let metadata = crate::metadata::Metadata {
+            filepath: None,
+            height: frame.height(),
+            width: frame.width(),
+            dataset_cache: crate::metadata::dataset::DatasetCache::new(columns),
+            plot_cache: crate::metadata::plot::PlotCache::default(),
+        };
+        Dataset::from_parts(frame, metadata)
+    }
+
+    #[test]
+    fn most_frequent_of_numbers_computes_no_stats_and_learns_the_same() {
+        let frame: polars::prelude::DataFrame = df!(
+            "x" => [Some(2.0), Some(2.0), None, Some(5.0)],
+            "n" => [Some(7i64), None, Some(1), Some(1)],
+            "b" => [Some(true), Some(false), None, Some(false)],
+            "s" => [Some("u"), Some("v"), Some("v"), None]
+        )
+        .unwrap();
+        let fit = |ds: &Dataset| {
+            let mut imputer: SimpleImputer = SimpleImputer::new().strategy("most_frequent");
+            imputer.try_fit(ds).unwrap();
+            format!("{:?}", imputer.statistics_)
+        };
+        let free: Dataset = stats_free(frame.clone());
+        assert_eq!(fit(&free), fit(&Dataset::new(frame, "")));
+        for c in ["x", "n", "b"] {
+            assert!(free.try_column_info(c).unwrap().stats.get().is_none(), "{c}");
+        }
+    }
 
     #[test]
     fn a_missing_value_marks_only_the_columns_that_can_hold_it() {

@@ -11,7 +11,7 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -248,32 +248,37 @@ impl ModelCache {
     }
 
     /// Appends one line, creating the file, then rewrites the journal so it shows the new
-    /// line. A failure is only a warning: the model is fitted either way.
-    fn append(&self, entry: &Entry) {
+    /// line; false when the line was not written. A failure is only a warning: the model is
+    /// fitted either way.
+    fn append(&self, entry: &Entry) -> bool {
         let written: io::Result<()> = serde_json::to_string(entry)
             .map_err(io::Error::from)
             .and_then(|line| {
                 fs::create_dir_all(self.path.parent().unwrap_or(Path::new(".")))?;
                 let mut file = no_symlink(OpenOptions::new().create(true).read(true).append(true))
                     .open(&self.path)?;
-                // A line cut by a crash has no newline: start a fresh one, so this record is
-                // not glued to the broken one and lost with it.
-                let mut last: [u8; 1] = *b"\n";
-                if file.metadata()?.len() > 0 {
-                    file.seek(SeekFrom::End(-1))?;
-                    file.read_exact(&mut last)?;
-                }
-                let start: &str = if last[0] == b'\n' { "" } else { "\n" };
-                file.write_all(format!("{start}{line}\n").as_bytes())
+                crate::metadata::utils::append_line(&mut file, &line)
             });
         if let Err(e) = written {
-            return warn(format_args!(
+            warn(format_args!(
                 "could not update {}: {e}",
                 self.path.display()
             ));
+            return false;
         }
         print_saved(&self.path);
         if let Err(e) = journal::write(self) {
+            warn(format_args!("the journal was not updated: {e}"));
+        }
+        true
+    }
+
+    /// Writes the journal when its page is gone (deleted beside a run's weights): a fit that
+    /// appends no line would otherwise leave it missing.
+    fn journal_if_missing(&self) {
+        if !cache_path(&self.csv, crate::metadata::constants::JOURNAL).exists()
+            && let Err(e) = journal::write(self)
+        {
             warn(format_args!("the journal was not updated: {e}"));
         }
     }
@@ -415,8 +420,9 @@ fn column_hash(column: &Column) -> Result<u64, ModelError> {
     Ok(hash)
 }
 
-/// A hash of the whole table: column names and values, in order. One column per task on the
-/// Polars pool.
+/// A hash of the whole table: column names and values, rows in order. Columns in any order
+/// hash alike (a model reads them by name, so `[b, a, y]` scores the rows `[a, b, y]` trained
+/// on). One column per task on the Polars pool.
 // ponytail: still one extra pass over the data (`benches/models.rs`, `cache_miss` against the
 // plain fit). Fold it into `DesignMatrix`'s checking pass if that bench shows it matters.
 pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
@@ -427,14 +433,13 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
             .map(column_hash)
             .collect::<Result<_, _>>()
     })?;
-    let mut hash: u64 = 0;
-    for (column, value) in columns.iter().zip(hashes) {
-        for byte in column.name().as_bytes() {
-            hash = mix(hash, u64::from(*byte));
-        }
-        hash = mix(hash, value);
-    }
-    Ok(format!("{hash:016x}"))
+    let mut named: Vec<u64> = columns
+        .iter()
+        .zip(hashes)
+        .map(|(column, value)| mix(column.name().bytes().fold(0, |h, b| mix(h, u64::from(b))), value))
+        .collect();
+    named.sort_unstable();
+    Ok(format!("{:016x}", named.into_iter().fold(0, mix)))
 }
 
 /// Bumped when a fit learns something else from the same settings and data (a fixed solver, a
@@ -451,8 +456,13 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
 /// RidgeCV's "gram" mode, boosting losses and quantiles past f64::MAX, Extra Trees' draws on ±1.5e308.
 /// 9 (2026-12-18): logistic Newton's start test with the decrement, RidgeCV's gram mode on
 /// K + 11ᵀ, a forest's out-of-bag sums less the offset, boosting gradients clamped to float32,
-/// CatBoost leaves past 1e150 dropped.
-const RUNS_VERSION: u32 = 9;
+/// CatBoost leaves past 1e150 dropped. 10 (2026-12-20): `data_hash` alike for columns in any order.
+/// 11 (2026-12-20, later): Ridge's `positive` solved exactly (an active set, not coordinate descent).
+/// 12 (2026-12-20, last): the fourth review's fixes (Ridge's active set per feature, RidgeCV's
+/// ones split off exactly, boosting rows of weight 0 and classifier gradients within float32,
+/// AdaBoost's weights scaled before float32, CatBoost's Bayesian weights, a warm positive Lasso).
+/// 13 (2026-12-21): histogram boosting gives a tie to a categorical feature, as scikit-learn.
+const RUNS_VERSION: u32 = 13;
 
 /// The key of a fit: the rusmlai version and [`RUNS_VERSION`], the model, its settings, the
 /// target and its dtype, the features, the data, and where a warm start begins. The data hash
@@ -520,11 +530,13 @@ pub(crate) fn fit<R: Model + ?Sized>(
         String::new()
     };
     let id: String = run_id(name, &params, (target, &dtype), &keyed, &data, &start);
-    if cache.find(&id).is_some()
+    let known: bool = cache.find(&id).is_some();
+    if known
         && let Some((learned, weights)) = cache.learned(&id)
         && model.try_load(learned, &weights, target).is_ok()
     {
         println!("[rusmlai] {name} loaded from {}", cache.path.display());
+        cache.journal_if_missing();
         model.set_run(Some(CachedRun { id, cache }));
         return Ok(());
     }
@@ -537,7 +549,15 @@ pub(crate) fn fit<R: Model + ?Sized>(
         model.set_run(None);
         return Ok(());
     }
-    cache.append(&Entry::Fit(FitRecord {
+    // A known run whose learned file was missing or broken trained again: its index line
+    // stays the one line, so the journal shows one card and its scores once.
+    if known {
+        cache.journal_if_missing();
+        model.set_run(Some(CachedRun { id, cache }));
+        return Ok(());
+    }
+    // No index line, no run: its scores would point at no fit.
+    let appended: bool = cache.append(&Entry::Fit(FitRecord {
         id: id.clone(),
         model: name.into(),
         params,
@@ -550,7 +570,7 @@ pub(crate) fn fit<R: Model + ?Sized>(
         fit_seconds,
         time: now(),
     }));
-    model.set_run(Some(CachedRun { id, cache }));
+    model.set_run(appended.then_some(CachedRun { id, cache }));
     Ok(())
 }
 
@@ -694,13 +714,15 @@ pub(crate) fn score<R: Model + ?Sized>(
         None => data_hash(dataset),
     };
     match data {
-        Ok(data) => run.cache.append(&Entry::Score(ScoreRecord {
-            id: run.id.clone(),
-            metrics,
-            rows: dataset.height(),
-            data,
-            time: now(),
-        })),
+        Ok(data) => {
+            run.cache.append(&Entry::Score(ScoreRecord {
+                id: run.id.clone(),
+                metrics,
+                rows: dataset.height(),
+                data,
+                time: now(),
+            }));
+        }
         Err(e) => warn(format_args!("the score was not recorded: {e}")),
     }
 }
@@ -847,12 +869,12 @@ mod tests {
         let id: String = trained.run().unwrap().id.clone();
         assert!(cache.learned_path(&id).ends_with(format!("metadata/models/{id}.json")));
         assert!(!fs::read_to_string(&cache.path).unwrap().contains("coef_"));
-        // Without that file the fit trains again, and is then a second line.
+        // Without that file the fit trains again, under its one index line.
         fs::remove_file(cache.learned_path(&id)).unwrap();
         assert!(loaded.try_load_run(&ds, "r01").unwrap_err().to_string().contains("weights file"));
         loaded.fit(&ds, "cgpa");
-        assert_eq!((cache.entries().len(), &loaded.coef_), (2, &trained.coef_));
-        fs::write(&cache.path, fs::read_to_string(&cache.path).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!((cache.entries().len(), &loaded.coef_), (1, &trained.coef_));
+        assert!(cache.learned_path(&id).exists());
 
         // Back to an older run: its settings and weights, whatever the model was built with.
         let mut plain: LinearRegression = LinearRegression::new();

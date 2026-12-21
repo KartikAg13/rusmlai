@@ -107,13 +107,19 @@ fn linear(c: &mut Criterion) {
             BatchSize::PerIteration,
         )
     });
-    // From the loaded CSV: the preprocessing fits from the cached stats, then the model.
+    // From a table with no stats: the preprocessing computes the stats it fits from, then the
+    // model, as scikit-learn's pipeline does.
+    let raw: DataFrame = ds_memory.dataframe().clone();
     g.bench_function("pipeline_fit/LinearRegression", |b| {
-        b.iter(|| {
-            let mut pipe = Pipeline::new(preprocessing(), LinearRegression::new());
-            pipe.fit(&ds_memory, TARGET);
-            black_box(pipe)
-        })
+        b.iter_batched(
+            || common::stats_free(raw.clone()),
+            |fresh| {
+                let mut pipe = Pipeline::new(preprocessing(), LinearRegression::new());
+                pipe.fit(&fresh, TARGET);
+                black_box(pipe)
+            },
+            BatchSize::SmallInput,
+        )
     });
     // The journal with 50 runs, each fitted and scored once: what every fit and score rewrites
     // after a search of 50 settings.

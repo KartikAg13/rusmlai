@@ -26,9 +26,13 @@ use crate::{
 /// One value to fill with: a number, a whole number, text or true / false.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    /// A number.
     Float(f64),
+    /// A whole number.
     Int(i64),
+    /// Text.
     Text(String),
+    /// True or false.
     Bool(bool),
 }
 
@@ -145,7 +149,7 @@ impl Dataset {
                 let info: Arc<ColumnInfo> = match (kept(name) || same(), self.metadata.dataset_cache.columns.get(name)) {
                     (true, Some(info)) if info.dtype == *c.dtype() => Arc::clone(info),
                     (false, Some(info)) if roles && info.dtype == *c.dtype() => {
-                        Arc::new(ColumnInfo::new(c).with_role(info.role.get().copied()))
+                        Arc::new(ColumnInfo::new(c).with_role_of(info))
                     }
                     _ => Arc::new(ColumnInfo::new(c)),
                 };
@@ -467,6 +471,7 @@ impl Dataset {
                 // A role that detection gives (not one set by hand) was read from the old name:
                 // the copy gets the one its new name gives, whether or not it was read before.
                 // A subset carries its parent's role without stats: they are computed here.
+                (true, Some(_)) if info.chosen => Arc::clone(info),
                 (true, Some(role)) => {
                     let stats: &crate::metadata::dataset::stats::ColumnStats = info.ensure_stats(self.column(name)?)?;
                     let (dtype, nulls, rows): (&DataType, usize, usize) = (&info.dtype, info.missing_count, self.metadata.height);
@@ -577,6 +582,18 @@ impl Dataset {
     }
 
     /// [`Dataset::drop_duplicates`], or the unknown column or `keep`.
+    ///
+    /// # Errors
+    ///
+    /// [`DatasetError::ColumnNotFound`] for a name in `subset` that is not a column, and
+    /// [`DatasetError::InvalidOption`] for a `keep` other than "first", "last" or "none".
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let ds = read_csv("tests/fixtures/data/students.csv");
+    /// let error = ds.try_drop_duplicates(&["batch"], "middle").unwrap_err();
+    /// assert!(matches!(error, DatasetError::InvalidOption { option: "keep", .. }));
+    /// ```
     pub fn try_drop_duplicates(&self, subset: &[&str], keep: &str) -> Result<Dataset, DatasetError> {
         let strategy: UniqueKeepStrategy = match keep {
             "first" => UniqueKeepStrategy::First,

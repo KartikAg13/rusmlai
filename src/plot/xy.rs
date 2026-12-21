@@ -554,7 +554,7 @@ fn xy_texts(x: &str, y: &str, hue: Option<String>) -> Texts {
 }
 
 /// Intercept and slope of y = a + b·x over all rows with a value in every one of `columns`
-/// (x, y and the hue: the rows the points come from), in one select.
+/// (x, y and the hue: the rows the points come from).
 fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Result<Option<(f64, f64, f64)>, PlotError> {
     // Cast inside each expression: a select of col(x) and col(y) fails with x = y (same name).
     let (fx, fy): (Expr, Expr) = (
@@ -566,27 +566,16 @@ fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Resul
     // From the minimum first, as `heat::pearson` does: the mean of 1e16 and 1e16 + 2 is off by
     // one, the mean of their distances from the smaller is not. Halved, which is exact.
     // Halved only past 1e300, where x − min may overflow: half of 5e-324 rounds to 0.
-    let (near, h, mean, unit) = crate::plot::heat::scaling();
-    let (dx, dy): (Expr, Expr) = (near(&fx) - mean(near(&fx)), near(&fy) - mean(near(&fy)));
-    let (sx, sy): (Expr, Expr) = (dx.clone().abs().max(), dy.clone().abs().max());
-    let (ux, uy): (Expr, Expr) = (unit(dx), unit(dy));
-    let sums: DataFrame = rows(dataset, columns)
-        .select([
-            near(&fx).max().alias("rx"), // 0 for one x value, which rounding must not turn into a slope
-            fx.clone().min().alias("x0"),
-            mean(near(&fx)).alias("mx"),
-            h(&fx).alias("hx"),
-            fy.clone().min().alias("y0"),
-            mean(near(&fy)).alias("my"),
-            h(&fy).alias("hy"),
-            sx.alias("sx"),
-            sy.alias("sy"),
-            (ux.clone() * uy).sum().alias("sxy"),
-            (ux.clone() * ux).sum().alias("sxx"),
-        ])
-        .collect()?;
-    let [rx, x0, mx, hx, y0, my, hy, sx, sy, sxy, sxx] = ["rx", "x0", "mx", "hx", "y0", "my", "hy", "sx", "sy", "sxy", "sxx"].map(|name| f64s(&sums, name).map(|v| v[0]));
-    let (rx, x0, mx, hx, y0, my, hy, sx, sy, sxy, sxx) = (rx?, x0?, mx?, hx?, y0?, my?, hy?, sx?, sy?, sxy?, sxx?);
+    // In Rust over the two columns (`heat::near_of`, `unit_of`): the expressions read min and
+    // max inside every branch, which Polars computes again for each (507 ms on S6E1).
+    let picked: DataFrame = rows(dataset, columns).select([fx.alias("x"), fy.alias("y")]).collect()?;
+    let (xs, ys): (Vec<f64>, Vec<f64>) = (f64s(&picked, "x")?, f64s(&picked, "y")?);
+    let (x0, y0): (f64, f64) = (crate::metadata::dataset::stats::extent(&xs).0, crate::metadata::dataset::stats::extent(&ys).0);
+    let ((hx, nx, mx), (hy, ny, my)) = (crate::plot::heat::near_of(&xs), crate::plot::heat::near_of(&ys));
+    let rx: f64 = crate::metadata::dataset::stats::extent(&nx).1; // 0 for one x value, which rounding must not turn into a slope
+    let (mut ux, mut uy): (Vec<f64>, Vec<f64>) = (nx.iter().map(|v| v - mx).collect(), ny.iter().map(|v| v - my).collect());
+    let (sx, sy): (f64, f64) = (crate::plot::heat::unit_of(&mut ux), crate::plot::heat::unit_of(&mut uy));
+    let (sxy, sxx): (f64, f64) = (crate::plot::heat::dot(&ux, &uy), crate::plot::heat::dot(&ux, &ux));
     if !(rx > 0.0 && sx > 0.0 && sxx > 0.0) {
         return Ok(None); // one x value: no line
     }

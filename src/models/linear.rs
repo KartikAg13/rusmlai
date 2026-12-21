@@ -180,6 +180,79 @@ impl Penalty {
     }
 }
 
+/// The exact minimum of ‖y − Xw‖² + l2·‖w‖² with w ≥ 0 (Ridge's `positive`, l2 > 0), by
+/// Lawson and Hanson's active set on A = G + l2·I, which is positive definite: coordinate
+/// descent crawls on correlated features ([0.9903, 0.9863] on two equal columns, where the
+/// answer is [0.9882, 0.9882], as scikit-learn's L-BFGS-B finds), and its stopping test can't
+/// see that. Returns the coefficients and the changes of the active set; `None` when a
+/// Cholesky fails (A not positive definite in floats) or a solve leaves the floats (inf, or a
+/// NaN that left no coefficient to drop, so the loop never ended), for coordinate descent to
+/// take over.
+fn nonnegative(g: &Mat<f64>, v: &Mat<f64>, l2: f64) -> Option<(Vec<f64>, usize)> {
+    use faer::linalg::solvers::Solve;
+    let p: usize = v.nrows();
+    let a = |i: usize, k: usize| g[(i, k)] + if i == k { l2 } else { 0.0 };
+    let (mut w, mut free, mut changes): (Vec<f64>, Vec<bool>, usize) = (vec![0.0; p], vec![false; p], 0);
+    // Coefficients whose gradient proved rounding at this w: not tried again until w moves.
+    let mut rejected: Vec<bool> = vec![false; p];
+    let solve = |free: &[bool]| -> Option<Vec<f64>> {
+        let on: Vec<usize> = (0..p).filter(|j| free[*j]).collect();
+        let sub: Mat<f64> = Mat::from_fn(on.len(), on.len(), |i, k| a(on[i], on[k]));
+        let mut z: Mat<f64> = Mat::from_fn(on.len(), 1, |i, _| v[(on[i], 0)]);
+        sub.llt(Side::Lower).ok()?.solve_in_place(z.as_mut());
+        let mut full: Vec<f64> = vec![0.0; p];
+        on.iter().enumerate().for_each(|(i, j)| full[*j] = z[(i, 0)]);
+        full.iter().all(|z| z.is_finite()).then_some(full)
+    };
+    // Each change adds or drops one coefficient; 3p + 30 bounds a solve that cycles in floats.
+    for _ in 0..3 * p + 30 {
+        // A gradient below the rounding of its own terms is 0: one floor per feature, so a
+        // feature of 1 beside one of 1e13 still enters.
+        let gradient = |j: usize| {
+            let (sum, size): (f64, f64) = (0..p).fold((0.0, v[(j, 0)].abs()), |(s, m), k| (s + a(j, k) * w[k], m + (a(j, k) * w[k]).abs()));
+            (v[(j, 0)] - sum, size * 1e-12)
+        };
+        let Some((enter, _)) = (0..p).filter(|j| !free[*j]).filter(|j| !rejected[*j]).map(|j| (j, gradient(j))).filter(|(_, (d, floor))| *d > *floor).max_by(|x, y| x.1.0.total_cmp(&y.1.0)) else {
+            return Some((w, changes));
+        };
+        free[enter] = true;
+        changes += 1;
+        let mut first: bool = true;
+        loop {
+            let z: Vec<f64> = solve(&free)?;
+            if (0..p).all(|j| !free[j] || z[j] > 0.0) {
+                (w, rejected) = (z, vec![false; p]);
+                break;
+            }
+            // The coefficient that just entered does not grow: its gradient was rounding, and
+            // another may still enter.
+            if first && z[enter] <= 0.0 {
+                (free[enter], rejected[enter]) = (false, true);
+                break;
+            }
+            first = false;
+            // Walk from w toward z until the first coefficient reaches 0, and drop it (by
+            // name, so a step rounded short still drops one and the loop ends).
+            let (block, step): (usize, f64) = (0..p)
+                .filter(|j| free[*j] && z[*j] <= 0.0)
+                .map(|j| (j, if w[j] > 0.0 { w[j] / (w[j] - z[j]) } else { 0.0 }))
+                .fold((p, f64::INFINITY), |m, x| if x.1 < m.1 { x } else { m });
+            if block == p {
+                return None; // nothing to drop: the walk would not move
+            }
+            rejected = vec![false; p];
+            for j in 0..p {
+                w[j] += step * (z[j] - w[j]);
+                if free[j] && (j == block || w[j] <= 0.0) {
+                    (free[j], w[j]) = (false, 0.0);
+                    changes += 1;
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Coordinate descent on G = XᵀX and v = Xᵀy, from `w`, as scikit-learn's
 /// `enet_coordinate_descent_gram` (without its screening, which only skips work). Returns the
 /// coefficients, the number of rounds, the duality gap and the objective after each round
@@ -471,9 +544,19 @@ fn fit_linear(
         l2: alpha * (1.0 - e.l1_ratio) * rows,
         positive: e.positive,
     };
-    let solved: Solved = if e.descent() {
+    let exact: Option<(Vec<f64>, usize)> = match penalty.positive && penalty.l1 == 0.0 && penalty.l2 > 0.0 {
+        true => nonnegative(&g, &v, penalty.l2),
+        false => None,
+    };
+    let solved: Solved = if let Some((coef, changes)) = exact {
+        let gw: Vec<f64> = (0..coef.len()).map(|i| coef.iter().enumerate().map(|(k, wk)| g[(i, k)] * wk).sum()).collect();
+        let loss: f64 = penalty.objective(&coef, &gw, &v, matrix.y_norm2(y_mean));
+        Solved { coef, n_iter: Some(changes), losses: Some(vec![loss / (2.0 * rows)]), ..Solved::default() }
+    } else if e.descent() {
         let start: Vec<f64> = if e.warm_start && seen == matrix.names {
-            start.to_vec()
+            // A start from before `positive(true)` may hold negative weights, which the gap
+            // test of round 0 then kept.
+            start.iter().map(|w| if penalty.positive { w.max(0.0) } else { *w }).collect()
         } else {
             vec![0.0; matrix.names.len()]
         };
@@ -1057,7 +1140,8 @@ fn gcv_errors(dataset: &Dataset, target: &str, alphas: &[f64], fit_intercept: bo
     // Per alpha: 1 / (λₖ + α) and Uᵀv / (λₖ + α).
     let inverse: Vec<Vec<f64>> = alphas.iter().map(|a| lambda.iter().map(|l| 1.0 / (l + a)).collect()).collect();
     let size: usize = crate::models::design::CHUNK.min(n.max(1));
-    let parts = matrix.fold(
+    let mut total: Vec<f64> = vec![0.0; alphas.len()];
+    matrix.fold_each(
         &x_means,
         false,
         || (vec![0.0; alphas.len()], Mat::<f64>::zeros(size, p)),
@@ -1079,11 +1163,8 @@ fn gcv_errors(dataset: &Dataset, target: &str, alphas: &[f64], fit_intercept: bo
                 }
             }
         },
+        |(errors, _)| total.iter_mut().zip(errors).for_each(|(t, e)| *t += e),
     );
-    let mut total: Vec<f64> = vec![0.0; alphas.len()];
-    for (errors, _) in parts {
-        total.iter_mut().zip(errors).for_each(|(t, e)| *t += e);
-    }
     Ok(total.into_iter().map(|t| t / n as f64).collect())
 }
 
@@ -1101,25 +1182,42 @@ fn gram_gcv_errors(matrix: &DesignMatrix, x_means: &[f64], y_mean: f64, alphas: 
             }
         }
     }
-    // scikit-learn's `_eigen_decompose_gram`: with an intercept, K + 11ᵀ, whose eigenvector
-    // of the ones (eigenvalue n) stands apart from the null space of the centered rows. Picked
-    // from that null space (rank below n − 1, repeated columns), it took some of the ones'
-    // direction with it.
-    let mut k: Mat<f64> = Mat::from_fn(n, n, |_, _| if fit_intercept { 1.0 } else { 0.0 });
-    faer::linalg::matmul::matmul(k.as_mut(), faer::Accum::Add, x.as_ref(), x.transpose(), 1.0, faer::Par::Seq);
-    let eigen = k.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
-    let (q, lambda) = (eigen.U(), eigen.S().column_vector());
+    // scikit-learn's `_eigen_decompose_gram` takes K + 11ᵀ and finds the ones' direction as
+    // the eigenvector nearest it, which fails where K also has the eigenvalue n (the two mix)
+    // or where 1 is below K's rounding. The centered rows are orthogonal to the ones, so here
+    // P (a reflection of e1 onto 1/√n) splits that direction off exactly: column 0 of Q is
+    // 1/√n, which no alpha shrinks (w = 0 there), and the rest are the eigenvectors of K on
+    // the other n − 1 directions.
+    let mut k: Mat<f64> = Mat::zeros(n, n);
+    matmul(k.as_mut(), Accum::Replace, x.as_ref(), x.transpose(), 1.0, Par::Seq);
+    let (q, lambda, ones): (Mat<f64>, Vec<f64>, Option<usize>) = if fit_intercept && n == 1 {
+        (Mat::from_fn(1, 1, |_, _| 1.0), vec![0.0], Some(0)) // the ones alone
+    } else if fit_intercept {
+        let root: f64 = (n as f64).sqrt();
+        let u: Vec<f64> = (0..n).map(|i| f64::from(u8::from(i == 0)) - 1.0 / root).collect();
+        let uu: f64 = u.iter().map(|v| v * v).sum();
+        let reflect: Mat<f64> = Mat::from_fn(n, n, |i, j| f64::from(u8::from(i == j)) - 2.0 * u[i] * u[j] / uu);
+        let mut half: Mat<f64> = Mat::zeros(n, n);
+        matmul(half.as_mut(), Accum::Replace, k.as_ref(), reflect.as_ref(), 1.0, Par::Seq);
+        let mut b: Mat<f64> = Mat::zeros(n, n);
+        matmul(b.as_mut(), Accum::Replace, reflect.as_ref(), half.as_ref(), 1.0, Par::Seq);
+        let eigen = b.as_ref().submatrix(1, 1, n - 1, n - 1).to_owned().self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+        let mut q: Mat<f64> = Mat::zeros(n, n);
+        (0..n).for_each(|i| q[(i, 0)] = reflect[(i, 0)]);
+        matmul(q.as_mut().submatrix_mut(0, 1, n, n - 1), Accum::Replace, reflect.as_ref().submatrix(0, 1, n, n - 1), eigen.U(), 1.0, Par::Seq);
+        let lambda: Vec<f64> = std::iter::once(0.0).chain((0..n - 1).map(|m| eigen.S().column_vector()[m])).collect();
+        (q, lambda, Some(0))
+    } else {
+        let eigen = k.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+        let lambda: Vec<f64> = (0..n).map(|m| eigen.S().column_vector()[m]).collect();
+        (eigen.U().to_owned(), lambda, None)
+    };
     let y: Vec<f64> = matrix.y().iter().map(|v| v - y_mean).collect();
     let qty: Vec<f64> = (0..n).map(|m| (0..n).map(|i| q[(i, m)] * y[i]).sum()).collect();
-    // The ones' direction is the intercept's, which no alpha shrinks (scikit-learn's
-    // `_find_smallest_angle`, then w = 0 there).
-    let ones: Option<usize> = fit_intercept
-        .then(|| (0..n).map(|m| ((0..n).map(|i| q[(i, m)]).sum::<f64>().abs(), m)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, m)| m))
-        .flatten();
     Ok(alphas
         .iter()
         .map(|a| {
-            let d: Vec<f64> = (0..n).map(|m| if Some(m) == ones { 0.0 } else { 1.0 / (lambda[m] + a) }).collect();
+            let d: Vec<f64> = (0..n).map(|m| if Some(m) == ones { 0.0 } else { 1.0 / (lambda[m].max(0.0) + a) }).collect();
             let errors: f64 = (0..n)
                 .map(|i| {
                     let c: f64 = (0..n).map(|m| q[(i, m)] * d[m] * qty[m]).sum();
@@ -1430,7 +1528,8 @@ fn fit_ridge_classifier(
         };
         (sums, Mat::<f64>::zeros(size, p))
     };
-    let parts = matrix.fold(&offset, false, zero, |(sums, scaled), start, part| {
+    let mut all: ClassSums = zero().0;
+    let block = |(sums, scaled): &mut (ClassSums, Mat<f64>), start: usize, part: MatRef<'_, f64>| {
         let len: usize = part.nrows();
         let w: Vec<f64> = (start..start + len).map(weight).collect();
         for (i, wi) in w.iter().enumerate() {
@@ -1441,16 +1540,18 @@ fn fit_ridge_classifier(
             let (values, out) = (col(part, j), &mut scaled.col_as_slice_mut(j)[..len]);
             for i in 0..len {
                 let wx: f64 = w[i] * values[i];
-                out[i] = w[i].sqrt() * values[i];
+                if weighted {
+                    out[i] = w[i].sqrt() * values[i];
+                }
                 sums.x[j] += wx;
                 sums.class_x[y[start + i] as usize][j] += wx;
             }
         }
-        let rows = scaled.as_ref().subrows(0, len);
+        // Every weight 1: √1 · x is x, so the block itself, not a copy (the same bits).
+        let rows = if weighted { scaled.as_ref().subrows(0, len) } else { part };
         matmul(sums.gram.as_mut(), Accum::Add, rows.transpose(), rows, 1.0, Par::Seq);
-    });
-    let mut all: ClassSums = zero().0;
-    for (part, _) in parts {
+    };
+    matrix.fold_each(&offset, false, zero, block, |(part, _)| {
         all.total += part.total;
         all.gram += part.gram;
         all.x.iter_mut().zip(&part.x).for_each(|(a, b)| *a += b);
@@ -1458,7 +1559,7 @@ fn fit_ridge_classifier(
         for (a, b) in all.class_x.iter_mut().zip(&part.class_x) {
             a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
         }
-    }
+    });
     if all.total <= 0.0 {
         return Err(ModelError::InvalidSetting {
             setting: "sample_weight",
@@ -1792,6 +1893,17 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_nonnegative_solve_past_the_floats_gives_way_to_coordinate_descent() {
+        // A Cholesky of 1e-300 works, but 1e300 over it is inf: no coefficient of inf.
+        let (g, v): (Mat<f64>, Mat<f64>) = (Mat::from_fn(1, 1, |_, _| 1e-300), Mat::from_fn(1, 1, |_, _| 1e300));
+        assert!(nonnegative(&g, &v, 1e-308).is_none());
+        // Two such features, one of them pushed below 0: the solve still leaves the floats.
+        let g: Mat<f64> = Mat::from_fn(2, 2, |i, k| if i == k { 1e-300 } else { 0.0 });
+        let v: Mat<f64> = Mat::from_fn(2, 1, |i, _| if i == 0 { -1e300 } else { 1e300 });
+        assert!(nonnegative(&g, &v, 1e-308).is_none());
+    }
+
     /// 8 rows; `a` and `b` are one-hot columns of one category column, so a + b = 1.
     fn data() -> Dataset {
         Dataset::new(
@@ -2054,6 +2166,22 @@ mod tests {
                 assert!((a - b).abs() < 1e-12, "{got:?}, want {want:?}");
             }
         }
+    }
+
+    #[test]
+    fn ridge_classifier_without_weights_skips_the_copy_and_keeps_the_bits() {
+        // 5,000 rows: two chunks of the Gram fold. Without an intercept the weights of 1 take the
+        // copy (√1 · x) and no weights the block itself: the same Gram, so the same bits.
+        let n: usize = 5000;
+        let x1: Vec<f64> = (0..n).map(|i| ((i * 7919) % 1000) as f64 / 37.0).collect();
+        let x2: Vec<f64> = (0..n).map(|i| ((i * 104_729) % 997) as f64 / 11.0 - 40.0).collect();
+        let y: Vec<&str> = (0..n).map(|i| ["a", "b", "c"][(i * 31 + i / 7) % 3]).collect();
+        let ds: Dataset = Dataset::new(df!("x1" => x1, "x2" => x2, "y" => y).unwrap(), "");
+        let (mut plain, mut ones) = (RidgeClassifier::new().fit_intercept(false), RidgeClassifier::new().fit_intercept(false));
+        plain.try_train(&ds, "y").unwrap();
+        ones.try_train_weighted(&ds, "y", &vec![1.0; n]).unwrap().unwrap();
+        let bits = |m: &RidgeClassifier| m.coef_.iter().flatten().map(|v| v.to_bits()).collect::<Vec<u64>>();
+        assert_eq!(bits(&plain), bits(&ones));
     }
 
     #[test]

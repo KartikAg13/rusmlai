@@ -16,8 +16,9 @@ reads the very same rows and columns:
   (pandas `category` for scikit-learn, XGBoost and LightGBM; `cat_features` for CatBoost).
 
 `run` times one model: a first fit (the "cold" fit, also a warm-up), then 5 more fits if the first
-took under 20 s, else 3 (`BENCH_REPEATS` overrides it; 0 is a smoke test), each followed by a predict of the test rows. It writes the medians, the
-test R² and RMSE and the settings to OUT as JSON. One thread is `n_jobs=1` / `thread_count=1` with
+took under 20 s, else 3 (`BENCH_REPEATS` overrides it; 0 is a smoke test). Each fit is followed by
+separately timed `predict` and `score` calls on the test rows. The JSON records the times, test R²,
+RMSE and settings. One thread is `n_jobs=1` / `thread_count=1` with
 BLAS and OpenMP limited to 1 (`threadpool_limits`); all cores is `n_jobs=-1` / `thread_count=-1`.
 Settings are each library's defaults, except: `random_state=42` everywhere (rusmlai's default),
 10 trees in `RandomForestRegressor` and `ExtraTreesRegressor` (100 full trees of scikit-learn do not
@@ -146,7 +147,8 @@ def load(name: str, part: str) -> tuple[pd.DataFrame, pd.Series]:
     y: pd.Series = table.pop(TARGET)
     if INPUT[name] == "text" and name != "CatBoostRegressor":
         for c in TEXT:
-            table[c] = pd.Categorical(table[c], categories=sorted(table[c].unique()))
+            # The train file's categories on both parts, so a code means one category in each.
+            table[c] = pd.Categorical(table[c], categories=sorted(pd.read_parquet(DATA / f"{INPUT[name]}_train.parquet", columns=[c])[c].unique()))
     return table, y
 
 
@@ -161,6 +163,7 @@ def run(name: str, threads: str, out: str) -> None:
     template = make(name, jobs)
     fits: list[float] = []
     predicts: list[float] = []
+    scores: list[float] = []
     repeats: int = 0
     prediction = None
     while len(fits) <= repeats:
@@ -171,6 +174,9 @@ def run(name: str, threads: str, out: str) -> None:
         start = time.perf_counter()
         prediction = model.predict(xt)
         predicts.append(time.perf_counter() - start)
+        start = time.perf_counter()
+        model.score(xt, yt)
+        scores.append(time.perf_counter() - start)
         if len(fits) == 1:
             repeats = int(os.environ.get("BENCH_REPEATS", 5 if fits[0] < 20 else 3))
         print(f"{name} [{threads}] fit {fits[-1]:.3f} s, predict {predicts[-1]:.3f} s", file=sys.stderr)
@@ -187,8 +193,10 @@ def run(name: str, threads: str, out: str) -> None:
         "cold_fit_seconds": fits[0],
         "fit_seconds": float(np.median(fits[1:] or fits)),
         "predict_seconds": float(np.median(predicts[1:] or predicts)),
+        "score_seconds": float(np.median(scores[1:] or scores)),
         "fits": fits,
         "predicts": predicts,
+        "scores": scores,
         "r2": float(r2_score(yt, prediction)),
         "rmse": float(root_mean_squared_error(yt, prediction)),
         "params": {k: repr(v) for k, v in template.get_params(deep=False).items()},

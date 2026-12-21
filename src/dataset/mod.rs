@@ -76,6 +76,7 @@ const BINS: i64 = 256;
 /// ```
 pub struct Dataset {
     pub(crate) dataframe: DataFrame,
+    /// The column stats and the chart cache.
     pub metadata: Metadata,
 }
 
@@ -364,7 +365,7 @@ impl Dataset {
     ///
     /// [`DatasetError::ColumnNotFound`] when there is no such column.
     pub fn try_set_role(&mut self, column: &str, role: ColumnRole) -> Result<(), DatasetError> {
-        let info: ColumnInfo = self.try_column_info(column)?.with_role(Some(role));
+        let info: ColumnInfo = ColumnInfo { chosen: true, ..self.try_column_info(column)?.with_role(Some(role)) };
         // `insert` on a key that is there keeps its place in the column order.
         self.metadata.dataset_cache.columns.insert(column.to_string(), Arc::new(info));
         Ok(())
@@ -415,20 +416,37 @@ impl Dataset {
     ///
     /// [`DatasetError::Write`] when the CSV can't be written, [`DatasetError::Polars`] when
     /// Polars fails.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let mut ds = read_csv("tests/fixtures/data/students.csv");
+    /// let path = std::env::temp_dir().join("rusmlai-doc-no-such-folder").join("out.csv");
+    /// assert!(matches!(ds.try_to_csv(&path), Err(DatasetError::Write { .. })));
+    /// ```
     pub fn try_to_csv(&mut self, path: impl AsRef<Path>) -> Result<(), DatasetError> {
         let path: &Path = path.as_ref();
         let failed = |e: &dyn std::fmt::Display| DatasetError::Write {
             path: path.display().to_string(),
             reason: e.to_string(),
         };
+        // No column is a blank line, which reads back as no table: never replace a file with it.
+        if self.dataframe.width() == 0 {
+            return Err(failed(&"the table has no columns"));
+        }
         self.try_fill_stats()?;
         let tab: bool = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
         // Polars writes no date or time type to CSV: they go out as ISO text, like pandas.
         let mut frame: DataFrame = self.dataframe.clone();
         for name in self.columns() {
             // `Dataset::column` compares names (Polars' name index can miss in a notebook).
-            if self.column(&name)?.dtype().is_temporal() {
-                let text: Column = crate::utils::as_text(self.column(&name)?)?;
+            let dtype: &DataType = self.column(&name)?.dtype();
+            if dtype.is_temporal() {
+                let mut text: Column = crate::utils::as_text(self.column(&name)?)?;
+                // A zone's time as its UTC instant, marked so pandas reads it back as that time.
+                if matches!(dtype, DataType::Datetime(_, Some(_))) {
+                    let marked: Vec<Option<String>> = text.str()?.iter().map(|v| v.map(|v| format!("{v}+00:00"))).collect();
+                    text = Column::new(name.as_str().into(), marked);
+                }
                 frame.with_column(text)?;
             }
         }
@@ -483,7 +501,7 @@ impl Dataset {
                 .map(|((_, info), back)| {
                     let kept: Arc<ColumnInfo> = match back.dtype() == &info.dtype && back.null_count() == info.null_count {
                         true => Arc::clone(info),
-                        false => Arc::new(ColumnInfo::new(back).with_role(info.role.get().copied())),
+                        false => Arc::new(ColumnInfo::new(back).with_role_of(info)),
                     };
                     (back.name().to_string(), kept)
                 })
@@ -518,7 +536,10 @@ impl Dataset {
             };
             kind && info.null_count < rows && info.missing_count == info.null_count && (self.width() > 1 || info.null_count == 0)
         };
-        rows > 0 && self.metadata.dataset_cache.columns.values().all(|info| plain(info))
+        // A lone header of spaces is a blank line, which the read skips: the first row
+        // becomes the header.
+        let blank = |name: &str| self.width() == 1 && name.trim_matches([' ', '\t']).is_empty();
+        rows > 0 && self.metadata.dataset_cache.columns.iter().all(|(name, info)| plain(info) && !blank(name))
     }
 
     /// Mean, median, std, variance, min, max and quartiles of a number column.
@@ -587,6 +608,18 @@ impl Dataset {
         }
     }
 
+    /// Mean, std, variance, min and max of a number column: its cached stats when it has them,
+    /// else only those five, computed now and not stored (median and quartiles NaN), so a fit
+    /// that needs no more makes no sorts and the cache stays whole. Errors as
+    /// [`Dataset::try_numeric_stats`]: a column that is no number gets its stats, and the error.
+    pub(crate) fn try_spread(&self, column_name: &str) -> Result<NumericStats, DatasetError> {
+        let info: &ColumnInfo = self.try_column_info(column_name)?;
+        match info.stats.get() {
+            None if info.dtype.is_numeric() => Ok(NumericStats::moments_only(self.column(column_name)?)?),
+            _ => self.try_numeric_stats(column_name).cloned(),
+        }
+    }
+
     /// Value counts, unique count, mode and entropy of a text or true/false column.
     /// (pandas: `df[col].value_counts()`)
     ///
@@ -628,6 +661,13 @@ impl Dataset {
     /// assert_eq!(name.unique_count, 11);
     /// assert!(name.categories.iter().any(|(n, _)| n == "Zoë Müller"));
     /// # Ok::<(), DatasetError>(())
+    /// ```
+    ///
+    /// Error: a number column has no categories:
+    /// ```
+    /// # use rusmlai::prelude::*;
+    /// let ds = read_csv("tests/fixtures/data/students.csv");
+    /// assert!(matches!(ds.try_categorical_stats("cgpa"), Err(DatasetError::ColumnNotCategorical { .. })));
     /// ```
     ///
     /// Python:
@@ -719,8 +759,16 @@ impl Dataset {
         };
         // Halved, which is exact, so [-1e308, 1e308] spans 1e308, not inf, and [0, 1e-15]
         // keeps its own span; a constant column: every value in bin 0.
-        let half: f64 = if hi > lo { hi * 0.5 - lo * 0.5 } else { 1.0 };
-        let bin: Expr = ((col(column).cast(DataType::Float64) * lit(0.5) - lit(lo * 0.5)) / lit(half)
+        // A span below 1e-250 ([0, 5e-324], whose half rounds to 0) goes up by 2^600 instead,
+        // exact for values that small; Polars divides by a scalar as a product with its inverse.
+        let tiny: bool = hi > lo && hi * 0.5 - lo * 0.5 < 1e-250;
+        let (scale, offset): (f64, f64) = if tiny { (2f64.powi(600), lo * 2f64.powi(600)) } else { (0.5, lo * 0.5) };
+        let half: f64 = match () {
+            _ if tiny => (hi - lo) * 2f64.powi(600),
+            _ if hi > lo => hi * 0.5 - lo * 0.5,
+            _ => 1.0,
+        };
+        let bin: Expr = ((col(column).cast(DataType::Float64) * lit(scale) - lit(offset)) / lit(half)
             * lit(BINS as f64))
         .cast(DataType::Int64);
         Ok(when(bin.clone().gt(lit(BINS - 1)))
@@ -1497,6 +1545,19 @@ pub(crate) fn existing(path: &Path) -> Result<(), DatasetError> {
     })
 }
 
+/// [`read_csv`] that returns the error instead of panicking.
+///
+/// # Errors
+///
+/// [`DatasetError::FileNotFound`] when there is no file at `path` (the message gives the
+/// absolute path and the working folder), [`DatasetError::Read`] when the file can't be read,
+/// and [`DatasetError::Polars`] when Polars can't parse it.
+///
+/// ```
+/// use rusmlai::prelude::*;
+/// let error = try_read_csv("tests/fixtures/data/no-such.csv").unwrap_err();
+/// assert!(matches!(error, DatasetError::FileNotFound { .. }));
+/// ```
 pub fn try_read_csv(path: impl AsRef<Path>) -> Result<Dataset, DatasetError> {
     let path: &Path = path.as_ref();
     existing(path)?;
@@ -1559,8 +1620,9 @@ fn csv_frame(path: &Path) -> Result<DataFrame, DatasetError> {
     // model would copy every column into one piece on every fit and predict.
     // pandas' missing values ("NA", "NULL", "None", ...) are null, not text.
     let na: Vec<polars::prelude::PlSmallStr> = read::NA_VALUES.iter().map(|v| (*v).into()).collect();
-    // A file with blank lines is read from memory without them, by every read below.
-    let kept: Option<Vec<u8>> = read::without_blank_lines(path, separator)
+    // A file with blank lines or quotes inside unquoted fields is read from memory, cleaned as
+    // pandas tokenizes it, by every read below.
+    let kept: Option<Vec<u8>> = read::cleaned_csv(path, separator)
         .map_err(|e| DatasetError::Read { what: path.display().to_string(), reason: e.to_string() })?;
     let open = |options: CsvReadOptions| -> polars::prelude::PolarsResult<DataFrame> {
         match &kept {
@@ -1630,11 +1692,16 @@ fn csv_frame(path: &Path) -> Result<DataFrame, DatasetError> {
 /// pandas reads ` 2 ` and `+2` as the number 2 (and Polars as text, for the whole column): a text
 /// column whose values, stripped of spaces, are all whole numbers or all numbers, with some
 /// padded or signed, becomes that number column. Text that holds any other value stays as it is.
+/// A column of missing values only is float64, as pandas reads it (Polars: text).
 fn padded_numbers(frame: &mut DataFrame) -> Result<(), DatasetError> {
     use polars::prelude::NamedFrom;
     let mut changes: Vec<Column> = Vec::new();
     for column in frame.columns() {
         let Ok(text) = column.str() else { continue };
+        if !column.is_empty() && column.null_count() == column.len() {
+            changes.push(column.cast(&DataType::Float64)?);
+            continue;
+        }
         // A padded value, or a sign Polars does not read (+2): pandas reads both as numbers.
         if !text.iter().flatten().any(|v| v.len() != v.trim().len() || v.starts_with('+')) {
             continue;

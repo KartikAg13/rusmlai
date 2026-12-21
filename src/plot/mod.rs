@@ -11,7 +11,7 @@
 //! `svg.rs`.
 
 pub(crate) mod bar;
-pub mod chart;
+pub(crate) mod chart;
 pub(crate) mod density;
 pub(crate) mod dist;
 pub mod error;

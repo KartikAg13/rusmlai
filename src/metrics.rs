@@ -199,7 +199,21 @@ pub(crate) fn r2(y_true: &[f64], y_pred: &[f64]) -> f64 {
     let big: f64 = f64::MAX / (4.0 * y_true.len() as f64);
     if y_true.iter().chain(y_pred).any(|v| v.is_finite() && v.abs() > big) {
         let quarter = |v: &[f64]| v.iter().map(|x| x * 0.25).collect::<Vec<f64>>();
-        return r2(&quarter(y_true), &quarter(y_pred));
+        let (t, p): (Vec<f64>, Vec<f64>) = (quarter(y_true), quarter(y_pred));
+        // Quartering flushed a subnormal target to one value: its total is below anything f64
+        // holds beside a residual past MAX / 4n (0 was the constant target's answer).
+        if t.iter().all(|v| *v == t[0]) {
+            return f64::NEG_INFINITY;
+        }
+        return r2(&t, &p);
+    }
+    // Below 2^-500 the squares lose digits or are 0 (0 and 5e-324 gave 0, not -1): every value
+    // times 2^600 first, which is exact and leaves R².
+    let finite = |v: &&f64| v.is_finite();
+    let mut values = y_true.iter().chain(y_pred).filter(finite);
+    if values.clone().any(|v| *v != 0.0) && values.all(|v| v.abs() < 2f64.powi(-500)) {
+        let up = |v: &[f64]| v.iter().map(|x| x * 2f64.powi(600)).collect::<Vec<f64>>();
+        return r2(&up(y_true), &up(y_pred));
     }
     // Deviations from the first value, then from their mean: 1e16 + 8 and 1e16 + 6 differ by
     // exactly 2, where a sum of the raw values rounds the mean by 2 (R² 0.29 for the mean).
@@ -254,6 +268,21 @@ pub fn r2_score(y_true: &Series, y_pred: &Series) -> f64 {
 ///
 /// [`ModelError::LengthMismatch`], [`ModelError::MetricNulls`], [`ModelError::NotFinite`] (NaN
 /// or infinity, as in scikit-learn) and [`ModelError::Empty`].
+///
+/// ```
+/// use rusmlai::metrics::try_r2_score;
+/// use rusmlai::polars::prelude::*;
+/// use rusmlai::prelude::ModelError;
+/// let y = Series::new("y".into(), [1.0, 2.0, 3.0]);
+/// let short = Series::new("p".into(), [1.0, 2.0]);
+/// assert!(matches!(try_r2_score(&y, &short), Err(ModelError::LengthMismatch { .. })));
+/// let gap = Series::new("p".into(), [Some(1.0), None, Some(3.0)]);
+/// assert!(matches!(try_r2_score(&y, &gap), Err(ModelError::MetricNulls { nulls: 1, .. })));
+/// let nan = Series::new("p".into(), [1.0, f64::NAN, 3.0]);
+/// assert!(matches!(try_r2_score(&y, &nan), Err(ModelError::NotFinite { .. })));
+/// let none = Series::new("y".into(), Vec::<f64>::new());
+/// assert!(matches!(try_r2_score(&none, &none), Err(ModelError::Empty)));
+/// ```
 pub fn try_r2_score(y_true: &Series, y_pred: &Series) -> Result<f64, ModelError> {
     let (y_true, y_pred) = values(y_true, y_pred)?;
     let (t, p): (&[f64], &[f64]) = (slice(&y_true)?, slice(&y_pred)?);
@@ -1076,22 +1105,22 @@ fn try_score(score: Score, y_true: &Series, y_pred: &Series, pos_label: &str, av
             let i: usize = if pos_label.is_empty() {
                 one.unwrap_or(labels.len() - 1)
             } else {
-                // Read in y_true's type, as `positive` does, so "1" finds the float label 1.0
-                // and `true` the label 1 of a number y_pred, then in the labels' type.
+                // Read in the type the labels took from both inputs first (Int64 for integers
+                // past 2^53 beside floats: read as Float64, 2^53 + 1 was 2^53), then in y_true's,
+                // so `true` finds the label 1 of a number y_pred.
                 let unknown = || ModelError::UnknownClass { class: pos_label.into(), classes: labels.clone() };
+                let labels_type: DataType = same_type(y_true, y_pred)?.0.dtype().clone();
                 // y_pred's labels too: "2" of true/false y_true and integer y_pred.
-                let typed: Series = match label_of(y_true.dtype(), pos_label)? {
+                let typed: Series = match label_of(&labels_type, pos_label)? {
                     Some(typed) => typed,
-                    None => match label_of(same_type(y_true, y_pred)?.0.dtype(), pos_label)? {
+                    None => match label_of(y_true.dtype(), pos_label)? {
                         Some(typed) => typed,
                         // `true` against integer y_true and boolean y_pred: either side's type.
                         None => label_of(y_pred.dtype(), pos_label)?.ok_or_else(unknown)?,
                     },
                 };
-                // In the type the labels took from both inputs (Int64 for integers past 2^53
-                // beside floats, where the label 0 alone would be the float 0.0). -0.0 is the
+                // In the labels' type (the label 0 alone would be the float 0.0). -0.0 is the
                 // label 0.0, as in `positive`.
-                let labels_type: DataType = same_type(y_true, y_pred)?.0.dtype().clone();
                 let typed: Series = typed.strict_cast(&labels_type).map_err(|_| unknown())?;
                 let typed: Series = crate::utils::series_as_text(&plus_zero(&typed)?)?;
                 let wanted: String = typed.str()?.get(0).unwrap_or(pos_label).into();
@@ -1165,6 +1194,18 @@ pub fn precision_score(y_true: &Series, y_pred: &Series, pos_label: &str, averag
 /// The same as [`try_r2_score`]; [`ModelError::InvalidSetting`] for another `average`, or
 /// `"binary"` with more than two labels; [`ModelError::UnknownClass`] for a `pos_label` that
 /// is in neither input.
+///
+/// ```
+/// use rusmlai::metrics::try_precision_score;
+/// use rusmlai::polars::prelude::*;
+/// use rusmlai::prelude::ModelError;
+/// let y_true = Series::new("y".into(), ["cat", "dog", "dog"]);
+/// let y_pred = Series::new("p".into(), ["cat", "cat", "dog"]);
+/// let error = try_precision_score(&y_true, &y_pred, "bird", "binary").unwrap_err();
+/// assert!(matches!(&error, ModelError::UnknownClass { class, .. } if class == "bird"));
+/// let error = try_precision_score(&y_true, &y_pred, "dog", "median").unwrap_err();
+/// assert!(matches!(error, ModelError::InvalidSetting { setting: "average", .. }));
+/// ```
 pub fn try_precision_score(y_true: &Series, y_pred: &Series, pos_label: &str, average: &str) -> Result<f64, ModelError> {
     try_score(Score::Precision, y_true, y_pred, pos_label, average)
 }

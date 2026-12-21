@@ -134,7 +134,8 @@ impl Library for XgbParams {
         share("colsample_bynode", self.colsample_bynode)?;
         let base: f64 = self.base_score.unwrap_or(0.0);
         rule(base.is_finite(), "base_score", base, "a finite number")?;
-        above_zero("scale_pos_weight", self.scale_pos_weight)?;
+        let float32: bool = (f64::from(f32::MIN_POSITIVE)..=f64::from(f32::MAX)).contains(&self.scale_pos_weight);
+        rule(float32, "scale_pos_weight", self.scale_pos_weight, "a number from 1.2e-38 to 3.4e38 (float32's), as XGBoost reads it")?;
         rule((2..=65_536).contains(&self.max_bin), "max_bin", self.max_bin, "2 to 65,536")?;
         // XGBoost parses its float settings as float32 and refuses one past its normal range
         // ("Out of range value for huber_slope"): a slope of 1e-200 made every hessian 0.

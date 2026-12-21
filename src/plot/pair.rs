@@ -125,6 +125,9 @@ impl Dataset {
             self.try_column_info(hue)?;
         }
         let numeric: Vec<String> = if columns.is_empty() {
+            // The missing stats in one parallel pass, not one column at a time below (an error
+            // leaves each column to its own call, as before).
+            let _ = self.try_fill_stats();
             let is_numeric = |c: &String| self.try_numeric_stats(c).is_ok();
             // An id against every other column draws noise.
             let identifier = |c: &String| self.try_role(c).is_ok_and(|role| role == ColumnRole::Identifier);

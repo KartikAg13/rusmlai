@@ -141,6 +141,15 @@ pub fn train_test_split(
 /// let ds = read_csv("tests/fixtures/data/students.csv");
 /// let result = try_train_test_split(&ds, 1.5, 42, "");
 /// assert!(matches!(result, Err(SplitError::TestSize { .. })));
+/// let result = try_train_test_split(&ds, 12.0, 42, ""); // 12 test rows of 12
+/// assert!(matches!(result, Err(SplitError::EmptySplit { train: 0, .. })));
+/// let result = try_train_test_split(&ds, 0.2, 42, "nope");
+/// assert!(matches!(result, Err(SplitError::Dataset(DatasetError::ColumnNotFound { .. }))));
+/// let result = try_train_test_split(&ds, 2.0, 42, "batch"); // 3 batches, 2 test rows
+/// assert!(matches!(result, Err(SplitError::TooManyClasses { .. })));
+/// let odd = Dataset::new(df!("c" => ["a", "a", "a", "b"]).unwrap(), "");
+/// let result = try_train_test_split(&odd, 0.5, 42, "c");
+/// assert!(matches!(&result, Err(SplitError::ClassTooSmall { class, .. }) if class == "b"));
 /// ```
 pub fn try_train_test_split(
     dataset: &Dataset,
@@ -296,11 +305,11 @@ pub(crate) fn take(dataset: &Dataset, rows: Vec<IdxSize>) -> Result<Dataset, Spl
         .map(|column| {
             // The role of the whole table: a sample of an id column is still an id.
             let parent = dataset.metadata.dataset_cache.columns.get(column.name().as_str());
-            let role = parent.and_then(|info| info.role.get().copied());
-            (
-                column.name().to_string(),
-                std::sync::Arc::new(ColumnInfo::new(column).with_role(role)),
-            )
+            let info: ColumnInfo = match parent {
+                Some(parent) => ColumnInfo::new(column).with_role_of(parent),
+                None => ColumnInfo::new(column),
+            };
+            (column.name().to_string(), std::sync::Arc::new(info))
         })
         .collect();
     let metadata: Metadata = Metadata {

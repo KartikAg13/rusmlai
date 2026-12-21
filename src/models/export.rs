@@ -297,6 +297,11 @@ pub(crate) fn catboost_json(m: &CatBoostModel, path: &Path) -> Result<(), ModelE
         }
         out
     };
+    // A loaded record can hold any tree: each round's must be symmetric with one shape (a
+    // deeper right side indexed past the leaves).
+    if m.trees.chunks(k).any(|round| round.iter().any(|t| t.symmetric().is_none() || levels(t) != levels(&round[0]))) {
+        return Err(unsupported("CatBoost JSON", "symmetric trees, alike within a round"));
+    }
     let mut borders: Vec<Vec<f32>> = vec![Vec::new(); m.names.len()];
     let rounds: Vec<Vec<(usize, f32)>> = m.trees.chunks(k).map(|round| levels(&round[0])).collect();
     for (f, border) in rounds.iter().flatten() {

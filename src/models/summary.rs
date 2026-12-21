@@ -126,32 +126,55 @@ fn omnibus(skew: f64, kurtosis: f64, n: f64) -> (f64, f64) {
 /// the name of the statsmodels result attribute it matches.
 #[derive(Debug, Clone)]
 pub struct OlsSummary {
+    /// The target column.
     pub dep_variable: String,
     /// The intercept first (`"const"`, when the model fits one), then the features.
     pub names: Vec<String>,
+    /// The coefficients, in the order of `names`.
     pub params: Vec<f64>,
+    /// The standard error of each coefficient.
     pub bse: Vec<f64>,
+    /// Each coefficient over its standard error.
     pub tvalues: Vec<f64>,
+    /// The two-sided p value of each t value.
     pub pvalues: Vec<f64>,
     /// The 95% interval of each coefficient.
     pub conf_int: Vec<(f64, f64)>,
+    /// The number of rows.
     pub nobs: usize,
+    /// The model's degrees of freedom: the rank, less one for the intercept.
     pub df_model: f64,
+    /// The residuals' degrees of freedom: rows less the rank.
     pub df_resid: f64,
+    /// R².
     pub rsquared: f64,
+    /// R² adjusted for the degrees of freedom.
     pub rsquared_adj: f64,
+    /// The F statistic of the whole model.
     pub fvalue: f64,
+    /// The p value of the F statistic.
     pub f_pvalue: f64,
+    /// The log likelihood.
     pub llf: f64,
+    /// Akaike's information criterion.
     pub aic: f64,
+    /// The Bayesian information criterion.
     pub bic: f64,
+    /// The omnibus test of the residuals' normality (D'Agostino).
     pub omnibus: f64,
+    /// The p value of the omnibus test.
     pub omnibus_pvalue: f64,
+    /// The Durbin-Watson statistic of the residuals.
     pub durbin_watson: f64,
+    /// The Jarque-Bera test of the residuals' normality.
     pub jarque_bera: f64,
+    /// The p value of the Jarque-Bera test.
     pub jarque_bera_pvalue: f64,
+    /// The residuals' skew.
     pub skew: f64,
+    /// The residuals' kurtosis (3 for a normal distribution).
     pub kurtosis: f64,
+    /// The condition number of the features, as statsmodels computes it.
     pub condition_number: f64,
 }
 
@@ -290,10 +313,10 @@ impl LinearRegression {
         // (XᵀX)⁺ of the centered features (statsmodels' pinv).
         let tol: f64 = self.rank_tol(); // the table counts what the fit kept
         let (inverse, rank): (Mat<f64>, usize) = pinv(&g, n, tol)?;
-        // The rank checks below compare equilibrated matrices with each other: an equilibrated
-        // rank of 2 beside the plain one of 1 (a feature near 1e8, one near 1) read as ones in
-        // the features, and the whole design's pinv then lost the constant.
-        let scaled_rank: usize = pinv(&equilibrated(g.clone()), n, tol)?.1;
+        // The checks of a constant below compare equilibrated ranks with each other: an
+        // equilibrated rank of 2 beside the plain one of 1 (a feature near 1e8, one near 1) read
+        // as ones in the features.
+        let scaled_rank: usize = pinv_scaled(&g, n, tol)?.1;
         // With no constant of ours, a constant that the features hold (a dummy of every value)
         // counts as one, as statsmodels finds it: the ones are in their span when adding them
         // as a column leaves the rank where it was.
@@ -308,18 +331,8 @@ impl LinearRegression {
                 with_ones[(p, i)] = nobs * x_means[i];
             }
             with_ones[(p, p)] = nobs;
-            pinv(&equilibrated(with_ones), n, tol)?.1 == scaled_rank
+            pinv_scaled(&with_ones, n, tol)?.1 == scaled_rank
         };
-        let ones: f64 = f64::from(constant || implicit); // statsmodels' k_constant
-        // statsmodels counts the rank, not the columns: collinear features add one.
-        let (df_model, df_resid): (f64, f64) = (rank as f64 - f64::from(implicit), n as f64 - rank as f64 - f64::from(constant));
-        if df_resid <= 0.0 {
-            return Err(ModelError::InvalidSetting {
-                setting: "summary",
-                value: format!("{n} rows for {} coefficients", rank + usize::from(constant)),
-                expected: "more rows than coefficients",
-            });
-        }
         let nobs: f64 = n as f64;
         // XᵀX of the design with its column of ones last, from the centered one.
         let size: usize = k;
@@ -341,8 +354,24 @@ impl LinearRegression {
         // the whole design, ones included, not of the centered features.
         // Only then: x and 2·x leave the ones out of their span, and the centered answer is
         // statsmodels' too, where the uncentered Gram of values near 10,000 loses a direction.
-        let ones_in_features = || -> Result<bool, ModelError> { Ok(pinv(&equilibrated(full.as_ref().submatrix(0, 0, p, p).to_owned()), n, tol)?.1 > scaled_rank) };
-        let whole: Option<Mat<f64>> = if constant && rank < p && ones_in_features()? { Some(pinv(&full, n, tol)?.0) } else { None };
+        let ones_in_features = || -> Result<bool, ModelError> { Ok(pinv_scaled(&full.as_ref().submatrix(0, 0, p, p).to_owned(), n, tol)?.1 > scaled_rank) };
+        let whole: Option<Mat<f64>> = if constant && rank < p && ones_in_features()? { Some(pinv_scaled(&full, n, tol)?.0) } else { None };
+        // Where the constant is statsmodels' (implicit, or a sum of features), the coefficients
+        // are its least-norm answer on the equilibrated design, and the table counts that
+        // design's rank: the plain one of a feature near 1e8 beside dummies dropped them, which
+        // lost the intercept, or counted df_model 0.
+        let inverse: Mat<f64> = if implicit { pinv_scaled(&g, n, tol)?.0 } else { inverse };
+        let rank: usize = if implicit || whole.is_some() { scaled_rank } else { rank };
+        let ones: f64 = f64::from(constant || implicit); // statsmodels' k_constant
+        // statsmodels counts the rank, not the columns: collinear features add one.
+        let (df_model, df_resid): (f64, f64) = (rank as f64 - f64::from(implicit), n as f64 - rank as f64 - f64::from(constant));
+        if df_resid <= 0.0 {
+            return Err(ModelError::InvalidSetting {
+                setting: "summary",
+                value: format!("{n} rows for {} coefficients", rank + usize::from(constant)),
+                expected: "more rows than coefficients",
+            });
+        }
         let (coef, intercept): (Vec<f64>, f64) = match &whole {
             Some(whole) => {
                 // Xᵀy = Xcᵀy + n·x̄·ȳ, then Σy.
@@ -437,9 +466,9 @@ impl LinearRegression {
     }
 }
 
-/// `m` scaled to a unit diagonal, D^-1/2 m D^-1/2, for a rank count only: the rank is the same,
-/// and features near 1e7 beside a column of ones no longer lose the ones' direction to the
-/// cut at tol² times the largest eigenvalue.
+/// `m` scaled to a unit diagonal, D^-1/2 m D^-1/2: the rank is the same, and features near 1e7
+/// beside a column of ones no longer lose the ones' direction to the cut at tol² times the
+/// largest eigenvalue.
 fn equilibrated(mut m: Mat<f64>) -> Mat<f64> {
     let d: Vec<f64> = (0..m.nrows()).map(|i| if m[(i, i)] > 0.0 { m[(i, i)].sqrt() } else { 1.0 }).collect();
     for i in 0..m.nrows() {
@@ -467,6 +496,42 @@ fn pinv(g: &Mat<f64>, n: usize, tol: f64) -> Result<(Mat<f64>, usize), ModelErro
         }
     }
     Ok((inverse, kept.len()))
+}
+
+/// [`pinv`] taken on the [`equilibrated`] form A = D⁻¹ g D⁻¹: on g itself a column near 1 beside one
+/// near 1e8 lost its direction (and the constant with it). G = D⁻¹ A⁺ D⁻¹ solves every
+/// consistent system, and P G P, P the projector off g's null space (D⁻¹ times A's), is the
+/// Moore-Penrose inverse, the least-norm answer statsmodels gives.
+fn pinv_scaled(g: &Mat<f64>, n: usize, tol: f64) -> Result<(Mat<f64>, usize), ModelError> {
+    let size: usize = g.nrows();
+    let d: Vec<f64> = (0..size).map(|i| if g[(i, i)] > 0.0 { g[(i, i)].sqrt() } else { 1.0 }).collect();
+    let a: Mat<f64> = equilibrated(g.clone());
+    let eigen = a.self_adjoint_eigen(Side::Lower).map_err(|_| ModelError::Solve)?;
+    let (u, s) = (eigen.U(), eigen.S().column_vector());
+    let kept: Vec<usize> = crate::models::linear::kept(&a, u, &(0..size).map(|m| s[m]).collect::<Vec<f64>>(), n.max(size), tol);
+    let inverse: Mat<f64> = Mat::from_fn(size, size, |i, j| kept.iter().map(|&m| u[(i, m)] * u[(j, m)] / s[m]).sum::<f64>() / (d[i] * d[j]));
+    // An orthonormal basis of g's null space, by Gram-Schmidt.
+    let mut null: Vec<Vec<f64>> = Vec::new();
+    for m in (0..size).filter(|m| !kept.contains(m)) {
+        let mut v: Vec<f64> = (0..size).map(|i| u[(i, m)] / d[i]).collect();
+        for b in &null {
+            let dot: f64 = v.iter().zip(b).map(|(x, y)| x * y).sum();
+            v.iter_mut().zip(b).for_each(|(x, y)| *x -= dot * y);
+        }
+        let norm: f64 = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if norm > 0.0 {
+            null.push(v.iter().map(|x| x / norm).collect());
+        }
+    }
+    if null.is_empty() {
+        return Ok((inverse, kept.len()));
+    }
+    let project: Mat<f64> = Mat::from_fn(size, size, |i, j| f64::from(u8::from(i == j)) - null.iter().map(|b| b[i] * b[j]).sum::<f64>());
+    let mut half: Mat<f64> = Mat::zeros(size, size);
+    faer::linalg::matmul::matmul(half.as_mut(), faer::Accum::Replace, inverse.as_ref(), project.as_ref(), 1.0, faer::Par::Seq);
+    let mut both: Mat<f64> = Mat::zeros(size, size);
+    faer::linalg::matmul::matmul(both.as_mut(), faer::Accum::Replace, project.as_ref(), half.as_ref(), 1.0, faer::Par::Seq);
+    Ok((both, kept.len()))
 }
 
 #[cfg(test)]

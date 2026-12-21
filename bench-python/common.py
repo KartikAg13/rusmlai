@@ -87,3 +87,46 @@ def report(name: str) -> None:
         print(f"{'total ' + group:<60} {seconds * 1000:>10.1f} ms", file=out)
     print(f"{'total without imports':<60} {(end - TIMES[0][2]) * 1000:>10.1f} ms", file=out)
     print(f"{'total with imports':<60} {(end - START) * 1000:>10.1f} ms", file=out)
+
+
+def thin_line(x, y, limit: int = 2000):
+    """rusmlai's `plot::xy::thin_line`: past `limit` points, the lowest and highest y of each of
+    `limit / 2` runs (the first of equals, in the line's order), and the line's own ends."""
+    import numpy as np
+
+    x, y = np.asarray(x), np.asarray(y)
+    if len(x) <= limit:
+        return x, y
+    k = -(-len(x) // (limit // 2))
+    keep: list[int] = []
+    for start in range(0, len(x), k):
+        run = y[start:start + k]
+        low, high = start + int(np.argmin(run)), start + int(np.argmax(run))
+        keep.append(min(low, high))
+        if low != high:
+            keep.append(max(low, high))
+    if (x[keep[0]], y[keep[0]]) != (x[0], y[0]):
+        keep.insert(0, 0)
+    if (x[keep[-1]], y[keep[-1]]) != (x[-1], y[-1]):
+        keep.append(len(x) - 1)
+    return x[keep], y[keep]
+
+
+def roc_display(y_true, score, pos_label):
+    """scikit-learn's ROC display of the curve rusmlai draws: every threshold, thinned as ours."""
+    from sklearn.metrics import RocCurveDisplay, auc, roc_curve
+
+    fpr, tpr, _ = roc_curve(y_true, score, pos_label=pos_label)
+    area = auc(fpr, tpr)
+    fpr, tpr = thin_line(fpr, tpr)
+    return RocCurveDisplay(fpr=fpr, tpr=tpr, roc_auc=area).plot()
+
+
+def pr_display(y_true, score, pos_label):
+    """scikit-learn's precision-recall display, recall ascending and thinned as ours."""
+    from sklearn.metrics import PrecisionRecallDisplay, average_precision_score, precision_recall_curve
+
+    precision, recall, _ = precision_recall_curve(y_true, score, pos_label=pos_label)
+    ap = average_precision_score(y_true, score, pos_label=pos_label)
+    recall, precision = thin_line(recall[::-1], precision[::-1])
+    return PrecisionRecallDisplay(precision=precision, recall=recall, average_precision=ap).plot()

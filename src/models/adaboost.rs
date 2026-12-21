@@ -17,7 +17,7 @@ use crate::{
         hist::{Bins, Grown, Target, feature, grow},
         logistic::softmax,
         tree::{
-            DecisionTreeClassifier, Tree, class_target, pick_classes, read_trees, row_weights,
+            DecisionTreeClassifier, Tree, class_target, pick_classes, read_trees, narrow,
             share_columns, sum_leaves,
         },
     },
@@ -258,11 +258,13 @@ impl Model for AdaBoostClassifier {
             .transpose()?;
         for round in 0..p.n_estimators {
             let growth = tree.growth(bins.names.len(), rng.next_u64());
-            let as_f32: Vec<f32> = weights.iter().map(|w| *w as f32).collect();
-            let as_f32: Vec<f32> = match &of_classes {
-                Some(of_classes) => row_weights(of_classes, y, Some(&as_f32)),
-                None => as_f32,
-            };
+            // The product in f64, then f32 (`narrow` scales it when it must): a weight of
+            // 6e-61 was 0 as f32 before the class weights, and a tree of no rows voted for a
+            // class of weight 0.
+            let as_f32: Vec<f32> = narrow(&match &of_classes {
+                Some(of_classes) => weights.iter().zip(y).map(|(w, y)| w * f64::from(of_classes[*y as usize])).collect(),
+                None => weights.clone(),
+            });
             let grown: Grown = grow(&bins, &task, &growth, Some(&as_f32), None);
             grown.tree.leaves(&columns, &mut leaves);
             let wrong: Vec<bool> = (leaves.iter().zip(y))

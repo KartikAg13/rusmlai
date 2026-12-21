@@ -338,10 +338,13 @@ impl Shape {
             z: Mat::zeros(size, m),
             prob: Mat::zeros(size, m),
             resid: Mat::zeros(size, m),
-            scaled: Mat::zeros(size, d),
-            weight: vec![0.0; size],
+            // Only the Hessian reads these: none for a line search's evaluation.
+            scaled: Mat::zeros(if hessian { size } else { 0 }, d),
+            weight: vec![0.0; if hessian { size } else { 0 }],
         };
-        let parts: Vec<Sums> = matrix.fold(&offset, self.ones, zero, |s, start, x| {
+        let (mut loss, mut grad, mut hess): (f64, Mat<f64>, Mat<f64>) =
+            (0.0, Mat::zeros(d, m), Mat::zeros(md, md));
+        let sums = |s: &mut Sums, start: usize, x: MatRef<'_, f64>| {
             let len: usize = x.nrows();
             matmul(
                 s.z.as_mut().subrows_mut(0, len),
@@ -360,7 +363,10 @@ impl Shape {
                 for i in 0..len {
                     let hit: f64 = f64::from(classes[i] == 1.0);
                     let (p, softplus): (f64, f64) = logistic(z[i]);
-                    loss += softplus - hit * z[i];
+                    // z of ±inf on its own side: inf − inf (or 0 · inf) is no number, and the
+                    // loss is −ln p of the right class, 0.
+                    let row: f64 = softplus - hit * z[i];
+                    loss += if row.is_nan() { -(if hit == 1.0 { p } else { 1.0 - p }).ln() } else { row };
                     prob[i] = p;
                     resid[i] = p - hit;
                 }
@@ -372,7 +378,8 @@ impl Shape {
                     for (k, zk) in z_row.iter_mut().enumerate() {
                         *zk = s.z[(i, k)];
                     }
-                    s.loss += softmax(&z_row, &mut p_row) - z_row[class];
+                    let row: f64 = softmax(&z_row, &mut p_row) - z_row[class];
+                    s.loss += if row.is_nan() { -p_row[class].ln() } else { row }; // inf − inf
                     for (k, pk) in p_row.iter().enumerate() {
                         s.prob[(i, k)] = *pk;
                         s.resid[(i, k)] = pk - f64::from(class == k);
@@ -417,14 +424,12 @@ impl Shape {
                     );
                 }
             }
-        });
-        let (mut loss, mut grad, mut hess): (f64, Mat<f64>, Mat<f64>) =
-            (0.0, Mat::zeros(d, m), Mat::zeros(md, md));
-        for part in parts {
+        };
+        matrix.fold_each(&offset, self.ones, zero, sums, |part: Sums| {
             loss += part.loss;
             grad += part.grad;
             hess += part.hess;
-        }
+        });
         for k in 0..if hessian { m } else { 0 } {
             for l in k + 1..m {
                 for a in 0..d {

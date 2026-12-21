@@ -137,6 +137,17 @@ impl Dataset {
     /// let result = ds.try_bar("batch", "cgpa", "", "mode");
     /// assert!(matches!(result, Err(PlotError::UnknownEstimator(name)) if name == "mode"));
     /// ```
+    ///
+    /// No x, a mean of nothing, and a std of groups of one row each:
+    /// ```
+    /// # use rusmlai::prelude::*;
+    /// use rusmlai::plot::error::PlotError;
+    ///
+    /// let ds = read_csv("tests/fixtures/data/students.csv");
+    /// assert!(matches!(ds.try_bar("", "cgpa", "", ""), Err(PlotError::EmptyX)));
+    /// assert!(matches!(ds.try_bar("batch", "", "", "mean"), Err(PlotError::EstimatorNeedsY(_))));
+    /// assert!(matches!(ds.try_bar("id", "cgpa", "", "std"), Err(PlotError::Undefined(_))));
+    /// ```
     pub fn try_bar(
         &self,
         x: &str,
@@ -356,6 +367,9 @@ impl Dataset {
     /// ```
     pub fn try_describe_bar(&self, column: &str, estimator: &str) -> Result<Figure, PlotError> {
         let (texts, labels, values): (Texts, Vec<String>, Vec<f64>) = if column.is_empty() {
+            // The missing stats in one parallel pass, not one column at a time below (an error
+            // leaves each column to its own call, as before).
+            let _ = self.try_fill_stats();
             let est: Estimator = Estimator::pick(true, estimator)?;
             let mut labels: Vec<String> = Vec::new();
             let mut values: Vec<f64> = Vec::new();
@@ -1258,6 +1272,39 @@ pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, total: f64, style: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `frame` with dtypes and null counts but no stats, as a transform's output.
+    fn stats_free(frame: polars::prelude::DataFrame) -> Dataset {
+        use std::sync::Arc;
+        let columns: indexmap::IndexMap<String, Arc<crate::metadata::dataset::info::ColumnInfo>> = (frame.columns().iter())
+            .map(|c| (c.name().to_string(), Arc::new(crate::metadata::dataset::info::ColumnInfo::new(c))))
+            .collect();
+        let metadata = crate::metadata::Metadata {
+            filepath: None,
+            height: frame.height(),
+            width: frame.width(),
+            dataset_cache: crate::metadata::dataset::DatasetCache::new(columns),
+            plot_cache: crate::metadata::plot::PlotCache::default(),
+        };
+        Dataset::from_parts(frame, metadata)
+    }
+
+    #[test]
+    fn charts_of_every_column_draw_the_same_from_one_stats_pass() {
+        let frame: polars::prelude::DataFrame = polars::df!(
+            "a" => [1.0, 4.0, 2.0, 8.0, 5.0, 7.0],
+            "k" => [3i64, 1, 4, 1, 5, 9],
+            "c" => [0.5, 0.25, 2.0, 1.0, 4.0, 3.0],
+            "t" => ["x", "y", "x", "z", "y", "x"]
+        )
+        .unwrap();
+        let draw = |ds: &Dataset| {
+            [ds.try_describe_bar("", "").unwrap().svg(), ds.try_corrplot().unwrap().svg(), ds.try_pairplot(&[], "").unwrap().svg()]
+        };
+        let free: Dataset = stats_free(frame.clone());
+        assert_eq!(draw(&free), draw(&Dataset::new(frame, "")));
+        assert!(free.metadata.dataset_cache.columns.values().all(|info| info.stats.get().is_some()));
+    }
 
     #[test]
     fn count_subtitle_reads_the_cached_counts() {

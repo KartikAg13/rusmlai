@@ -28,13 +28,15 @@ pub fn unwrap_f64(frame: &DataFrame, name: &str) -> Result<f64, MetadataError> {
 
 /// `(size in bytes, mtime in nanoseconds)` of a file, the key that decides if a cache is stale.
 /// Nanoseconds, so a rewrite of the same size within one second is still seen. A time before
-/// 1970 counts as 0.
+/// 1970 is its distance back, negated as a two's-complement `i64` (past 2^63, where no later
+/// time lands before 2262), so two such times stay apart; before 1678 it has no fingerprint,
+/// and so no cache.
 pub fn file_fingerprint(path: impl AsRef<Path>) -> io::Result<(u64, u64)> {
     let meta: Metadata = fs::metadata(path)?;
-    let mtime: u64 = meta
-        .modified()?
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos() as u64);
+    let mtime: u64 = match meta.modified()?.duration_since(UNIX_EPOCH) {
+        Ok(since) => since.as_nanos() as u64,
+        Err(before) => i64::try_from(before.duration().as_nanos()).map_err(io::Error::other)?.wrapping_neg() as u64,
+    };
     Ok((meta.len(), mtime))
 }
 
@@ -158,12 +160,25 @@ pub fn write_jsonl<T: Serialize>(
 
 /// Appends one line. Fails with `NotFound` if the file doesn't exist.
 pub fn append_jsonl<T: Serialize>(path: &Path, entry: &T) -> io::Result<()> {
-    let line: String = serde_json::to_string(entry)? + "\n";
-    no_symlink(OpenOptions::new().append(true))
-        .open(path)?
-        .write_all(line.as_bytes())?;
+    let line: String = serde_json::to_string(entry)?;
+    let mut file: fs::File = no_symlink(OpenOptions::new().read(true).append(true)).open(path)?;
+    append_line(&mut file, &line)?;
     print_saved(path);
     Ok(())
+}
+
+/// Writes `line` and a newline at the end of `file` (opened to read and append). A line cut by
+/// a crash has no newline: a fresh one starts first, so this record is not glued to the
+/// broken one and lost with it.
+pub(crate) fn append_line(file: &mut fs::File, line: &str) -> io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut last: [u8; 1] = *b"\n";
+    if file.metadata()?.len() > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+    }
+    let start: &str = if last[0] == b'\n' { "" } else { "\n" };
+    file.write_all(format!("{start}{line}\n").as_bytes())
 }
 
 /// Tells the user the full path of a file that was just created or updated.

@@ -532,6 +532,10 @@ fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
         false => (xp[j + 1] * 0.5 - xp[j] * 0.5, x * 0.5 - xp[j] * 0.5),
     };
     let slope: f64 = (fp[j + 1] - fp[j]) / gap;
+    // A subnormal gap overflows the slope (and inf − inf was NaN): the share of the gap first.
+    if slope.is_infinite() {
+        return fp[j] + (fp[j + 1] - fp[j]) * (run / gap);
+    }
     let y: f64 = slope * run + fp[j];
     if y.is_nan() {
         let y: f64 = slope * (x - xp[j + 1]) + fp[j + 1];

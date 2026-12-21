@@ -17,8 +17,10 @@ pub const PLOTS_CACHE: &str = ".plots.jsonl";
 /// minimum first); 7 since 2026-12-16 (`read_csv` skips blank lines, so a chart of a CSV that has
 /// them counts other rows); 8 since 2026-12-17 (a std estimator scaled at the ends of f64, a
 /// subnormal `hist` range split into its fine bins); 9 since 2026-12-18 (`corrplot` of values
-/// whose sum overflows or whose range is subnormal).
-pub const PLOTS_VERSION: u32 = 9;
+/// whose sum overflows or whose range is subnormal); 10 since 2026-12-20 (`read_csv` ends a line at
+/// a lone `\r`, reads `"a"b` as `ab` and a quote inside an unquoted field as text, so a chart of
+/// such a CSV counts other rows).
+pub const PLOTS_VERSION: u32 = 10;
 /// Suffix of the model cache: `{stem}.models.jsonl`, one line per fit and per score.
 pub const MODELS_CACHE: &str = ".models.jsonl";
 /// Suffix of the training journal page: `{stem}.journal.html`.

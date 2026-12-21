@@ -53,6 +53,10 @@ fn hill(c: &mut Criterion) {
             })
         });
     }
+    // The blend of a fitted climb on the same rows (2026-12-21): each kept model times its weight.
+    let mut blend = HillClimbing::new();
+    blend.fit(&ds, "y");
+    g.bench_function("predict/HillClimbing", |b| b.iter(|| black_box(blend.predict(&ds))));
     g.finish();
 }
 

@@ -144,7 +144,7 @@ impl ColumnTransformer {
             read_inputs.extend(x.keys().filter(|name| !produced.contains_key(*name)).cloned());
             for (name, mut expr) in run(add, x, self.plain_names, data)? {
                 if fitted.iter().any(|(a, n)| *a == i && *n == name) {
-                    expr = col(hidden(i, &name));
+                    expr = col(hidden(|h| inputs.contains_key(h), i, &name));
                 }
                 // With plain names, a step that rewrites an earlier output keeps its name.
                 if read_outputs.remove(&name) {
@@ -252,8 +252,9 @@ impl ColumnTransformer {
                 let base: &Dataset = work.as_ref().unwrap_or(dataset);
                 let mut frame: DataFrame = base.dataframe().clone();
                 for ((name, expr), column) in outputs.iter_mut().zip(trained.dataframe().columns()) {
-                    frame.with_column(column.clone().with_name(hidden(i, name).as_str().into()))?;
-                    *expr = col(hidden(i, name));
+                    let hidden: String = hidden(|h| inputs.contains_key(h), i, name);
+                    frame.with_column(column.clone().with_name(hidden.as_str().into()))?;
+                    *expr = col(hidden);
                     fitted.push((i, name.clone()));
                 }
                 // `reshaped` keeps the CSV's path, so a `Pipeline`'s model still finds the model cache.
@@ -280,8 +281,13 @@ fn taken_by(x: &Exprs, produced: &Exprs, taken: &mut HashSet<String>) {
 type Fitted = Vec<(usize, String)>;
 
 /// The column that holds the training rows' own output `name` of add `add` while fitting.
-fn hidden(add: usize, name: &str) -> String {
-    format!("\0fitted{add}\0{name}")
+/// Never one of the input columns (`taken`): a column of that very name passes through as itself.
+fn hidden(taken: impl Fn(&str) -> bool, add: usize, name: &str) -> String {
+    let mut hidden: String = format!("\0fitted{add}\0{name}");
+    while taken(&hidden) {
+        hidden.insert(0, '\0');
+    }
+    hidden
 }
 
 impl Transform for ColumnTransformer {
@@ -324,8 +330,12 @@ impl Transform for ColumnTransformer {
 impl ColumnTransformer {
     /// [`Transform::exprs`], with `data` to check each step's input against ([`run`]).
     fn known_plan(&self, inputs: &Exprs, data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
+        // Not fitted (fit learns at least one column): a step says so, naming itself; with no
+        // step, or steps![], nothing did, and the data passed through.
         if self.input_columns.is_empty() {
-            return self.plan_with(inputs, &[], data); // not fitted: the steps say so
+            self.plan_with(inputs, &[], data)?;
+            let column: String = inputs.keys().next().cloned().unwrap_or_default();
+            return Err(PreprocessError::NotFitted { transformer: "ColumnTransformer", column });
         }
         // The columns fit saw, like scikit-learn: `&[]` and the remainder never pick up a column
         // that only the new data has, for example the target in a test set. A column fit saw
@@ -419,14 +429,23 @@ fn reads(add: &Add, first: bool, inputs: &Exprs, produced: &Exprs, taken: &HashS
 fn run(add: &Add, x: Exprs, plain_names: bool, data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
     let mut out: Exprs = x;
     for step in &add.steps {
-        if let Some(data) = data {
-            let names: Vec<String> = out.keys().cloned().collect();
-            match out.iter().all(|(name, expr)| *expr == col(name.as_str())) {
-                true => step.check_input(data, &names)?,
-                false => step.check_input(&apply(data, &out)?, &names)?,
-            }
+        let Some(data) = data else {
+            out = step.exprs(&out)?;
+            continue;
+        };
+        let names: Vec<String> = out.keys().cloned().collect();
+        let made: Option<Dataset> = match out.iter().all(|(name, expr)| *expr == col(name.as_str())) {
+            true => None,
+            false => Some(apply(data, &out)?),
+        };
+        let seen: &Dataset = made.as_ref().unwrap_or(data);
+        step.check_input(seen, &names)?;
+        if made.is_some() {
+            // ±inf an earlier step made is refused as the step alone refuses it (the
+            // transformer's own check reads only the input columns).
+            no_infinity(seen, &step.exprs(&identity(seen))?, "ColumnTransformer", false)?;
         }
-        out = step.exprs(&out)?;
+        out = step.exprs_on(seen, &out)?;
     }
     if plain_names {
         return Ok(out);

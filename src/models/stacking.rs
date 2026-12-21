@@ -144,10 +144,12 @@ struct Stack {
     classes: Vec<String>,
     feature_names_in_: Vec<String>,
     target: Option<String>,
+    /// A `StackingClassifier`: a regressor has no classes and no class-only `stack_method`.
+    classifier: bool,
 }
 
 impl Stack {
-    fn new(final_estimator: Box<dyn AnyModel>) -> Self {
+    fn new(final_estimator: Box<dyn AnyModel>, classifier: bool) -> Self {
         Self {
             estimators: Vec::new(),
             final_estimator,
@@ -160,6 +162,7 @@ impl Stack {
             classes: Vec::new(),
             feature_names_in_: Vec::new(),
             target: None,
+            classifier,
         }
     }
 
@@ -219,7 +222,10 @@ impl Stack {
         let (columns, fitted): (Vec<Dataset>, Vec<Box<dyn AnyModel>>) = trained.into_iter().unzip();
         // The frame `meta` reads passthrough columns from, so a left-out column is not one.
         let feature_names_in_: Vec<String> = dataset.columns().into_iter().filter(|c| c != target).collect();
-        let classes: Vec<String> = label_target(dataset, target).map(|l| l.0).unwrap_or_default();
+        let classes: Vec<String> = match self.classifier {
+            true => label_target(dataset, target).map(|l| l.0).unwrap_or_default(),
+            false => Vec::new(), // an integer target of a regressor has values, not classes
+        };
         let mut meta: DataFrame = self.meta(columns, &methods, dataset, &feature_names_in_, &classes)?;
         // The target under a name no column has, so a model named like the target keeps its
         // column (scikit-learn passes y apart).
@@ -326,8 +332,12 @@ impl Stack {
                 }
                 "stack_method" => {
                     let method: String = serde_json::from_value(value.clone())?;
-                    let methods: [&str; 4] = ["auto", "predict_proba", "decision_function", "predict"];
-                    let expected: &str = "\"auto\", \"predict_proba\", \"decision_function\" or \"predict\"";
+                    // scikit-learn's StackingRegressor always predicts.
+                    let methods: &[&str] = if next.classifier { &["auto", "predict_proba", "decision_function", "predict"] } else { &["auto", "predict"] };
+                    let expected: &str = match next.classifier {
+                        true => "\"auto\", \"predict_proba\", \"decision_function\" or \"predict\"",
+                        false => "\"auto\" or \"predict\" (a regressor's models predict)",
+                    };
                     crate::models::rule(methods.contains(&method.as_str()), "stack_method", &method, expected)?;
                     next.stack_method = method;
                 }
@@ -613,7 +623,7 @@ impl StackingClassifier {
     /// A stack with no models yet and a `LogisticRegression` on top, 5 stratified folds.
     pub fn new() -> Self {
         Self {
-            stack: Stack::new(Box::new(LogisticRegression::new())),
+            stack: Stack::new(Box::new(LogisticRegression::new()), true),
             classes_: Vec::new(),
         }
     }
@@ -702,7 +712,7 @@ impl StackingRegressor {
     /// A stack with no models yet and a `RidgeCV` on top, 5 folds.
     pub fn new() -> Self {
         Self {
-            stack: Stack::new(Box::new(RidgeCV::new())),
+            stack: Stack::new(Box::new(RidgeCV::new()), false),
         }
     }
 

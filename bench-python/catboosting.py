@@ -63,11 +63,12 @@ def main() -> None:
             f"roc_auc {roc_auc_score(test2[target2] == 'Presence', p):.6f} rate {c.learning_rate_:.6f}",
             file=sys.stderr,
         )
-    r, c = regressor(-1), classifier(-1)
+    r, c = regressor(-1, max_ctr_complexity=1), classifier(-1)  # the paired fit
     works = {
-        "fit/CatBoostRegressor": lambda t: regressor(t),
-        # rusmlai builds no combinations of categories yet: CatBoost without them too.
-        "fit/CatBoostRegressor (max_ctr_complexity=1)": lambda t: regressor(t, max_ctr_complexity=1),
+        # rusmlai builds no combinations of categories yet: the pair is CatBoost without them;
+        # CatBoost's default (combinations of up to 4) is the extra line.
+        "fit/CatBoostRegressor": lambda t: regressor(t, max_ctr_complexity=1),
+        "fit/CatBoostRegressor/max_ctr_complexity_4": lambda t: regressor(t),
         "fit/CatBoostClassifier": lambda t: classifier(t),
         "predict/CatBoostRegressor": lambda t: r.predict(test1.drop(columns=[target1]), thread_count=t),
         "predict_proba/CatBoostClassifier": lambda t: c.predict_proba(test2.drop(columns=[target2]), thread_count=t),

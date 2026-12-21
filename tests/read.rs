@@ -187,3 +187,34 @@ fn sqlite_keeps_real_floats_and_reads_mixed_columns_as_text() {
     assert_eq!(x, [Some("7".into()), Some("7".into()), Some("N/A".into())]);
     assert_eq!(mixed.to_list("y"), [1.0, 2.0, 3.0]);
 }
+
+#[test]
+fn a_quote_inside_an_unquoted_field_is_text_as_in_pandas() {
+    // pd.read_csv reads `5ft 10"` as written; Polars failed the whole read ("CSV malformed").
+    let text = |ds: &Dataset, column: &str| -> Vec<String> {
+        let values = ds.dataframe().column(column).unwrap().str().unwrap();
+        values.iter().map(|v| v.unwrap_or_default().to_string()).collect()
+    };
+    let ds: Dataset = read_csv(file("height.csv", "h,x\n5ft 10\",1\na\"b\"c,2\n \"x,3\n"));
+    assert_eq!(ds.dtypes(), ["str", "i64"]);
+    assert_eq!(text(&ds, "h"), ["5ft 10\"", "a\"b\"c", " \"x"]);
+    assert_eq!(ds.to_list("x"), [1.0, 2.0, 3.0]);
+    // A quoted field keeps its comma, a line end of \r\n stays out of the value, the header and
+    // a last line without a newline are cleaned too.
+    let mixed: Dataset = read_csv(file("mixed.csv", "a\"b,x\r\n\"q,1\",3\r\nab\"c,4\""));
+    assert_eq!(mixed.columns(), ["a\"b", "x"]);
+    assert_eq!(text(&mixed, "a\"b"), ["q,1", "ab\"c"]);
+    assert_eq!(text(&mixed, "x"), ["3", "4\""]);
+    let tsv: Dataset = read_csv(file("height.tsv", "h\tx\n5ft 10\"\t1\n"));
+    assert_eq!(text(&tsv, "h"), ["5ft 10\""]);
+}
+
+#[test]
+fn a_column_of_missing_values_only_reads_as_float64() {
+    // pandas: float64 for empty, "NA" and "" fields alike; Polars read text.
+    let ds: Dataset = read_csv(file("empty_column.csv", "a,b,c\n1,,NA\n2,,\"\"\n"));
+    assert_eq!(ds.dtypes(), ["i64", "f64", "f64"]);
+    assert!(ds.to_list("b").iter().all(|v| v.is_nan()));
+    // The header alone has no rows: text, as pandas' object.
+    assert_eq!(read_csv(file("header_only.csv", "a\n")).dtypes(), ["str"]);
+}

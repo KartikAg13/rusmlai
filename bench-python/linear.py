@@ -63,13 +63,17 @@ def main() -> None:
         "fit/Ridge": lambda: Ridge().fit(x, y),
         "predict/LinearRegression": lambda: fitted.predict(x),
         "pipeline_fit/LinearRegression": lambda: pipeline().fit(raw_x, raw_y),
-        "fit/LogisticRegression lbfgs": lambda: LogisticRegression().fit(xc, yc),
-        "fit/LogisticRegression newton": lambda: LogisticRegression(solver="newton-cholesky").fit(xc, yc),
+        # rusmlai's solver is newton-cholesky's steps: that one pairs; lbfgs (the default) is extra.
+        "fit/LogisticRegression": lambda: LogisticRegression(solver="newton-cholesky").fit(xc, yc),
+        "fit/LogisticRegression/lbfgs": lambda: LogisticRegression().fit(xc, yc),
         "predict_proba/LogisticRegression": lambda: newton.predict_proba(xc),
+        "predict/LogisticRegression": lambda: newton.predict(xc),
+        "score/LogisticRegression": lambda: newton.score(xc, yc),
+        "score/LinearRegression": lambda: fitted.score(x, y),
         "fit/RidgeClassifier": lambda: RidgeClassifier().fit(xc, yc),
         "predict/RidgeClassifier": lambda: ridge.predict(xc),
-        "fit/LogisticRegressionCV lbfgs": lambda jobs=None: LogisticRegressionCV(**cv_kw, n_jobs=jobs).fit(xc, yc),
-        "fit/LogisticRegressionCV newton": lambda jobs=None: LogisticRegressionCV(**cv_kw, solver="newton-cholesky", n_jobs=jobs).fit(xc, yc),
+        "fit/LogisticRegressionCV": lambda jobs=None: LogisticRegressionCV(**cv_kw, solver="newton-cholesky", n_jobs=jobs).fit(xc, yc),
+        "fit/LogisticRegressionCV/lbfgs": lambda jobs=None: LogisticRegressionCV(**cv_kw, n_jobs=jobs).fit(xc, yc),
     }
     print(f"S6E1 {x.shape[0]} x {x.shape[1]}, S6E2 {xc.shape[0]} x {xc.shape[1]}, median of {repeats} runs", file=sys.stderr)
     print(f"{'bench':<40} {'1 thread':>10} {'all cores':>10}", file=sys.stderr)

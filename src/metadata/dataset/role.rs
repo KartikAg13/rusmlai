@@ -40,6 +40,7 @@ const LONG_TEXT: f64 = 30.0;
 ///
 /// Python has no column roles: you drop such columns by hand, `ds.drop(columns=["id"])`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ColumnRole {
     /// A column a model learns from.
     Feature,

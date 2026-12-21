@@ -106,6 +106,11 @@ pub(crate) fn col(name: impl Into<PlSmallStr>) -> Expr {
 /// `column` as text. Polars casts no duration to text, so a duration prints as Polars shows
 /// it (`1d 12h`).
 pub(crate) fn as_text(column: &polars::prelude::Column) -> PolarsResult<polars::prelude::Column> {
+    // A time zone's local time needs Polars' `timezones` (a zone database): the UTC instant it
+    // holds, as the stats' counts have it (their cast back from integers drops the zone).
+    if let DataType::Datetime(unit, Some(_)) = column.dtype() {
+        return column.cast(&DataType::Datetime(*unit, None))?.cast(&DataType::String);
+    }
     if !matches!(column.dtype(), DataType::Duration(_)) {
         return column.cast(&DataType::String);
     }

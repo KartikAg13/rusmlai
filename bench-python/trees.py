@@ -59,7 +59,7 @@ def main() -> None:
     fits = {
         "fit/DecisionTreeRegressor": (lambda: DecisionTreeRegressor(random_state=42), x, y),
         "fit/DecisionTreeRegressor/max_depth_8": (lambda: DecisionTreeRegressor(max_depth=8, random_state=42), x, y),
-        "fit/HistGradientBoostingRegressor 1 tree/max_depth_8": (lambda: one_tree(max_depth=8), x, y),
+        "reference/HistGradientBoostingRegressor_1_tree/max_depth_8": (lambda: one_tree(max_depth=8), x, y),
         "fit/DecisionTreeClassifier": (lambda: DecisionTreeClassifier(random_state=42), xc, yc),
         "fit/DecisionTreeClassifier/max_depth_8": (lambda: DecisionTreeClassifier(max_depth=8, random_state=42), xc, yc),
     }

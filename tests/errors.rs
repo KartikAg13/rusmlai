@@ -59,8 +59,10 @@ fn warnings_print_once_and_are_collected() {
 // One test per error variant that no other test or doc example names, each raised through a
 // public `try_*` call and matched by variant. Not reachable from the public API, so not here:
 // the `Polars` wrappers (a Polars failure rusmlai does not cause on purpose),
+// `DatasetError::Metadata` (`MetadataError` only wraps a Polars failure),
 // `ModelError::Solve` (an eigendecomposition of a p x p matrix that does not converge) and
-// `ModelError::Split` (nothing in `models` returns a `SplitError`).
+// `ModelError::Split` (nothing in `models` returns a `SplitError`). `PlotError::InvalidOption`
+// and `PlotError::OptionNotAllowed` are panics, tested at the end of this file.
 
 fn frame(ds: polars::prelude::DataFrame) -> Dataset {
     Dataset::new(ds, "")
@@ -365,4 +367,45 @@ fn bad_sample_weights_are_refused_before_training() {
     let mut dropped = RidgeClassifier::new();
     dropped.try_train(&frame(df!("x" => [2.0, 3.0, 4.0, 5.0], "y" => [0, 1, 1, 1]).unwrap()), "y").unwrap();
     assert!((zero.coef_[0][0] - dropped.coef_[0][0]).abs() < 1e-12);
+}
+
+#[test]
+fn a_file_that_is_not_there_or_not_readable_is_named() {
+    let error = try_read_csv("tests/fixtures/data/no-such.csv").unwrap_err();
+    assert!(matches!(&error, DatasetError::FileNotFound { path, .. } if path.ends_with("no-such.csv")), "{error}");
+    let error = try_read_excel("tests/fixtures/data/students.xlsx", "nope").unwrap_err();
+    assert!(matches!(&error, DatasetError::SheetNotFound { sheet, .. } if sheet == "nope"), "{error}");
+    let error = try_read_excel("tests/fixtures/data/students.csv", "").unwrap_err();
+    assert!(matches!(error, DatasetError::Read { .. }), "{error}");
+    let error = try_read_sql("SELECT * FROM nope", "tests/fixtures/data/students.db").unwrap_err();
+    assert!(matches!(&error, DatasetError::Read { reason, .. } if reason.contains("nope")), "{error}");
+}
+
+#[test]
+fn an_option_value_a_dataset_method_does_not_take_is_named() {
+    let error = students().try_drop_duplicates(&["batch"], "middle").unwrap_err();
+    assert!(matches!(&error, DatasetError::InvalidOption { option: "keep", value, .. } if value == "middle"), "{error}");
+}
+
+#[test]
+fn a_stratify_class_of_one_row_cannot_be_split() {
+    let ds = letters(&["a", "a", "a", "b"]);
+    let error = rusmlai::dataset::split::try_train_test_split(&ds, 0.5, 42, "c").unwrap_err();
+    assert!(matches!(&error, rusmlai::dataset::split::SplitError::ClassTooSmall { class, .. } if class == "b"), "{error}");
+}
+
+#[test]
+fn a_metric_counts_the_nulls_of_its_input() {
+    let y = Series::new("y".into(), [1.0, 2.0, 3.0]);
+    let gaps = Series::new("p".into(), [Some(1.0), None, None]);
+    let error = rusmlai::metrics::try_r2_score(&y, &gaps).unwrap_err();
+    assert!(matches!(error, ModelError::MetricNulls { nulls: 2, .. }), "{error}");
+}
+
+#[test]
+fn a_histogram_needs_1_to_1000_bins_and_a_column() {
+    let Err(error) = students().try_hist("cgpa", "", 0) else { panic!("cgpa drew a chart") };
+    assert!(matches!(error, rusmlai::plot::error::PlotError::InvalidBins(0)), "{error}");
+    let Err(error) = students().try_hist("gpa", "", 10) else { panic!("gpa drew a chart") };
+    assert!(matches!(error, rusmlai::plot::error::PlotError::Dataset(DatasetError::ColumnNotFound { .. })), "{error}");
 }

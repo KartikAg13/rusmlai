@@ -195,13 +195,19 @@ pub enum ModelError {
         expected: &'static str,
     },
 
-    /// A classifier that needs two classes (logistic regression, the CatBoost type, a stack)
-    /// got a target of one class only.
+    /// A classifier got a target of fractions, not classes.
     #[error(
         "target '{column}' has continuous values (like {value}), not classes: use a regressor such as LinearRegression, or cut it into classes first, like scikit-learn"
     )]
-    ContinuousTarget { column: String, value: f64 },
+    ContinuousTarget {
+        /// The target column.
+        column: String,
+        /// The first value that is not a whole number.
+        value: f64,
+    },
 
+    /// A classifier that needs two classes (logistic regression, the CatBoost type, a stack)
+    /// got a target of one class only.
     #[error("target '{column}' has one class only ({class}); this model needs two or more")]
     OneClass {
         /// The target column.
@@ -431,6 +437,64 @@ pub trait Model: Debug {
     }
 
     /// Learns from `dataset`, where `target` is the column to predict, through the model cache.
+    ///
+    /// # Errors
+    ///
+    /// Each model adds checks of its own. These come from every model:
+    /// - [`ModelError::Dataset`] when `target` is not a column.
+    /// - [`ModelError::NoRows`] when `dataset` has no rows.
+    /// - [`ModelError::TargetNulls`] for a target with nulls, [`ModelError::NotFinite`] for one
+    ///   with NaN or infinities.
+    /// - [`ModelError::NoFeatures`] when no column is left besides the target.
+    /// - [`ModelError::NotNumeric`] and [`ModelError::FeatureNulls`] for a feature that a model
+    ///   of numbers can't read: text, or nulls.
+    /// - [`ModelError::ContinuousTarget`] and [`ModelError::OneClass`] for a classifier's target
+    ///   of fractions, or of one class.
+    /// - [`ModelError::TooManyCategories`] for a text feature of more than 255 categories in a
+    ///   tree model.
+    /// - [`ModelError::MissingSetting`] and [`ModelError::InvalidSetting`] for settings that
+    ///   can't work, alone or together.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let xy = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [0.5, 1.5, 0.5, 1.5]).unwrap(), "");
+    /// let error = LinearRegression::new().try_fit(&xy, "z").unwrap_err();
+    /// assert!(matches!(error, ModelError::Dataset(DatasetError::ColumnNotFound { .. })));
+    /// let error = LinearRegression::new().try_fit(&xy.iloc(0..0), "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::NoRows));
+    /// let error = LinearRegression::new().try_fit(&xy.select(&["y"]), "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::NoFeatures { .. }));
+    /// let error = LogisticRegression::new().try_fit(&xy, "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::ContinuousTarget { .. }));
+    ///
+    /// let one = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => ["a", "a", "a"]).unwrap(), "");
+    /// assert!(matches!(LogisticRegression::new().try_fit(&one, "y"), Err(ModelError::OneClass { .. })));
+    /// let nulls = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => [Some(1.0), None, Some(3.0)]).unwrap(), "");
+    /// assert!(matches!(LinearRegression::new().try_fit(&nulls, "y"), Err(ModelError::TargetNulls { .. })));
+    /// let nan = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => [0.0, f64::NAN, 1.0]).unwrap(), "");
+    /// assert!(matches!(DecisionTreeClassifier::new().try_fit(&nan, "y"), Err(ModelError::NotFinite { .. })));
+    ///
+    /// let text = Dataset::new(df!("c" => ["a", "b", "c"], "y" => [1.0, 2.0, 3.0]).unwrap(), "");
+    /// assert!(matches!(LinearRegression::new().try_fit(&text, "y"), Err(ModelError::NotNumeric { .. })));
+    /// let gaps = Dataset::new(df!("x" => [Some(1.0), None, Some(3.0)], "y" => [1.0, 2.0, 3.0]).unwrap(), "");
+    /// assert!(matches!(LinearRegression::new().try_fit(&gaps, "y"), Err(ModelError::FeatureNulls { .. })));
+    /// // Each name twice: 300 unique names would be an identifier, which fit leaves out.
+    /// let names: Vec<String> = (0..600).map(|i| format!("c{}", i % 300)).collect();
+    /// let wide = Dataset::new(df!("c" => &names, "y" => (0..600).map(f64::from).collect::<Vec<f64>>()).unwrap(), "");
+    /// let error = HistGradientBoostingRegressor::new().try_fit(&wide, "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::TooManyCategories { .. }));
+    ///
+    /// let error = HistGradientBoostingRegressor::new().loss("quantile").try_fit(&xy, "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::MissingSetting { setting: "quantile", .. })); // no .quantile(q)
+    /// let negative = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => [-1.0, 2.0, 3.0]).unwrap(), "");
+    /// let error = HistGradientBoostingRegressor::new().loss("poisson").try_fit(&negative, "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::InvalidSetting { setting: "loss", .. }));
+    ///
+    /// // A Pipeline's preprocessing error comes out wrapped.
+    /// let prep = ColumnTransformer::new().add("num", &["nope"], rusmlai::steps![StandardScaler::new()]);
+    /// let error = Pipeline::new(prep, LinearRegression::new()).try_fit(&xy, "y").unwrap_err();
+    /// assert!(matches!(error, ModelError::Preprocess(PreprocessError::UnknownColumn { .. })));
+    /// ```
     fn try_fit(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         models::fit(self, dataset, target)
     }
@@ -438,6 +502,21 @@ pub trait Model: Debug {
     /// Makes this model the one of an earlier run of the journal: its settings and what it
     /// learned, read from the model cache of `dataset`'s CSV. `run` is the journal's label
     /// (`"r03"`) or the run's id. `dataset` must have the features the run trained on.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::NoCache`] when `dataset` has no CSV (or the cache is off).
+    /// - [`ModelError::RunNotFound`] when the journal has no such run.
+    /// - [`ModelError::RunMismatch`] when the run is of another model, or a `Pipeline` run's
+    ///   preprocessing does not match `dataset`.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let memory = Dataset::new(df!("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.1, 6.0]).unwrap(), "");
+    /// assert!(matches!(LinearRegression::new().try_load_run(&memory, "r01"), Err(ModelError::NoCache)));
+    /// let ds = read_csv("tests/fixtures/data/students.csv").select(&["age", "cgpa"]).dropna(&[]);
+    /// assert!(matches!(LinearRegression::new().try_load_run(&ds, "r999"), Err(ModelError::RunNotFound { .. })));
+    /// ```
     fn try_load_run(&mut self, dataset: &Dataset, run: &str) -> Result<(), ModelError> {
         models::load_run(self, dataset, run)
     }
@@ -521,6 +600,22 @@ pub trait Model: Debug {
     }
 
     /// [`Model::save`] that returns the error.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::NotFitted`] before `fit`.
+    /// - [`ModelError::CantSave`] for a model that `load` could not rebuild (a search, a stack).
+    /// - [`ModelError::Io`] when the file can't be written.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let path = std::env::temp_dir().join("rusmlai-doc-try-save.model");
+    /// assert!(matches!(LinearRegression::new().try_save(&path), Err(ModelError::NotFitted { .. })));
+    /// let ds = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [2.0, 4.1, 5.9, 8.0]).unwrap(), "");
+    /// let mut search = GridSearchCV::new(Ridge::new()).param_grid("alpha", [0.1, 1.0]).cv(2);
+    /// search.fit(&ds, "y");
+    /// assert!(matches!(search.try_save(&path), Err(ModelError::CantSave { .. })));
+    /// ```
     fn try_save(&self, path: impl AsRef<std::path::Path>) -> Result<(), ModelError>
     where
         Self: Sized,
@@ -539,6 +634,33 @@ pub trait Model: Debug {
     }
 
     /// [`Model::load`] that returns the error.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::Io`] when the file can't be read.
+    /// - [`ModelError::RunMismatch`] when the file holds another kind of model.
+    /// - [`ModelError::Learned`] when the file is not a saved model, or was changed.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let dir = std::env::temp_dir();
+    /// let error = LinearRegression::try_load_from(dir.join("rusmlai-doc-no-such.model")).unwrap_err();
+    /// assert!(matches!(error, ModelError::Io(_)));
+    /// let ds = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [2.0, 4.1, 5.9, 8.0]).unwrap(), "");
+    /// let mut model = LinearRegression::new();
+    /// model.fit(&ds, "y");
+    /// model.save(dir.join("rusmlai-doc-try-load.model"));
+    /// let error = Ridge::try_load_from(dir.join("rusmlai-doc-try-load.model")).unwrap_err();
+    /// assert!(matches!(error, ModelError::RunMismatch { .. }));
+    /// // The header of a saved file, then 9 bytes that are not the JSON they should be.
+    /// let mut bytes: Vec<u8> = b"RUSMLAI\0".to_vec();
+    /// bytes.extend(1u32.to_le_bytes());
+    /// bytes.extend(9u64.to_le_bytes());
+    /// bytes.extend(b"{not json");
+    /// std::fs::write(dir.join("rusmlai-doc-tampered.model"), bytes).unwrap();
+    /// let error = LinearRegression::try_load_from(dir.join("rusmlai-doc-tampered.model")).unwrap_err();
+    /// assert!(matches!(error, ModelError::Learned(_)));
+    /// ```
     fn try_load_from(path: impl AsRef<std::path::Path>) -> Result<Self, ModelError>
     where
         Self: Sized + Default,
@@ -556,6 +678,25 @@ pub trait Model: Debug {
 /// [`r2_score`]: crate::metrics::r2_score
 pub trait Regressor: Model {
     /// One prediction per row of `dataset`, as a `Float64` series named after the target.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::NotFitted`] before `fit`.
+    /// - [`ModelError::Dataset`] when a feature `fit` saw is not a column of `dataset`.
+    /// - [`ModelError::CategoryType`] when a category feature comes back as another type.
+    /// - The feature checks of [`Model::try_fit`].
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let ds = Dataset::new(df!("c" => ["a", "b", "a", "b"], "y" => [1.0, 2.0, 1.0, 2.0]).unwrap(), "");
+    /// let mut model = HistGradientBoostingRegressor::new().max_iter(2);
+    /// assert!(matches!(model.try_predict(&ds), Err(ModelError::NotFitted { .. })));
+    /// model.fit(&ds, "y");
+    /// let numbers = Dataset::new(df!("c" => [1.0, 2.0]).unwrap(), "");
+    /// assert!(matches!(model.try_predict(&numbers), Err(ModelError::CategoryType { .. })));
+    /// let other = Dataset::new(df!("d" => ["a"]).unwrap(), "");
+    /// assert!(matches!(model.try_predict(&other), Err(ModelError::Dataset(DatasetError::ColumnNotFound { .. }))));
+    /// ```
     fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError>;
 
     /// R² of the predictions against the `target` column of `dataset`. The cache records it
@@ -603,6 +744,19 @@ pub trait Classifier: Model {
 
     /// The probability of each class for each row: one `Float64` column per class, named after
     /// the class, in `classes_` order. Each row sums to 1.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::NoProbabilities`] for a classifier that has none (`RidgeClassifier`).
+    /// - The errors of [`Classifier::try_predict`].
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let ds = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0], "y" => [0, 0, 1, 1]).unwrap(), "");
+    /// let mut model = RidgeClassifier::new();
+    /// model.fit(&ds, "y");
+    /// assert!(matches!(model.try_predict_proba(&ds), Err(ModelError::NoProbabilities { .. })));
+    /// ```
     fn try_predict_proba(&self, dataset: &Dataset) -> Result<Dataset, ModelError>;
 
     /// The share of rows whose `target` the model predicts. The cache records it with the log

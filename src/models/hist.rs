@@ -185,6 +185,10 @@ impl Categories {
             was,
         };
         match self {
+            // No category is known, so every row is missing; and `Text(vec![])` (a text
+            // feature with no value in the training rows) reads back from JSON as this, since
+            // both are `[]`: a saved or cached model must not refuse its text column then.
+            Categories::Numbers(known) if known.is_empty() => Ok(vec![f64::NAN; dataset.height()]),
             Categories::Numbers(known) => {
                 if is_text(&dtype) {
                     return Err(mistyped("numbers"));
@@ -1219,8 +1223,18 @@ impl Grower<'_> {
             small: vec![0.0; self.bins.widest * w],
             pool: Vec::new(),
             along: Along::default(),
-            order: (self.growth.features.clone())
-                .unwrap_or_else(|| (0..self.bins.names.len() as u32).collect()),
+            order: {
+                let mut order: Vec<u32> =
+                    (self.growth.features.clone()).unwrap_or_else(|| (0..self.bins.names.len() as u32).collect());
+                // scikit-learn's histogram boosting puts its categorical features first (its
+                // `_preprocessor`), and a tie between features goes to the first: on S6E4 a
+                // category set and a number tied at a node, and 100 rounds later the log loss
+                // was 0.53 against 0.07.
+                if self.growth.rules == Rules::Sklearn {
+                    order.sort_by_key(|f| !self.bins.categorical[*f as usize]);
+                }
+                order
+            },
             drawn: Vec::new(),
             level: Vec::new(),
             level_of: NONE,
@@ -2607,6 +2621,16 @@ mod tests {
     use polars::df;
 
     use super::*;
+
+    #[test]
+    fn no_known_text_category_survives_a_trip_through_json() {
+        // `Text(vec![])` writes `[]`, which reads back as `Numbers(vec![])`: still every row missing.
+        let back: Categories = serde_json::from_str(&serde_json::to_string(&Categories::Text(Vec::new())).unwrap()).unwrap();
+        let ds: Dataset = Dataset::new(df!("s" => [Some("a"), None, Some("b")]).unwrap(), "");
+        assert!(back.codes(&ds, "s", false).unwrap().iter().all(|c| c.is_nan()));
+        let numbers: Dataset = Dataset::new(df!("x" => [1.0, 2.0]).unwrap(), "");
+        assert!(back.codes(&numbers, "x", false).unwrap().iter().all(|c| c.is_nan()));
+    }
 
     #[test]
     fn few_values_get_a_bucket_each_and_many_get_quantiles() {

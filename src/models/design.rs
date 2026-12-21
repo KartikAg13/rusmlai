@@ -109,7 +109,8 @@ impl DesignMatrix {
         let size: usize = CHUNK.min(self.rows().max(1));
         let target: &[f64] = self.y();
         let zero = || (Mat::zeros(p, p), Mat::zeros(p, 1), Mat::zeros(size, 1));
-        let parts = self.fold(x_means, false, zero, |(g, v, y), start, part| {
+        let (mut g, mut v): (Mat<f64>, Mat<f64>) = (Mat::zeros(p, p), Mat::zeros(p, 1));
+        let sums = |(g, v, y): &mut (Mat<f64>, Mat<f64>, Mat<f64>), start: usize, part: MatRef<'_, f64>| {
             let len: usize = part.nrows();
             for (i, value) in target[start..start + len].iter().enumerate() {
                 y[(i, 0)] = value - y_mean;
@@ -124,12 +125,11 @@ impl DesignMatrix {
             );
             let rhs = y.as_ref().subrows(0, len);
             matmul(v.as_mut(), Accum::Add, part.transpose(), rhs, 1.0, Par::Seq);
-        });
-        let (mut g, mut v): (Mat<f64>, Mat<f64>) = (Mat::zeros(p, p), Mat::zeros(p, 1));
-        for (block_g, block_v, _) in parts {
+        };
+        self.fold_each(x_means, false, zero, sums, |(block_g, block_v, _)| {
             g += block_g;
             v += block_v;
-        }
+        });
         (g, v)
     }
 
@@ -145,9 +145,39 @@ impl DesignMatrix {
         zero: impl Fn() -> T + Sync,
         f: impl Fn(&mut T, usize, MatRef<'_, f64>) + Sync,
     ) -> Vec<T> {
+        let starts: Vec<usize> = (0..self.rows()).step_by(BLOCK).collect();
+        self.fold_blocks(&starts, offset, ones, &zero, &f)
+    }
+
+    /// [`DesignMatrix::fold`] that hands each block's result to `add`, in block order, as it
+    /// comes: a wave of one block per thread at a time, so at most that many results live at
+    /// once (a Hessian per block of 16,384 rows held 1.5 GB at 630k rows and 2,000
+    /// parameters). The same sums, in the same order, as adding up `fold`'s list.
+    pub(crate) fn fold_each<T: Send>(
+        &self,
+        offset: &[f64],
+        ones: bool,
+        zero: impl Fn() -> T + Sync,
+        f: impl Fn(&mut T, usize, MatRef<'_, f64>) + Sync,
+        mut add: impl FnMut(T),
+    ) {
+        let starts: Vec<usize> = (0..self.rows()).step_by(BLOCK).collect();
+        let wave: usize = THREAD_POOL.current_num_threads().max(1);
+        for starts in starts.chunks(wave) {
+            self.fold_blocks(starts, offset, ones, &zero, &f).into_iter().for_each(&mut add);
+        }
+    }
+
+    fn fold_blocks<T: Send>(
+        &self,
+        starts: &[usize],
+        offset: &[f64],
+        ones: bool,
+        zero: &(impl Fn() -> T + Sync),
+        f: &(impl Fn(&mut T, usize, MatRef<'_, f64>) + Sync),
+    ) -> Vec<T> {
         let (n, p): (usize, usize) = (self.rows(), self.names.len());
         let size: usize = CHUNK.min(n.max(1));
-        let starts: Vec<usize> = (0..n).step_by(BLOCK).collect();
         THREAD_POOL.install(|| {
             starts
                 .par_iter()

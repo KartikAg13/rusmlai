@@ -48,6 +48,8 @@
 //! plt.show()
 //! ```
 
+#![warn(missing_docs)]
+
 pub mod dataset;
 pub mod display;
 pub mod error;
@@ -63,6 +65,7 @@ mod utils;
 /// dependency of its own: `use rusmlai::polars::prelude::*;`.
 pub use polars;
 
+/// Every public name, Polars' `df!` and [`set_cache`](metadata::set_cache): `use rusmlai::prelude::*;`.
 pub mod prelude {
     pub use polars::df;
 

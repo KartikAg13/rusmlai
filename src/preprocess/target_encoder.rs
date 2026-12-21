@@ -429,7 +429,9 @@ impl TargetEncoder {
             seen.insert(column.name().to_string(), lit(0));
         }
         let frame: DataFrame = DataFrame::new(dataset.height(), columns)?;
-        Ok(Dataset::new(frame, ""))
+        // A column the encoder leaves alone keeps its stats and role (an id set by hand stays an
+        // id, so no model fits on it).
+        Ok(dataset.reshaped(frame, |name| !self.feature_names_in_.iter().any(|f| f == name)))
     }
 }
 
@@ -444,6 +446,15 @@ impl Transform for TargetEncoder {
 
     /// Fits on every row, and gives the cross-fitted encodings of the training rows.
     fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
+        // One value per row: Polars would spread a lone value over every row (scikit-learn
+        // refuses any other length).
+        if y.len() != dataset.height() {
+            return Err(PreprocessError::InvalidOption {
+                option: "y",
+                value: format!("{} values", y.len()),
+                expected: format!("one target value per row ({} rows)", dataset.height()),
+            });
+        }
         // A name no feature has, so a feature named like it keeps its values.
         let mut target: String = TARGET.into();
         while dataset.columns().contains(&target) {
@@ -455,7 +466,7 @@ impl Transform for TargetEncoder {
         // setting stays as it was.
         let all: Vec<String> = if self.columns.is_empty() { dataset.columns() } else { self.columns.clone() };
         let columns: Vec<String> = std::mem::replace(&mut self.columns, all);
-        let encoded = TargetEncoder::try_fit_transform(self, &Dataset::new(frame, ""), &target);
+        let encoded = TargetEncoder::try_fit_transform(self, &dataset.reshaped(frame, |_| true), &target);
         self.columns = columns;
         let encoded: Dataset = encoded.map_err(|e| PreprocessError::Step(e.to_string()))?;
         Ok(Some(encoded.try_drop(&[target.as_str()])?))
@@ -742,6 +753,23 @@ mod tests {
         let y: Series = ds.dataframe().column("y").unwrap().as_materialized_series().clone();
         let error: String = before.try_fit_with_target(&ds.drop(&["y"]), &y).unwrap_err().to_string();
         assert!(error.contains("last step of its add"), "{error}");
+    }
+
+    #[test]
+    fn a_target_of_another_length_is_refused_and_untouched_columns_keep_their_roles() {
+        use crate::{metadata::dataset::role::ColumnRole, preprocess::Transform};
+        let mut ds = Dataset::new(df!("city" => ["a", "b", "a", "b", "a", "b"], "code" => [7i64, 3, 9, 1, 5, 2], "y" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap(), "");
+        ds.set_role("code", ColumnRole::Identifier);
+        let out: Dataset = TargetEncoder::new().columns(&["city"]).target_type("continuous").cv(2).fit_transform(&ds, "y");
+        assert_eq!(out.role("code"), ColumnRole::Identifier);
+        let (x, mut te): (Dataset, TargetEncoder) = (ds.drop(&["y"]), TargetEncoder::new().target_type("continuous").cv(2));
+        // One value for six rows: Polars would spread it over every row.
+        let one: Series = Series::new("y".into(), [1.0]);
+        assert!(te.try_fit_with_target(&x.select(&["city"]), &one).unwrap_err().to_string().contains("one target value per row"));
+        let y: Series = ds.dataframe().column("y").unwrap().as_materialized_series().clone();
+        let mut ct = crate::preprocess::ColumnTransformer::new().add("te", &["city"], crate::steps![te]).remainder("passthrough");
+        let out: Dataset = ct.try_fit_with_target(&x, &y).unwrap().unwrap();
+        assert_eq!(out.role("code"), ColumnRole::Identifier);
     }
 
     #[test]

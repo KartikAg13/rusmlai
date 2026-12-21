@@ -11,12 +11,19 @@ use crate::utils::col;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Estimator {
+    /// The mean.
     Mean,
+    /// The median.
     Median,
+    /// The smallest value.
     Min,
+    /// The largest value.
     Max,
+    /// The sample standard deviation (ddof 1).
     Std,
+    /// The number of rows.
     Count,
+    /// The sum.
     Sum,
 }
 
@@ -84,9 +91,13 @@ const ESTIMATORS: [(&str, Estimator); 7] = [
 /// The cache key of a `bar` or `count` chart.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BarSpec {
+    /// The column of the bars.
     pub x: String,
+    /// The column of values to sum up; `None` counts rows.
     pub y: Option<String>,
+    /// The column that splits each bar.
     pub hue: Option<String>,
+    /// How the values of a bar sum up.
     pub estimator: Estimator,
 }
 
@@ -109,32 +120,47 @@ impl BarSpec {
 /// The cache key of a chart: one line of `{stem}.plots.jsonl` per key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PlotSpec {
+    /// A `bar` or `countplot`.
     Bar(BarSpec),
+    /// A `heatmap`.
     Heatmap {
+        /// The column of the heatmap's columns.
         x: String,
+        /// The column of the heatmap's rows.
         y: String,
+        /// The column of values to sum up; `None` counts rows.
         value: Option<String>,
+        /// How the values of a cell sum up.
         estimator: Estimator,
     },
     /// Counts in fine bins (a multiple of `bins`, at least 1,000), so `.xlim` can regroup them.
     Histogram {
+        /// The column.
         column: String,
+        /// The column that splits the rows into groups.
         hue: Option<String>,
+        /// The number of fine bins.
         bins: usize,
     },
+    /// A `boxplot`, or the inner box of a `violinplot`.
     Boxplot {
+        /// The column of the groups.
         x: String,
+        /// The column of values.
         y: String,
+        /// The column that splits each group.
         hue: Option<String>,
     },
     /// The numeric columns go in the key, because `select` shares the plot cache.
     Corrplot {
+        /// The columns, in order.
         columns: Vec<String>,
     },
     /// Null and NaN counts per band of rows, for `missing_matrix`. The columns go in the key
     /// too. Named apart from the old null-only counts, so their cached lines are recomputed.
     #[serde(rename = "MissingNan")]
     Missing {
+        /// The columns, in order.
         columns: Vec<String>,
     },
 }

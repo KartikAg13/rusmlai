@@ -183,6 +183,16 @@ impl ConfusionMatrixDisplay {
     ///
     /// Those of [`try_confusion_matrix`](crate::metrics::try_confusion_matrix), as
     /// `PlotError::Model`.
+    ///
+    /// ```
+    /// use rusmlai::plot::error::PlotError;
+    /// use rusmlai::polars::prelude::*;
+    /// use rusmlai::prelude::*;
+    /// let y_true = Series::new("y".into(), ["cat", "dog", "cat"]);
+    /// let y_pred = Series::new("p".into(), ["cat", "dog"]);
+    /// let result = ConfusionMatrixDisplay::try_from_predictions(&y_true, &y_pred, "");
+    /// assert!(matches!(result, Err(PlotError::Model(ModelError::LengthMismatch { .. }))));
+    /// ```
     pub fn try_from_predictions(y_true: &Series, y_pred: &Series, normalize: &str) -> Result<Figure, PlotError> {
         Self::figure(y_true, y_pred, normalize, None)
     }

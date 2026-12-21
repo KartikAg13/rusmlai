@@ -1,7 +1,7 @@
 //! [`DummyRegressor`], the baseline every model should beat (scikit-learn's `sklearn.dummy`).
 
 use polars::prelude::{
-    ChunkFull, DataType, Float64Chunked, IntoLazy, IntoSeries, QuantileMethod, Series, lit,
+    ChunkFull, DataType, Float64Chunked, IntoLazy, IntoSeries, Series,
 };
 use serde_json::{Value, json};
 
@@ -130,7 +130,8 @@ impl Model for DummyRegressor {
                 })?;
                 let x = col(target).cast(DataType::Float64);
                 let frame = (dataset.dataframe.clone().lazy())
-                    .select([x.quantile(lit(q), QuantileMethod::Linear)])
+                    // Of the halves past 1e300: [-1e308, 1e308] gave inf.
+                    .select([crate::metadata::dataset::stats::ColumnStats::quantile_of(&x, q)])
                     .collect()?;
                 frame.columns()[0].f64()?.get(0).unwrap_or(f64::NAN)
             }

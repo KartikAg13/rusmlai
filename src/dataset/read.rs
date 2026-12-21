@@ -195,37 +195,49 @@ pub(crate) fn unique_names(names: Vec<String>) -> Vec<String> {
     unique
 }
 
-/// The bytes of the CSV at `path` without its blank lines, or `None` when it has none. pandas
-/// skips a line that is empty or holds only spaces, tabs (no tab in a TSV, where it parts empty
-/// fields) and a `\r`, outside quotes, above the header too (`skip_blank_lines`); Polars reads
-/// it as a row of nulls, and spaces as text that turns a number column into text.
-pub(crate) fn without_blank_lines(path: &Path, separator: u8) -> std::io::Result<Option<Vec<u8>>> {
+/// The bytes of the CSV at `path` as pandas tokenizes them, or `None` when Polars reads the file
+/// as it is. pandas skips a line that is empty or holds only spaces, tabs (no tab in a TSV, where
+/// it parts empty fields) and a `\r`, outside quotes, above the header too (`skip_blank_lines`);
+/// Polars reads it as a row of nulls, and spaces as text that turns a number column into text.
+/// pandas reads a quote inside an unquoted field (`5ft 10"`) as text, where Polars fails the
+/// read: such a field is quoted, its quotes doubled; and bytes after a closing quote (`"a"b`)
+/// as part of the field (`ab`). pandas ends a line at a lone `\r` (old Mac files), which
+/// Polars reads as text, so the whole file was one header line: it becomes `\n`.
+pub(crate) fn cleaned_csv(path: &Path, separator: u8) -> std::io::Result<Option<Vec<u8>>> {
     use std::io::Read;
     // A quick pass in chunks (3 ms for 44 MB): a blank line needs a newline, or the start,
     // followed by a blank byte, so a file without that pair is never held in memory.
     let mut file: File = File::open(path)?;
-    let (mut chunk, mut before, mut maybe): (Vec<u8>, u8, bool) = (vec![0; 1 << 20], b'\n', false);
+    let (mut chunk, mut before, mut maybe, mut first): (Vec<u8>, u8, bool, bool) = (vec![0; 1 << 20], b'\n', false, true);
     while !maybe {
         match file.read(&mut chunk)? {
             0 => break,
-            n => (maybe, before) = (maybe_blank(before, &chunk[..n]), chunk[n - 1]),
+            n => {
+                // A byte order mark is not the first line's start: a blank line after it is.
+                let from: usize = if std::mem::take(&mut first) && chunk[..n].starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+                maybe = maybe_blank(before, &chunk[from..n]) || chunk[..n].contains(&b'"');
+                before = if from < n { chunk[n - 1] } else { before };
+            }
         }
     }
+    maybe |= before == b'\r'; // the last byte: a lone \r
     if !maybe {
         return Ok(None);
     }
-    // ponytail: a file past the quick pass (lines that start with a space count) is held twice in
-    // memory, the bytes and the kept copy; stream both scans in chunks if a big one needs it.
+    // ponytail: a file past the quick pass (lines that start with a space, any quote) is held
+    // twice in memory, the bytes and the kept copy; stream both scans in chunks if a big one needs it.
     let bytes: Vec<u8> = std::fs::read(path)?;
     // A UTF-8 byte order mark is before the first field, not in it: a quote after it opens.
     let bom: usize = if bytes.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
     let mut scan: BlankLines = BlankLines::new(separator);
     if !scan.feed(&bytes[bom..], None) && !scan.finish() {
-        return Ok(None); // only a line that starts with a space, or a blank line inside quotes
+        return Ok(None); // only a line that starts with a space, a blank line or a quote inside quotes
     }
     let mut kept: Vec<u8> = Vec::with_capacity(bytes.len());
     kept.extend_from_slice(&bytes[..bom]);
-    BlankLines::new(separator).feed(&bytes[bom..], Some(&mut kept));
+    let mut scan: BlankLines = BlankLines::new(separator);
+    scan.feed(&bytes[bom..], Some(&mut kept));
+    scan.close(&mut kept);
     Ok(Some(kept))
 }
 
@@ -233,13 +245,15 @@ pub(crate) fn without_blank_lines(path: &Path, separator: u8) -> std::io::Result
 /// every blank line starts with. Branch-free over blocks, so it vectorizes.
 fn maybe_blank(before: u8, bytes: &[u8]) -> bool {
     let blank = |b: u8| (b == b'\n') | (b == b'\r') | (b == b' ') | (b == b'\t');
-    let mut hit: bool = before == b'\n' && bytes.first().is_some_and(|b| blank(*b));
+    // A pair that starts a blank line, or a \r without its \n.
+    let pair = |a: u8, b: u8| ((a == b'\n') & blank(b)) | ((a == b'\r') & (b != b'\n'));
+    let mut hit: bool = bytes.first().is_some_and(|b| pair(before, *b));
     // Each block of `bytes` beside the same block one byte on, so pairs across blocks count.
     for (now, next) in bytes.chunks(4096).zip(bytes.get(1..).unwrap_or_default().chunks(4096)) {
         if hit {
             break;
         }
-        hit = now.iter().zip(next).fold(false, |h, (a, b)| h | ((*a == b'\n') & blank(*b)));
+        hit = now.iter().zip(next).fold(false, |h, (a, b)| h | pair(*a, *b));
     }
     hit
 }
@@ -251,28 +265,37 @@ enum Scan {
     LineStart,
     FieldStart,
     Unquoted,
+    /// An unquoted field that holds a quote: written quoted, closed at its end.
+    Requoted,
     Quoted,
     /// A quote inside quotes: the end of the field, or the first of `""`.
     QuoteInQuoted,
 }
 
-/// A scan for blank lines that keeps its place across chunks.
+/// A scan for blank lines and quotes inside unquoted fields that keeps its place across chunks.
 struct BlankLines {
     separator: u8,
     state: Scan,
     held: Vec<u8>,
+    /// Where the current field starts in `out`.
+    field: usize,
 }
 
 impl BlankLines {
     fn new(separator: u8) -> Self {
-        Self { separator, state: Scan::LineStart, held: Vec::new() }
+        Self { separator, state: Scan::LineStart, held: Vec::new(), field: 0 }
     }
 
-    /// Reads `bytes`, copying every byte of a line that is not blank into `out`; true when a
-    /// blank line ended in them.
+    /// Reads `bytes`, copying every byte of a line that is not blank into `out`, and quoting an
+    /// unquoted field that holds a quote; true when a blank line or such a quote was in them.
     fn feed(&mut self, bytes: &[u8], mut out: Option<&mut Vec<u8>>) -> bool {
         let mut found: bool = false;
-        for &b in bytes {
+        for (i, &b) in bytes.iter().enumerate() {
+            // A \r without its \n, outside quotes, ends the line, as in pandas. (`bytes` is the
+            // whole file, so the next byte is there.)
+            let lone: bool = b == b'\r' && bytes.get(i + 1) != Some(&b'\n') && !matches!(self.state, Scan::Quoted);
+            found |= lone;
+            let b: u8 = if lone { b'\n' } else { b };
             if let Scan::LineStart = self.state {
                 match b {
                     b'\n' => {
@@ -292,16 +315,36 @@ impl BlankLines {
                         // text, as pandas reads ` "x` (no `skipinitialspace`).
                         self.state = if self.held.is_empty() { Scan::FieldStart } else { Scan::Unquoted };
                         if let Some(out) = out.as_deref_mut() {
+                            self.field = out.len();
                             out.append(&mut self.held);
                         }
                         self.held.clear();
                     }
                 }
             }
-            if let Some(out) = out.as_deref_mut() {
-                out.push(b);
-            }
             let (separator, newline): (bool, bool) = (b == self.separator, b == b'\n');
+            if let Some(out) = out.as_deref_mut() {
+                match self.state {
+                    Scan::Unquoted if b == b'"' => {
+                        out.insert(self.field, b'"');
+                        out.extend_from_slice(b"\"\"");
+                    }
+                    Scan::Requoted if b == b'"' => out.extend_from_slice(b"\"\""),
+                    // `"a"b` is `ab` in pandas: the closing quote moves to the field's end.
+                    Scan::QuoteInQuoted if !(separator || newline || b == b'\r' || b == b'"') => {
+                        out.pop();
+                        out.push(b);
+                    }
+                    Scan::Requoted if separator || newline => {
+                        Self::close_field(out, newline);
+                        out.push(b);
+                    }
+                    _ => out.push(b),
+                }
+                if separator {
+                    self.field = out.len();
+                }
+            }
             self.state = match self.state {
                 Scan::FieldStart if b == b'"' => Scan::Quoted,
                 Scan::Quoted if b == b'"' => Scan::QuoteInQuoted,
@@ -309,10 +352,35 @@ impl BlankLines {
                 Scan::QuoteInQuoted if b == b'"' => Scan::Quoted,
                 _ if newline => Scan::LineStart,
                 _ if separator => Scan::FieldStart,
+                Scan::Unquoted if b == b'"' => {
+                    found = true;
+                    Scan::Requoted
+                }
+                Scan::Requoted => Scan::Requoted,
+                Scan::QuoteInQuoted if b == b'\r' => Scan::QuoteInQuoted, // the \r of \r\n
+                Scan::QuoteInQuoted => {
+                    found = true;
+                    Scan::Requoted
+                }
                 _ => Scan::Unquoted,
             };
         }
         found
+    }
+
+    /// The closing quote of a requoted field, before the `\r` of a `\r\n` line end.
+    fn close_field(out: &mut Vec<u8>, newline: bool) {
+        match out.last() {
+            Some(b'\r') if newline => out.insert(out.len() - 1, b'"'),
+            _ => out.push(b'"'),
+        }
+    }
+
+    /// The end of the file: closes a requoted last field (and a `\r` stays outside it).
+    fn close(&mut self, out: &mut Vec<u8>) {
+        if let Scan::Requoted = self.state {
+            Self::close_field(out, true);
+        }
     }
 
     /// The end of the file: true when its last line, with no newline after it, is blank.
@@ -358,9 +426,17 @@ pub fn try_read_parquet(path: impl AsRef<Path>) -> Result<Dataset, DatasetError>
     let path: &Path = path.as_ref();
     existing(path)?;
     // One chunk per column, like `read_csv`: Parquet comes in one chunk per row group.
-    let dataframe: DataFrame = ParquetReader::new(File::open(path).map_err(|e| read(path, e))?)
+    let mut dataframe: DataFrame = ParquetReader::new(File::open(path).map_err(|e| read(path, e))?)
         .set_rechunk(true)
         .finish()?;
+    // A decimal column as float64, the type every number column here takes.
+    for name in dataframe.get_column_names_owned() {
+        let column: &Column = &dataframe.columns()[dataframe.get_column_index(&name).expect("a name of the frame")];
+        if matches!(column.dtype(), DataType::Decimal(..)) {
+            let float: Column = column.cast(&DataType::Float64)?;
+            dataframe.with_column(float)?;
+        }
+    }
     let metadata: Metadata = Metadata::try_load(&dataframe, path)?;
     Ok(Dataset {
         dataframe,
@@ -445,6 +521,14 @@ fn excel(cell: &Data) -> Cell {
 /// - [`DatasetError::FileNotFound`] when there is no file at `path`.
 /// - [`DatasetError::SheetNotFound`] for an unknown sheet. The message lists the sheets.
 /// - [`DatasetError::Read`] when the file isn't a workbook.
+///
+/// ```
+/// use rusmlai::prelude::*;
+/// let error = try_read_excel("tests/fixtures/data/students.xlsx", "nope").unwrap_err();
+/// assert!(matches!(&error, DatasetError::SheetNotFound { available, .. } if available.contains("top")));
+/// let error = try_read_excel("tests/fixtures/data/students.csv", "").unwrap_err();
+/// assert!(matches!(error, DatasetError::Read { .. }));
+/// ```
 pub fn try_read_excel(path: impl AsRef<Path>, sheet_name: &str) -> Result<Dataset, DatasetError> {
     let path: &Path = path.as_ref();
     existing(path)?;
@@ -700,6 +784,14 @@ fn mysql(sql: &str, url: &str) -> Result<Rows, String> {
 ///   database is created.
 /// - [`DatasetError::Read`] when the connection or the query fails. The message shows `con`
 ///   without its password.
+///
+/// ```
+/// use rusmlai::prelude::*;
+/// let error = try_read_sql("SELECT * FROM nope", "tests/fixtures/data/students.db").unwrap_err();
+/// assert!(matches!(error, DatasetError::Read { .. }));
+/// let error = try_read_sql("SELECT 1", "tests/fixtures/data/no-such.db").unwrap_err();
+/// assert!(matches!(error, DatasetError::FileNotFound { .. }));
+/// ```
 pub fn try_read_sql(sql: &str, con: &str) -> Result<Dataset, DatasetError> {
     let server: bool = ["postgresql://", "postgres://", "mysql://"]
         .iter()
@@ -794,7 +886,23 @@ mod tests {
         // pandas reads ` "x` as text, so the blank line after it is a blank line (2 rows).
         let mut kept: Vec<u8> = Vec::new();
         assert!(BlankLines::new(b',').feed(b"h,k\n \"x,1\n\n2,3\n", Some(&mut kept)));
-        assert_eq!(kept, b"h,k\n \"x,1\n2,3\n");
+        assert_eq!(kept, b"h,k\n\" \"\"x\",1\n2,3\n");
+    }
+
+    #[test]
+    fn a_quote_inside_an_unquoted_field_is_quoted() {
+        let clean = |text: &[u8]| {
+            let (mut kept, mut scan): (Vec<u8>, BlankLines) = (Vec::new(), BlankLines::new(b','));
+            scan.feed(text, Some(&mut kept));
+            scan.close(&mut kept);
+            String::from_utf8(kept).unwrap()
+        };
+        assert_eq!(clean(b"h,x\n5ft 10\",1\n"), "h,x\n\"5ft 10\"\"\",1\n");
+        assert_eq!(clean(b"a\"b\"c\r\nd\"\r\n"), "\"a\"\"b\"\"c\"\r\n\"d\"\"\"\r\n");
+        assert_eq!(clean(b"h,x\n1,5\""), "h,x\n1,\"5\"\"\"");
+        // Quoted fields stay as written; bytes after a closing quote join the field, as pandas
+        // reads `"a"b"c` as `ab"c`.
+        assert_eq!(clean(b"\"q,\"\"1\",3\n\"a\"b\"c,4\n"), "\"q,\"\"1\",3\n\"ab\"\"c\",4\n");
     }
 
     #[test]

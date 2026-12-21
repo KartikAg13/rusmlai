@@ -1,6 +1,8 @@
 //! `heatmap` and `corrplot`: a grid of colored cells.
 
-use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit, when};
+use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit};
+#[cfg(test)]
+use polars::prelude::when;
 
 use crate::utils::col;
 use crate::{
@@ -376,6 +378,9 @@ impl Dataset {
     /// assert!(matches!(result, Err(PlotError::EmptyResult(_))));
     /// ```
     pub fn try_corrplot(&self) -> Result<Figure, PlotError> {
+        // The missing stats in one parallel pass, not one column at a time below (an error
+        // leaves each column to its own call, as before).
+        let _ = self.try_fill_stats();
         let columns: Vec<String> = self
             .columns()
             .into_iter()
@@ -489,7 +494,7 @@ fn compute_missing(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, 
 }
 
 /// Pearson correlation of each pair on the rows where both values are present, like pandas.
-/// One Polars select for all pairs.
+/// One Polars select for the pairs of columns finite in every row, Rust for the others.
 fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, PlotError> {
     let n: usize = columns.len();
     // The cached (mean, variance) of a column with a finite value in every row. A pair of two
@@ -515,6 +520,28 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
         .collect();
     let freedom: f64 = dataset.metadata.height as f64 - 1.0;
     let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).collect();
+    // Any other pair in Rust on the rows where both are finite (`pearson_of`).
+    let values = |c: &str| -> Result<Vec<f64>, PlotError> {
+        let v = dataset.dataframe.column(c)?.cast(&DataType::Float64)?;
+        Ok(v.f64()?.iter().map(|v| v.filter(|v| v.is_finite()).unwrap_or(f64::NAN)).collect())
+    };
+    let mut slow: Vec<Option<Vec<f64>>> = vec![None; n];
+    for &(i, j) in &pairs {
+        if whole[i].is_none() || whole[j].is_none() {
+            for k in [i, j] {
+                if slow[k].is_none() {
+                    slow[k] = Some(values(&columns[k])?);
+                }
+            }
+        }
+    }
+    let rest = |i: usize, j: usize| -> f64 {
+        let (a, b): (Vec<f64>, Vec<f64>) = (slow[i].iter().flatten().zip(slow[j].iter().flatten()))
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+            .map(|(a, b)| (*a, *b))
+            .unzip();
+        pearson_of(&a, &b)
+    };
     let rs: DataFrame = dataset
         .dataframe
         .clone()
@@ -522,17 +549,12 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
         .select(
             pairs
                 .iter()
-                .map(|&(i, j)| {
+                .filter_map(|&(i, j)| {
                     let (a, b): (&str, &str) = (&columns[i], &columns[j]);
-                    let r: Expr = match (whole[i], whole[j]) {
-                        (Some((mean_a, var_a)), Some((mean_b, var_b))) => {
-                            let d = |c: &str, mean: f64| col(c).cast(DataType::Float64) - lit(mean);
-                            (d(a, mean_a) * d(b, mean_b)).sum()
-                                / lit(freedom * var_a.sqrt() * var_b.sqrt())
-                        }
-                        _ => pearson(a, b),
-                    };
-                    r.alias(format!("{i},{j}"))
+                    let ((mean_a, var_a), (mean_b, var_b)) = (whole[i]?, whole[j]?);
+                    let d = |c: &str, mean: f64| col(c).cast(DataType::Float64) - lit(mean);
+                    let r: Expr = (d(a, mean_a) * d(b, mean_b)).sum() / lit(freedom * var_a.sqrt() * var_b.sqrt());
+                    Some(r.alias(format!("{i},{j}")))
                 })
                 .collect::<Vec<Expr>>(),
         )
@@ -540,7 +562,11 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
     let mut grid: Vec<Vec<f64>> = vec![vec![f64::NAN; n]; n];
     for (i, j) in pairs {
         // Rounding can leave 1.0000000000000002, which is past the color scale.
-        let r: f64 = f64s(&rs, &format!("{i},{j}"))?[0].clamp(-1.0, 1.0);
+        let r: f64 = match whole[i].and(whole[j]) {
+            Some(_) => f64s(&rs, &format!("{i},{j}"))?[0],
+            None => rest(i, j),
+        }
+        .clamp(-1.0, 1.0);
         grid[i][j] = r;
         grid[j][i] = r;
     }
@@ -551,9 +577,11 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
     })
 }
 
+/// The expression [`pearson_of`] replaced, kept as the reference its tests compare against.
 /// Σ(da·db) / √(Σda² · Σdb²) over the rows where `a` and `b` are both present, two passes. A
 /// column with one value in those rows gives NaN (no correlation), as in pandas: tested as
 /// max = min, because its mean can round one ulp away and leave noise ÷ noise instead of 0 / 0.
+#[cfg(test)]
 pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     let finite = |c: &str| col(c).cast(DataType::Float64).is_finite(); // null and NaN are false
     let both: Expr = finite(a).and(finite(b));
@@ -575,11 +603,74 @@ pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     when(constant(a).or(constant(b))).then(lit(f64::NAN)).otherwise(r)
 }
 
+/// [`pearson`] over the values of two columns, both finite in every row given. The cause of
+/// the Rust copy: the expression reads min and max inside every branch, which Polars computes
+/// again for each (`Dataset::corr` took 55 s on S6E1, pandas 51 ms).
+pub(crate) fn pearson_of(a: &[f64], b: &[f64]) -> f64 {
+    pearson_centered(&centered(a), &centered(b))
+}
+
+/// [`pearson_of`] from what [`centered`] gives each column.
+pub(crate) fn pearson_centered((da, ca): &(Vec<f64>, bool), (db, cb): &(Vec<f64>, bool)) -> f64 {
+    if *ca || *cb {
+        return f64::NAN;
+    }
+    dot(da, db) / (dot(da, da) * dot(db, db)).sqrt()
+}
+
+/// [`scaling`] over finite values: h, each x − min times h, and their mean.
+pub(crate) fn near_of(values: &[f64]) -> (f64, Vec<f64>, f64) {
+    let (min, max): (f64, f64) = crate::metadata::dataset::stats::extent(values);
+    let range: f64 = max - min;
+    let h: f64 = match () {
+        _ if max.abs() > 1e300 || min.abs() > 1e300 => 0.5,
+        _ if range > 0.0 && range < 1e-250 => 2f64.powi(600),
+        _ => 1.0,
+    };
+    let near: Vec<f64> = values.iter().map(|&f| f * h - min * h).collect();
+    let mean: f64 = crate::metadata::dataset::stats::ColumnStats::mean_of_values(&near);
+    (h, near, mean)
+}
+
+/// [`scaling`]'s `unit` in place: each value over the largest one (both times 2^600 below
+/// 1e-250); gives that largest one.
+pub(crate) fn unit_of(d: &mut [f64]) -> f64 {
+    let largest: f64 = d.iter().fold(f64::NAN, |m, v| m.max(v.abs()));
+    let up: f64 = if largest < 1e-250 { 2f64.powi(600) } else { 1.0 };
+    d.iter_mut().for_each(|v| *v = (*v * up) / (largest * up));
+    largest
+}
+
+/// The deviations of `values` from their mean, scaled as [`pearson`] scales them, and whether
+/// the column has one value (max = min: no correlation).
+pub(crate) fn centered(values: &[f64]) -> (Vec<f64>, bool) {
+    let (min, max): (f64, f64) = crate::metadata::dataset::stats::extent(values);
+    let (_, mut d, mean): (f64, Vec<f64>, f64) = near_of(values);
+    d.iter_mut().for_each(|v| *v -= mean);
+    unit_of(&mut d);
+    (d, min == max)
+}
+
+/// Σ a·b in 8 lanes: the same sum on any thread count.
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let mut lanes: [f64; 8] = [0.0; 8];
+    let (xs, xr) = a.as_chunks::<8>();
+    let (ys, yr) = b[..a.len()].as_chunks::<8>();
+    for (x, y) in xs.iter().zip(ys) {
+        for k in 0..8 {
+            lanes[k] += x[k] * y[k];
+        }
+    }
+    let rest: f64 = xr.iter().zip(yr).map(|(x, y)| x * y).sum();
+    lanes.iter().sum::<f64>() + rest
+}
+
 /// What `pearson` and the regplot line scale by: x − min times h (both exact), its factor h,
 /// a mean that stays finite where the sum overflows, and each value over the largest one (both
 /// sides times 2^600 for a subnormal largest one, whose inverse, which Polars multiplies by, is
 /// inf). h is 1/2 past 1e300, where x − min may overflow (and only there: half of 5e-324
 /// rounds to 0), and 2^600 for a range below 1e-250, whose mean is not a float ([0, 5e-324]).
+#[cfg(test)]
 #[allow(clippy::type_complexity)]
 pub(crate) fn scaling() -> (fn(&Expr) -> Expr, fn(&Expr) -> Expr, fn(Expr) -> Expr, fn(Expr) -> Expr) {
     fn h(f: &Expr) -> Expr {
@@ -927,6 +1018,26 @@ mod tests {
                 unreachable!()
             };
             assert!(grid[0][0] == 1.0 && (grid[0][1] - 0.5).abs() < 1e-15, "{s:e}: {grid:?}");
+        }
+    }
+
+    #[test]
+    fn pearson_of_is_the_expression_in_rust() {
+        let tiny: f64 = 5e-324;
+        let cases: [(Vec<f64>, Vec<f64>); 7] = [
+            (vec![1.0, 2.0, 4.0, 8.0], vec![3.0, 1.0, 2.0, 9.0]),
+            (vec![-1e308, 0.0, 1e308], vec![0.0, -1e308, 1e308]),
+            (vec![1e16, 1e16 + 2.0, 1e16 + 6.0], vec![1.0, 3.0, 2.0]),
+            (vec![0.0, tiny, 2.0 * tiny], vec![tiny, 0.0, 3.0 * tiny]),
+            (vec![1e-200, 3e-200, 2e-200], vec![1e200, 5e200, 2e200]),
+            (vec![1e308; 300], (0..300).map(f64::from).collect()),
+            ((0..300).map(|i| if i % 2 == 0 { 1e308 } else { 9e307 }).collect(), (0..300).map(f64::from).collect()),
+        ];
+        for (a, b) in cases {
+            let frame: DataFrame = df!("a" => &a, "b" => &b).unwrap();
+            let r: DataFrame = frame.lazy().select([pearson("a", "b").alias("r")]).collect().unwrap();
+            let (want, got): (f64, f64) = (f64s(&r, "r").unwrap()[0], pearson_of(&a, &b));
+            assert!(want.is_nan() && got.is_nan() || (want - got).abs() < 1e-12, "{a:?}: {want} vs {got}");
         }
     }
 

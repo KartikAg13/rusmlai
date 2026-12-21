@@ -37,7 +37,7 @@ def climb(x, y, scores, tol=1e-5):
     singles = scores(y, x)
     first = int(np.argmax(singles))
     blend, best = x[:, first].copy(), float(singles[first])
-    steps = 1
+    steps, chain = 1, [(first, 1.0)]  # each model's share of the blend, as rusmlai's weights_
     while True:
         base = blend[:, None] * (1 - ww)[None, :]
         top = (-np.inf, None, None)
@@ -46,23 +46,38 @@ def climb(x, y, scores, tol=1e-5):
             s = scores(y, cand)
             j = int(np.argmax(s))
             if s[j] > top[0]:
-                top = (float(s[j]), k, cand[:, j].copy())
+                top = (float(s[j]), k, cand[:, j].copy(), float(ww[j]))
         if top[0] - best < tol:
-            return best, steps
+            weights = np.zeros(x.shape[1])
+            for k, share in chain:
+                weights[k] += share
+            return best, steps, weights
         best, blend, steps = top[0], top[2], steps + 1
+        chain = [(k, share * (1 - top[3])) for k, share in chain] + [(top[1], top[3])]
 
 
 def main():
     repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     x, y = models()
     for name, scores in [("roc_auc", multiple_roc_auc_scores), ("neg_root_mean_squared_error", rmse_scores)]:
-        print(f"{name}: score, steps {climb(x, y, scores)}", file=sys.stderr)
+        print(f"{name}: score, steps {climb(x, y, scores)[:2]}", file=sys.stderr)
         times = []
         for _ in range(repeats):
             start = time.perf_counter()
             climb(x, y, scores)
             times.append(time.perf_counter() - start)
         print(f"fit/HillClimbing/{name:<32} {np.median(times) * 1000:>10.1f}ms", file=sys.stderr)
+    # A blend's predict, as rusmlai's after its default fit (RMSE): each model the climb kept
+    # times its weight.
+    weights = climb(x, y, rmse_scores)[2]
+    used = np.flatnonzero(weights)
+    kept, shares = x[:, used], weights[used]
+    times = []
+    for _ in range(max(repeats, 7)):
+        start = time.perf_counter()
+        kept @ shares
+        times.append(time.perf_counter() - start)
+    print(f"{'predict/HillClimbing':<49} {np.median(times) * 1000:>10.2f}ms", file=sys.stderr)
 
 
 if __name__ == "__main__":

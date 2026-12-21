@@ -241,6 +241,15 @@ impl Dataset {
     ///     Err(PlotError::Dataset(DatasetError::ColumnNotFound { .. }))
     /// ));
     /// ```
+    ///
+    /// One value has no density to draw:
+    /// ```
+    /// # use rusmlai::prelude::*;
+    /// use rusmlai::plot::error::PlotError;
+    ///
+    /// let ds = Dataset::new(df!("x" => [2.0, 2.0, 2.0]).unwrap(), "");
+    /// assert!(matches!(ds.try_kdeplot("x", ""), Err(PlotError::NoSpread(_))));
+    /// ```
     pub fn try_kdeplot(&self, column: &str, hue: &str) -> Result<Figure, PlotError> {
         let hue_column: Option<&str> = (!hue.is_empty()).then_some(hue);
         let mut result: PlotResult = fine_bins(self, column, hue_column, MAX_BINS)?;
@@ -772,13 +781,23 @@ pub(crate) fn render_violin(
                 ));
             }
             // The inner box: whiskers to the fences, a thick bar from q25 to q75, the median dot.
+            // Only its marks inside `.ylim`: a window on a tail of the shape drew the box and
+            // the median flat on the edge. Lines are cut at the edge (`scale.y` clamps).
             let [low, q25, median, q75, high] = five.map(|v| scale.y(v));
             let ink: &str = theme.value;
-            out.push_str(&format!(
-                r##"<g><title>{}</title><line x1="{cx:.2}" y1="{low:.2}" x2="{cx:.2}" y2="{high:.2}" stroke="{ink}" stroke-width="1.2"/><line x1="{cx:.2}" y1="{q25:.2}" x2="{cx:.2}" y2="{q75:.2}" stroke="{ink}" stroke-width="5"/><circle cx="{cx:.2}" cy="{median:.2}" r="2.6" fill="{}"/></g>"##,
-                escape(&hover),
-                theme.background
-            ));
+            let mut inner: String = String::new();
+            if !scale.misses(five[0], five[4]) {
+                inner.push_str(&format!(r##"<line x1="{cx:.2}" y1="{low:.2}" x2="{cx:.2}" y2="{high:.2}" stroke="{ink}" stroke-width="1.2"/>"##));
+            }
+            if !scale.misses(five[1], five[3]) {
+                inner.push_str(&format!(r##"<line x1="{cx:.2}" y1="{q25:.2}" x2="{cx:.2}" y2="{q75:.2}" stroke="{ink}" stroke-width="5"/>"##));
+            }
+            if scale.holds(five[2]) {
+                inner.push_str(&format!(r##"<circle cx="{cx:.2}" cy="{median:.2}" r="2.6" fill="{}"/>"##, theme.background));
+            }
+            if !inner.is_empty() {
+                out.push_str(&format!(r##"<g><title>{}</title>{inner}</g>"##, escape(&hover)));
+            }
         }
         let cx: f64 = slot_x + slot / 2.0;
         svg::x_tick(

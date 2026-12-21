@@ -351,8 +351,7 @@ impl Tree {
         if x.is_nan() {
             node.split & 1 == 1
         } else if SETS && node.split & CATEGORICAL != 0 {
-            let (set, code): (&Left, usize) = (&self.sets[node.threshold as usize], x as usize);
-            code < 256 && set[code >> 6] >> (code & 63) & 1 == 1
+            in_set(&self.sets[node.threshold as usize], x)
         } else {
             x <= node.threshold
         }
@@ -407,6 +406,101 @@ impl Tree {
     }
 }
 
+/// Whether category code `x` (not NaN) is in `set`: it goes left.
+#[inline(always)]
+fn in_set(set: &Left, x: f64) -> bool {
+    let code: usize = x as usize;
+    code < 256 && set[code >> 6] >> (code & 63) & 1 == 1
+}
+
+/// A tree as [`Paths::walk_rows`] reads it: per node its feature, its threshold (a category
+/// split: the place of its set) and both children, a leaf's both itself, so a row that reached
+/// its leaf stays there without a branch. Built per predict, from [`Tree`]'s nodes.
+pub(crate) struct Paths {
+    steps: Vec<Step>,
+    /// The most steps from the root to a leaf.
+    depth: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Step {
+    threshold: f64,
+    feature: u32,
+    /// Bit 0: a missing value goes left; bit 1: a category split; bit 2: a leaf.
+    flags: u32,
+    /// The left child, then the right one.
+    next: [u32; 2],
+}
+
+impl Paths {
+    pub(crate) fn new(tree: &Tree) -> Self {
+        let nodes: &[Node] = &tree.nodes;
+        let steps: Vec<Step> = (nodes.iter().enumerate())
+            .map(|(i, node)| match node.split {
+                LEAF => Step { threshold: 0.0, feature: 0, flags: 4, next: [i as u32; 2] },
+                split => Step {
+                    threshold: node.threshold,
+                    feature: node.feature() as u32,
+                    flags: (split & 1) | (u32::from(node.is_categorical()) << 1),
+                    next: [i as u32 + 1, node.right],
+                },
+            })
+            .collect();
+        let mut depth: usize = 0;
+        let mut open: Vec<(u32, usize)> = vec![(0, 0)];
+        while let Some((at, d)) = open.pop() {
+            let step: Step = steps[at as usize];
+            depth = depth.max(d);
+            if step.flags & 4 == 0 {
+                open.extend([(step.next[0], d + 1), (step.next[1], d + 1)]);
+            }
+        }
+        Paths { steps, depth }
+    }
+
+    /// [`Tree::walk`] of the `leaves.len()` rows of `rows`, row-major with `features` numbers
+    /// per row (category codes for a categorical feature): [`LANES`] rows step together, each
+    /// a load, a test and a choice of child, until all are at leaves.
+    pub(crate) fn walk_rows(&self, tree: &Tree, rows: &[f64], features: usize, leaves: &mut [u32]) {
+        match tree.sets.is_empty() {
+            true => self.walk_rows_with::<false>(tree, rows, features, leaves),
+            false => self.walk_rows_with::<true>(tree, rows, features, leaves),
+        }
+    }
+
+    fn walk_rows_with<const SETS: bool>(&self, tree: &Tree, rows: &[f64], features: usize, leaves: &mut [u32]) {
+        let steps: &[Step] = &self.steps;
+        for (block, lanes) in leaves.chunks_mut(LANES).enumerate() {
+            let first: usize = block * LANES;
+            lanes.fill(0);
+            for _ in 0..self.depth {
+                let mut walking: u32 = 0;
+                for (k, at) in lanes.iter_mut().enumerate() {
+                    let step: Step = steps[*at as usize];
+                    let x: f64 = rows[(first + k) * features + step.feature as usize];
+                    let left: bool = if SETS && step.flags & 2 != 0 {
+                        if x.is_nan() { step.flags & 1 == 1 } else { in_set(&tree.sets[step.threshold as usize], x) }
+                    } else {
+                        // NaN fails `x <= t`: it goes left only where missing values do.
+                        (x <= step.threshold) | (step.flags & 1 == 1 && x.is_nan())
+                    };
+                    *at = step.next[usize::from(!left)];
+                    walking |= !step.flags & 4;
+                }
+                if walking == 0 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// The rows of a block for [`Paths::walk_rows`]: their numbers fit in the core's first cache
+/// (32 KB), so every tree of a group reads them from there.
+fn rows_block(features: usize) -> usize {
+    ((32 * 1024 / (8 * features.max(1))) / LANES * LANES).clamp(LANES, CHUNK)
+}
+
 /// The bytes of nodes that stay in the CPU cache next to a chunk of rows.
 const CACHED: usize = 1 << 20;
 
@@ -457,6 +551,11 @@ fn right(code: u8, j: u8, nan_left: bool) -> bool {
 pub(crate) struct Quantized {
     /// Per feature, the distinct thresholds of every level that splits on it, ascending.
     borders: Vec<Vec<f64>>,
+    /// Each distinct category split (feature, the categories that go left, whether a missing
+    /// value goes left): its byte, after the features', is the side a row takes there (1:
+    /// right), so the trees of CatBoost's text features stay on bytes (their float walk made
+    /// predict 2× to 14× slower than CatBoost's, 2026-12-21).
+    sets: Vec<(usize, Left, bool)>,
     /// Per tree, per level: the feature, the place of its threshold in `borders`, and whether
     /// a missing value goes left.
     levels: Vec<Vec<(usize, u8, bool)>>,
@@ -467,17 +566,34 @@ pub(crate) struct Quantized {
 }
 
 impl Quantized {
-    /// `None` unless every tree is symmetric with numbers only, and no feature has more than
-    /// 254 thresholds (a byte holds them and the missing code).
+    /// `None` unless every tree is symmetric, no feature has more than 254 thresholds (a byte
+    /// holds them and the missing code) and there are at most [`MAX_SETS`] category splits.
     pub(crate) fn new(trees: &[Tree], shapes: &[Option<(Vec<Node>, Vec<u32>)>], features: usize) -> Option<Self> {
         let mut borders: Vec<Vec<f64>> = vec![Vec::new(); features];
-        for shape in shapes {
+        let mut sets: Vec<(usize, Left, bool)> = Vec::new();
+        let mut set_of: std::collections::HashMap<(usize, Left, bool), usize> = std::collections::HashMap::new();
+        let mut levels: Vec<Vec<(usize, u8, bool)>> = Vec::with_capacity(shapes.len());
+        for (tree, shape) in trees.iter().zip(shapes) {
+            let mut kept: Vec<(usize, u8, bool)> = Vec::new();
             for node in &shape.as_ref()?.0 {
+                let nan_left: bool = node.split & 1 == 1;
                 if node.is_categorical() {
-                    return None;
+                    let key: (usize, Left, bool) = (node.feature(), *tree.sets.get(node.threshold as usize)?, nan_left);
+                    let p: usize = *set_of.entry(key).or_insert_with(|| {
+                        sets.push(key);
+                        sets.len() - 1
+                    });
+                    // Its byte is the side already: right where it is above 0, missing included.
+                    kept.push((features + p, 0, false));
+                } else {
+                    borders[node.feature()].push(node.threshold);
+                    kept.push((node.feature(), 0, nan_left)); // the border's place comes below
                 }
-                borders[node.feature()].push(node.threshold);
             }
+            levels.push(kept);
+        }
+        if sets.len() > MAX_SETS {
+            return None;
         }
         for b in &mut borders {
             b.sort_unstable_by(f64::total_cmp);
@@ -486,16 +602,13 @@ impl Quantized {
                 return None;
             }
         }
-        let place = |node: &Node| {
-            let b: &[f64] = &borders[node.feature()];
-            b.partition_point(|t| *t < node.threshold) as u8
-        };
-        let levels: Vec<Vec<(usize, u8, bool)>> = shapes
-            .iter()
-            .map(|shape| shape.as_ref().map_or_else(Vec::new, |(levels, _)| {
-                levels.iter().map(|node| (node.feature(), place(node), node.split & 1 == 1)).collect()
-            }))
-            .collect();
+        for (kept, shape) in levels.iter_mut().zip(shapes) {
+            for (level, node) in kept.iter_mut().zip(&shape.as_ref()?.0) {
+                if !node.is_categorical() {
+                    level.1 = borders[node.feature()].partition_point(|t| *t < node.threshold) as u8;
+                }
+            }
+        }
         let by_sides: Vec<Option<Box<[f64; 256]>>> = trees
             .iter()
             .zip(shapes)
@@ -508,11 +621,25 @@ impl Quantized {
                 _ => None,
             })
             .collect();
-        Some(Quantized { borders, levels, by_sides })
+        Some(Quantized { borders, sets, levels, by_sides })
     }
 
-    /// The bytes of `n` rows from `first`, feature after feature, into `codes`.
+    /// The bytes per row: one per feature, then one per category split.
+    pub(crate) fn width(&self) -> usize {
+        self.borders.len() + self.sets.len()
+    }
+
+    /// The bytes of `n` rows from `first`, feature after feature, then category split after
+    /// category split, into `codes`.
     fn codes(&self, columns: &[&[f64]], first: usize, n: usize, codes: &mut [u8]) {
+        let features: usize = self.borders.len();
+        for (p, (f, set, nan_left)) in self.sets.iter().enumerate() {
+            let at: usize = (features + p) * n;
+            for (code, x) in codes[at..at + n].iter_mut().zip(&columns[*f][first..first + n]) {
+                let left: bool = if x.is_nan() { *nan_left } else { in_set(set, *x) };
+                *code = u8::from(!left);
+            }
+        }
         for (f, borders) in self.borders.iter().enumerate() {
             if borders.is_empty() {
                 continue;
@@ -561,6 +688,10 @@ impl Quantized {
     }
 }
 
+/// The most category splits [`Quantized`] keeps a byte per row for: 512 bytes of each block
+/// of rows each (CatBoost's splits on a text feature are at most its categories less one).
+const MAX_SETS: usize = 1024;
+
 /// The most trees [`sum_leaves_on`] adds in one pass over a block of rows.
 const RUN: usize = 8;
 
@@ -593,21 +724,45 @@ pub(crate) fn sum_leaves_on(
 ) -> Vec<f64> {
     let mut out: Vec<f64> = vec![0.0; rows * width];
     let nodes: usize = trees.iter().map(Tree::node_count).sum();
-    let together: usize = if nodes * 16 <= CACHED { trees.len().max(1) } else { 1 };
     let shapes: Vec<Option<(Vec<Node>, Vec<u32>)>> = trees.iter().map(Tree::symmetric).collect();
     let quantized: Option<Quantized> = Quantized::new(trees, &shapes, columns.len());
-    let block: usize = if quantized.is_some() { ROWS } else { CHUNK };
+    // Through bytes every tree is one group: a block's bytes are made once for all of them, and
+    // no node is read (1,000 CatBoost trees of depth 6 passed `CACHED`, so each tree made the
+    // block's bytes again).
+    let together: usize = if nodes * 16 <= CACHED || quantized.is_some() { trees.len().max(1) } else { 1 };
+    // Small trees walked together, some not symmetric: each block of rows is copied row by row once,
+    // so every tree reads a row's numbers from one cache line (XGBoost, LightGBM and histogram
+    // boosting predicted 1.1× to 2× slower than their libraries from the columns, 2026-12-21).
+    let by_rows: bool = quantized.is_none() && together > 1 && shapes.iter().any(Option::is_none);
+    let paths: Vec<Paths> = if by_rows { trees.iter().map(Paths::new).collect() } else { Vec::new() };
+    let block: usize = match (&quantized, by_rows) {
+        (Some(_), _) => ROWS,
+        (None, true) => rows_block(columns.len()),
+        (None, false) => CHUNK,
+    };
+    let width_of: usize = quantized.as_ref().map_or(columns.len(), Quantized::width);
     for (g, group) in trees.chunks(together).enumerate() {
         THREAD_POOL.install(|| {
             out.par_chunks_mut(block * width)
                 .enumerate()
                 .for_each_init(
-                    || (vec![0u32; block], vec![0u8; block * columns.len()], vec![0u8; RUN * ROWS]),
-                    |(leaves, codes, sides), (k, part)| {
+                    || {
+                        let rows: Vec<f64> = vec![0.0; if by_rows { block * columns.len() } else { 0 }];
+                        (vec![0u32; block], vec![0u8; block * width_of], vec![0u8; RUN * ROWS], rows)
+                    },
+                    |(leaves, codes, sides, rows), (k, part)| {
                         let leaves: &mut [u32] = &mut leaves[..part.len() / width];
                         let n: usize = leaves.len();
                         if let Some(q) = &quantized {
                             q.codes(columns, k * block, n, codes);
+                        }
+                        if by_rows {
+                            let f: usize = columns.len();
+                            for (j, column) in columns.iter().enumerate() {
+                                for (i, x) in column[k * block..k * block + n].iter().enumerate() {
+                                    rows[i * f + j] = *x;
+                                }
+                            }
                         }
                         let mut t: usize = 0;
                         while t < group.len() {
@@ -624,7 +779,7 @@ pub(crate) fn sum_leaves_on(
                                     .take_while(|u| q.by_sides[*u].is_some())
                                     .count();
                                 for r in 0..run {
-                                    q.sides(at + r, &codes[..n * columns.len()], &mut sides[r * ROWS..], n);
+                                    q.sides(at + r, &codes[..n * width_of], &mut sides[r * ROWS..], n);
                                 }
                                 let sides: &[u8] = sides;
                                 match run {
@@ -642,8 +797,9 @@ pub(crate) fn sum_leaves_on(
                             }
                             t += 1;
                             match (&quantized, &shapes[at]) {
-                                (Some(q), Some((_, leaf_of))) => q.leaves(at, leaf_of, &codes[..n * columns.len()], sides, leaves),
+                                (Some(q), Some((_, leaf_of))) => q.leaves(at, leaf_of, &codes[..n * width_of], sides, leaves),
                                 (None, Some(shape)) => tree.walk_symmetric(shape, columns, k * block, leaves),
+                                (_, None) if by_rows => paths[at].walk_rows(tree, &rows[..n * columns.len()], columns.len(), leaves),
                                 (_, None) => tree.walk(columns, k * block, leaves),
                             }
                             let outputs: usize = tree.outputs();
@@ -952,7 +1108,7 @@ pub(crate) fn row_weights(of_classes: &[f32], y: &[u32], counts: Option<&[f32]>)
 /// 0, inf or subnormal as f32 (1e-50 is 0; 1e-40 and 1e-38 both became f32::MIN_POSITIVE, a
 /// ratio of 1 for 100), and a weight above 0 stays above 0, so no class loses its rows (a tree
 /// of zero weights gave NaN probabilities).
-fn narrow(exact: &[f64]) -> Vec<f32> {
+pub(crate) fn narrow(exact: &[f64]) -> Vec<f32> {
     let fits: bool = exact.iter().all(|w| *w == 0.0 || (*w as f32).is_normal());
     let top: f64 = exact.iter().copied().fold(0.0, f64::max);
     let scale: f64 = if fits || top <= 0.0 { 1.0 } else { 1.0 / top };
@@ -1832,6 +1988,120 @@ pub(crate) mod tests {
     use polars::df;
 
     use super::*;
+
+    /// A depth-2 symmetric tree: a category split on feature 0 (set `left`), then a number
+    /// split on feature 1 at 0.5, each sending missing values left where `nan_left` says.
+    fn category_tree(left: &[usize], nan_left: [bool; 2], base: f64) -> Tree {
+        category_tree_at(left, nan_left, base, 0.5)
+    }
+
+    /// [`category_tree`] whose right side splits at `right_at`: not symmetric unless 0.5.
+    fn category_tree_at(left: &[usize], nan_left: [bool; 2], base: f64, right_at: f64) -> Tree {
+        let mut set: Left = [0; 4];
+        left.iter().for_each(|c| set[c >> 6] |= 1 << (c & 63));
+        let cat: u32 = CATEGORICAL | u32::from(nan_left[0]);
+        let num: u32 = 2 | u32::from(nan_left[1]);
+        let leaf = Node { threshold: 0.0, split: LEAF, right: 0 };
+        let nodes: Vec<Node> = vec![
+            Node { threshold: 0.0, split: cat, right: 4 },
+            Node { threshold: 0.5, split: num, right: 3 },
+            leaf,
+            leaf,
+            Node { threshold: right_at, split: num, right: 6 },
+            leaf,
+            leaf,
+        ];
+        let value: Vec<f64> = (0..7).map(|v| base + v as f64).collect();
+        Tree::from_parts(nodes, value, vec![1; 7]).with_sets(vec![set])
+    }
+
+    /// A chain down the left on feature 1 (at 0.8, 0.6, 0.4): rows stop at depths 1 to 3.
+    fn chain_tree(nan_left: bool) -> Tree {
+        let split: u32 = 2 | u32::from(nan_left);
+        let leaf = Node { threshold: 0.0, split: LEAF, right: 0 };
+        let nodes: Vec<Node> = vec![
+            Node { threshold: 0.8, split, right: 6 },
+            Node { threshold: 0.6, split, right: 5 },
+            Node { threshold: 0.4, split, right: 4 },
+            leaf,
+            leaf,
+            leaf,
+            leaf,
+        ];
+        Tree::from_parts(nodes, (0..7).map(|v| 1000.0 + v as f64).collect(), vec![1; 7])
+    }
+
+    #[test]
+    fn rows_walked_from_a_row_major_block_land_in_the_walks_leaves() {
+        let one_leaf: Tree = Tree::from_parts(vec![Node { threshold: 0.0, split: LEAF, right: 0 }], vec![0.25], vec![1]);
+        let trees: Vec<Tree> = vec![
+            category_tree_at(&[0, 2], [false, true], 0.0, 0.3),
+            chain_tree(true),
+            category_tree(&[1], [true, false], 10.0), // symmetric: walked level by level
+            chain_tree(false),
+            one_leaf,
+            category_tree_at(&[3], [true, true], 100.0, 0.8),
+        ];
+        let rows: usize = 5000; // past one block of `rows_block(2)`
+        let codes: Vec<f64> = (0..rows).map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6]).collect();
+        let numbers: Vec<f64> = (0..rows).map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7, 0.45, 0.65, 0.8][i % 8]).collect();
+        let columns: [&[f64]; 2] = [&codes, &numbers];
+        for width in [1, 3] {
+            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| out[t % width] += v[0]);
+            let mut want: Vec<f64> = vec![0.0; rows * width];
+            for (t, tree) in trees.iter().enumerate() {
+                let mut leaves: Vec<u32> = vec![0; rows];
+                tree.walk(&columns, 0, &mut leaves);
+                for (row, leaf) in leaves.iter().enumerate() {
+                    want[row * width + t % width] += tree.value[*leaf as usize];
+                }
+            }
+            assert_eq!(got, want, "width {width}");
+        }
+        assert_eq!(Paths::new(&trees[1]).depth, 3);
+        assert_eq!(Paths::new(&trees[4]).depth, 0);
+    }
+
+    #[test]
+    fn category_splits_read_through_bytes_land_in_the_walks_leaves() {
+        let trees: Vec<Tree> = vec![
+            category_tree(&[0, 2], [false, true], 0.0),
+            category_tree(&[1], [true, false], 10.0),
+            category_tree(&[0, 2], [false, false], 100.0), // the first tree's set again
+        ];
+        let shapes: Vec<_> = trees.iter().map(Tree::symmetric).collect();
+        assert!(Quantized::new(&trees, &shapes, 2).is_some_and(|q| q.width() == 4));
+        // Past `CACHED` in nodes (70,000), still one group through bytes: the same sums.
+        let many: Vec<Tree> = (0..10_000).map(|t| trees[t % 3].clone()).collect();
+        let few: usize = 600;
+        let (codes, numbers): (Vec<f64>, Vec<f64>) = (0..few).map(|i| ([0.0, 1.0, 2.0, 300.0, f64::NAN][i % 5], [0.2, 0.9, f64::NAN][i % 3])).unzip();
+        let columns: [&[f64]; 2] = [&codes, &numbers];
+        let got: Vec<f64> = sum_leaves_on(&many, &columns, few, 1, |_, v, out| out[0] += v[0]);
+        let mut want: Vec<f64> = vec![0.0; few];
+        for tree in &many {
+            let mut leaves: Vec<u32> = vec![0; few];
+            tree.walk(&columns, 0, &mut leaves);
+            want.iter_mut().zip(&leaves).for_each(|(w, leaf)| *w += tree.value[*leaf as usize]);
+        }
+        assert_eq!(got, want);
+        // Codes 0 to 3, 300 (past any set: right) and NaN; numbers around 0.5 and NaN.
+        let rows: usize = 1500; // past one block of `ROWS`
+        let codes: Vec<f64> = (0..rows).map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6]).collect();
+        let numbers: Vec<f64> = (0..rows).map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7][i % 5]).collect();
+        let columns: [&[f64]; 2] = [&codes, &numbers];
+        for width in [1, 3] {
+            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| out[t % width] += v[0]);
+            let mut want: Vec<f64> = vec![0.0; rows * width];
+            for (t, tree) in trees.iter().enumerate() {
+                let mut leaves: Vec<u32> = vec![0; rows];
+                tree.walk(&columns, 0, &mut leaves);
+                for (row, leaf) in leaves.iter().enumerate() {
+                    want[row * width + t % width] += tree.value[*leaf as usize];
+                }
+            }
+            assert_eq!(got, want, "width {width}");
+        }
+    }
 
     #[test]
     fn a_tree_that_splits_at_nan_is_refused() {
