@@ -12,17 +12,16 @@ use crate::{
         stats::{CategoricalStats, ColumnStats, NumericStats},
     },
     plot::{
-        own,
         MAX_GROUPS, VALUE,
         chart::{Body, Texts},
         error::PlotError,
-        f64s, labels,
+        f64s, labels, own,
         result::PlotResult,
         rows, slots,
         spec::{BarSpec, Estimator, PlotSpec},
         style::{Legend, Style},
         svg::{
-            self, HEIGHT, Layout, MIN_CLUSTER_BAR, TOP, Tick, WIDTH, XScale, YScale,
+            self, HEIGHT, Layout, MIN_CLUSTER_BAR, SUB, TEXT, TOP, Tick, WIDTH, XScale, YScale,
             bottom_legend_h, finish, hlines, layout, legend_at, ordered, percent_factor, pick,
             range, tick_mode, unit, value_label,
         },
@@ -191,7 +190,11 @@ impl Dataset {
             return Err(PlotError::EmptyResult(columns.join(", ")));
         }
         let name: &'static str = if spec.y.is_none() { "countplot" } else { "bar" };
-        Ok(self.figure(name, bar_texts(&spec, x_stats, nulls, self.height()), Body::Bar(result)))
+        Ok(self.figure(
+            name,
+            bar_texts(&spec, x_stats, nulls, self.height()),
+            Body::Bar(result),
+        ))
     }
 
     /// The number of rows in each `x` category, split by `hue`. (seaborn: `countplot`)
@@ -369,12 +372,12 @@ impl Dataset {
         let (texts, labels, values): (Texts, Vec<String>, Vec<f64>) = if column.is_empty() {
             // The missing stats in one parallel pass, not one column at a time below (an error
             // leaves each column to its own call, as before).
-            let _ = self.try_fill_stats();
+            let _ = self.try_fill_numeric_stats();
             let est: Estimator = Estimator::pick(true, estimator)?;
             let mut labels: Vec<String> = Vec::new();
             let mut values: Vec<f64> = Vec::new();
             for name in self.columns() {
-                if self.try_numeric_stats(&name).is_err() {
+                if !self.is_number_column(&name) || self.try_numeric_stats(&name).is_err() {
                     continue; // text column
                 }
                 if self.role(&name) == ColumnRole::Identifier {
@@ -411,10 +414,7 @@ impl Dataset {
                 ),
                 name => {
                     let est: Estimator = Estimator::parse(name)?;
-                    (
-                        vec![est.as_str().to_string()],
-                        vec![stat(&(s, n), est)],
-                    )
+                    (vec![est.as_str().to_string()], vec![stat(&(s, n), est)])
                 }
             };
             let missing: usize = self.metadata.height - n as usize;
@@ -428,16 +428,23 @@ impl Dataset {
             };
             (texts, labels, values)
         };
+        let found: bool = !labels.is_empty();
         // A bar the axis can't hold is left out, as `plot::rows` leaves out such values: a sum
         // past f64::MAX, the std of one row (NaN), a min of -1e308 beside a max of 1e308.
-        let (labels, values): (Vec<String>, Vec<f64>) =
-            labels.into_iter().zip(values).filter(|(_, v)| v.is_finite() && v.abs() <= crate::plot::BOUND).unzip();
-        let result: PlotResult = PlotResult::Series { labels, values, rest: 0.0 };
+        let (labels, values): (Vec<String>, Vec<f64>) = labels
+            .into_iter()
+            .zip(values)
+            .filter(|(_, v)| v.is_finite() && v.abs() <= crate::plot::BOUND)
+            .unzip();
+        let result: PlotResult = PlotResult::Series {
+            labels,
+            values,
+            rest: 0.0,
+        };
         if result.is_empty() {
-            return Err(PlotError::EmptyResult(if column.is_empty() {
-                "the numeric columns".to_string()
-            } else {
-                column.to_string()
+            return Err(PlotError::EmptyResult(match column {
+                "" if found => "the numeric columns".to_string(),
+                _ => column.to_string(),
             }));
         }
         Ok(self.figure("describe_bar", texts, Body::Bar(result)))
@@ -546,7 +553,11 @@ impl Dataset {
         let mut figure: Figure = self.figure(
             "missing",
             texts,
-            Body::Bar(PlotResult::Series { labels, values, rest: 0.0 }),
+            Body::Bar(PlotResult::Series {
+                labels,
+                values,
+                rest: 0.0,
+            }),
         );
         figure.style.horizontal = true;
         Ok(figure)
@@ -652,7 +663,10 @@ impl Dataset {
     pub fn try_pie(&self, x: &str) -> Result<Figure, PlotError> {
         self.try_column_info(x)?;
         let result: PlotResult = match self.try_categorical_stats(x) {
-            Ok(stats) => top_counts(stats, self.metadata.height - self.try_column_info(x)?.null_count),
+            Ok(stats) => top_counts(
+                stats,
+                self.metadata.height - self.try_column_info(x)?.null_count,
+            ),
             Err(_) => {
                 let spec: BarSpec = BarSpec::new(x, "", "", "")?;
                 self.metadata
@@ -672,7 +686,11 @@ impl Dataset {
         let total: f64 = match &result {
             PlotResult::Series { labels, .. } if labels.len() >= MAX_GROUPS => {
                 let counted: DataFrame = crate::plot::rows(self, &[x]).select([len()]).collect()?;
-                counted.column("len")?.get(0)?.extract::<f64>().unwrap_or(0.0)
+                counted
+                    .column("len")?
+                    .get(0)?
+                    .extract::<f64>()
+                    .unwrap_or(0.0)
             }
             PlotResult::Series { values, .. } => values.iter().filter(|v| v.is_finite()).sum(),
             _ => 0.0,
@@ -683,7 +701,12 @@ impl Dataset {
 
 /// The old texts: `Bar: gender vs exam_score` / `Count: course vs count`, and for a text `x`
 /// the subtitle `unique=7,  mode='b.tech' (14%),  entropy=1.94,  n=630000,  nulls=0,  hue=gender`.
-fn bar_texts(spec: &BarSpec, x_stats: Option<&CategoricalStats>, nulls: usize, rows: usize) -> Texts {
+fn bar_texts(
+    spec: &BarSpec,
+    x_stats: Option<&CategoricalStats>,
+    nulls: usize,
+    rows: usize,
+) -> Texts {
     let (title, y, value): (String, String, String) = match &spec.y {
         Some(y) => (
             format!("Bar: {} vs {y}", spec.x),
@@ -767,7 +790,9 @@ fn finite_stats(dataset: &Dataset, column: &str) -> Result<(NumericStats, f64), 
             v().count().alias("n"),
         ])
         .collect()?;
-    let get = |name: &str| -> Result<f64, PlotError> { Ok(f64s(&frame, name)?.first().copied().unwrap_or(f64::NAN)) };
+    let get = |name: &str| -> Result<f64, PlotError> {
+        Ok(f64s(&frame, name)?.first().copied().unwrap_or(f64::NAN))
+    };
     let stats = NumericStats {
         mean: get("mean")?,
         median: get("median")?,
@@ -804,7 +829,14 @@ fn compute(dataset: &Dataset, spec: &BarSpec) -> Result<PlotResult, PlotError> {
     let mut columns: Vec<&str> = keys.clone();
     columns.extend(spec.y.as_deref());
     let value: Expr = match &spec.y {
-        Some(y) => spec.estimator.expr(y, dataset.try_column_info(y).ok().filter(|i| i.dtype.is_integer()).map(|i| i.dtype.is_unsigned_integer())),
+        Some(y) => spec.estimator.expr(
+            y,
+            dataset
+                .try_column_info(y)
+                .ok()
+                .filter(|i| i.dtype.is_integer())
+                .map(|i| i.dtype.is_unsigned_integer()),
+        ),
         None => len(),
     };
     let name: String = own(dataset, VALUE);
@@ -864,7 +896,11 @@ pub(crate) fn render(
         Vec<&String>,
         Vec<Vec<f64>>,
     ) = match result {
-        PlotResult::Series { labels, values, rest } => {
+        PlotResult::Series {
+            labels,
+            values,
+            rest,
+        } => {
             let rows: Vec<usize> = pick(labels, style, values, top);
             (
                 labels.len(),
@@ -1064,7 +1100,7 @@ pub(crate) fn render(
         .iter()
         .map(|label| svg::text_px(label))
         .fold(0.0, f64::max);
-    let left: f64 = (longest.min(svg::MAX_LABEL) + 40.0).max(72.0);
+    let left: f64 = (longest.min(svg::MAX_LABEL) + 40.0).max(svg::LEFT);
     let right: f64 = if at == Legend::Right {
         svg::legend_width(&items)
     } else {
@@ -1087,7 +1123,7 @@ pub(crate) fn render(
         height: top_pad + plot_h + 70.0 + legend_h,
         legend_h,
     };
-    let room: f64 = if show_values { 52.0 } else { 0.0 }; // value labels past the longest bar
+    let room: f64 = if show_values { 60.0 } else { 0.0 }; // value labels past the longest bar
     let scale: XScale = XScale::new(lo, hi, l.left, l.plot_w - room);
     let slot: f64 = l.plot_h / n as f64;
     let bar_h: f64 = if k > 1 {
@@ -1101,7 +1137,7 @@ pub(crate) fn render(
     scale.draw(&mut out, &theme, bottom + 22.0);
     let end_label = |out: &mut String, x: f64, y: f64, anchor: &str, v: f64| {
         out.push_str(&format!(
-            r##"<text x="{x:.2}" y="{:.2}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="{anchor}">{}</text>"##,
+            r##"<text x="{x:.2}" y="{:.2}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="{anchor}">{}</text>"##,
             y + 4.0,
             theme.value,
             unit(style, v)
@@ -1191,7 +1227,10 @@ pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, total: f64, style: 
     let by_size: Style;
     let picking: &Style = match style.order.is_none() && style.sort.is_none() {
         true => {
-            by_size = Style { sort: Some(crate::plot::style::Sort::Value), ..style.clone() };
+            by_size = Style {
+                sort: Some(crate::plot::style::Sort::Value),
+                ..style.clone()
+            };
             &by_size
         }
         false => style,
@@ -1202,7 +1241,11 @@ pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, total: f64, style: 
         .map(|&i| (labels[i].as_str(), values[i]))
         .collect();
     // The rest of the rows, past the cached groups too.
-    let shown: f64 = slices.iter().map(|&(_, v)| v).filter(|v| v.is_finite()).sum();
+    let shown: f64 = slices
+        .iter()
+        .map(|&(_, v)| v)
+        .filter(|v| v.is_finite())
+        .sum();
     let other: f64 = (total - shown).max(0.0);
     if other > 0.0 {
         slices.push(("Other", other));
@@ -1256,7 +1299,7 @@ pub(crate) fn render_pie(texts: &Texts, result: &PlotResult, total: f64, style: 
             name.to_string()
         };
         out.push_str(&format!(
-            r##"<rect x="{}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{row}" font-family="sans-serif" font-size="13" fill="{}">{}</text>"##,
+            r##"<rect x="{}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{row}" font-family="sans-serif" font-size="{SUB}" fill="{}">{}</text>"##,
             430.0 * sx,
             row - 10.0,
             452.0 * sx,
@@ -1276,9 +1319,15 @@ mod tests {
     /// `frame` with dtypes and null counts but no stats, as a transform's output.
     fn stats_free(frame: polars::prelude::DataFrame) -> Dataset {
         use std::sync::Arc;
-        let columns: indexmap::IndexMap<String, Arc<crate::metadata::dataset::info::ColumnInfo>> = (frame.columns().iter())
-            .map(|c| (c.name().to_string(), Arc::new(crate::metadata::dataset::info::ColumnInfo::new(c))))
-            .collect();
+        let columns: indexmap::IndexMap<String, Arc<crate::metadata::dataset::info::ColumnInfo>> =
+            (frame.columns().iter())
+                .map(|c| {
+                    (
+                        c.name().to_string(),
+                        Arc::new(crate::metadata::dataset::info::ColumnInfo::new(c)),
+                    )
+                })
+                .collect();
         let metadata = crate::metadata::Metadata {
             filepath: None,
             height: frame.height(),
@@ -1299,11 +1348,22 @@ mod tests {
         )
         .unwrap();
         let draw = |ds: &Dataset| {
-            [ds.try_describe_bar("", "").unwrap().svg(), ds.try_corrplot().unwrap().svg(), ds.try_pairplot(&[], "").unwrap().svg()]
+            [
+                ds.try_describe_bar("", "").unwrap().svg(),
+                ds.try_corrplot().unwrap().svg(),
+                ds.try_pairplot(&[], "").unwrap().svg(),
+            ]
         };
         let free: Dataset = stats_free(frame.clone());
         assert_eq!(draw(&free), draw(&Dataset::new(frame, "")));
-        assert!(free.metadata.dataset_cache.columns.values().all(|info| info.stats.get().is_some()));
+        // The charts of numbers fill the number columns in one pass and leave the text one alone.
+        let filled = |name: &str| {
+            free.metadata.dataset_cache.columns[name]
+                .stats
+                .get()
+                .is_some()
+        };
+        assert!(["a", "k", "c"].into_iter().all(filled) && !filled("t"));
     }
 
     #[test]

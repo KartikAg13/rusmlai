@@ -1,11 +1,11 @@
-//! `src/preprocess`: `fit`, `transform` (the pass over the data) and the `ColumnTransformer` of
-//! `examples/s6e1.rs`, plus the same on data with nulls. `fit` and `fit_transform` start from a
+//! `src/preprocess`: `fit`, `transform` (the pass over the data) and a `ColumnTransformer`
+//! over the S6E1 columns, plus the same on data with nulls. `fit` and `fit_transform` start from a
 //! table with no stats, so the stats a fit needs are computed in the timing, as scikit-learn
 //! computes them; `cached/fit/*` reads the stats `read_csv` cached (rusmlai only).
 
 mod common;
 
-use std::{hint::black_box, path::PathBuf, time::Duration};
+use std::{hint::black_box, path::PathBuf};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use polars::prelude::*;
@@ -22,7 +22,7 @@ const TEXT: [&str; 7] = [
     "exam_difficulty",
 ];
 
-/// The preprocessing of `examples/s6e1.rs`.
+/// The preprocessing of the S6E1 columns.
 fn example() -> ColumnTransformer {
     ColumnTransformer::new()
         .add(
@@ -80,7 +80,10 @@ fn fit_and_transform<T: Transform + Clone>(
 }
 
 /// `fit` and `fit_transform` of the example's `ColumnTransformer` from a table with no stats.
-fn column_transformer(g: &mut criterion::BenchmarkGroup<criterion::measurement::WallTime>, x: &Dataset) {
+fn column_transformer(
+    g: &mut criterion::BenchmarkGroup<criterion::measurement::WallTime>,
+    x: &Dataset,
+) {
     let frame: DataFrame = x.dataframe().clone();
     g.bench_function("fit/column_transformer", |b| {
         b.iter_batched(
@@ -119,8 +122,8 @@ fn transformers(c: &mut Criterion) {
 
     let mut g = c.benchmark_group("preprocess");
     g.sample_size(10)
-        .warm_up_time(Duration::from_secs(1))
-        .measurement_time(Duration::from_secs(3));
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(common::seconds(3));
     fit_and_transform(&mut g, "standard_scaler", StandardScaler::new(), &numeric);
     fit_and_transform(&mut g, "minmax_scaler", MinMaxScaler::new(), &numeric);
     fit_and_transform(&mut g, "maxabs_scaler", MaxAbsScaler::new(), &numeric);
@@ -146,8 +149,18 @@ fn transformers(c: &mut Criterion) {
     g.bench_function("inverse_transform/label_encoder", |b| {
         b.iter(|| black_box(label.inverse_transform(&codes)))
     });
-    fit_and_transform(&mut g, "kbins_discretizer", KBinsDiscretizer::new(), &numeric);
-    fit_and_transform(&mut g, "quantile_transformer", QuantileTransformer::new(), &numeric);
+    fit_and_transform(
+        &mut g,
+        "kbins_discretizer",
+        KBinsDiscretizer::new(),
+        &numeric,
+    );
+    fit_and_transform(
+        &mut g,
+        "quantile_transformer",
+        QuantileTransformer::new(),
+        &numeric,
+    );
 
     // The whole `ColumnTransformer` of the example: 4 numeric and 7 text columns in.
     let x: Dataset = ds.drop(&["id", "exam_score"]);
@@ -173,8 +186,8 @@ fn with_nulls(c: &mut Criterion) {
 
     let mut g = c.benchmark_group("preprocess/nulls");
     g.sample_size(10)
-        .warm_up_time(Duration::from_secs(1))
-        .measurement_time(Duration::from_secs(3));
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(common::seconds(3));
     column_transformer(&mut g, &x);
     g.finish();
 }

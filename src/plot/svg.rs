@@ -16,6 +16,14 @@ pub(crate) const WIDTH: f64 = 720.0;
 pub(crate) const HEIGHT: f64 = 469.0;
 pub(crate) const MIN_CLUSTER_BAR: f64 = 16.0;
 pub(crate) const TOP: usize = 30; // categories drawn by default
+/// Text sizes in px, one step above matplotlib's 10 pt so a chart reads in a slide or a README:
+/// the title, the subtitle and axis names, names and numbers, and the numbers in tight places.
+pub(crate) const TITLE: f64 = 24.0;
+pub(crate) const SUB: f64 = 15.0;
+pub(crate) const TEXT: f64 = 14.0;
+pub(crate) const SMALL: f64 = 13.0;
+/// Room left of a vertical value axis: its numbers and its name.
+pub(crate) const LEFT: f64 = 82.0;
 const BAR_RADIUS: f64 = 6.0;
 const HEADROOM: f64 = 22.0;
 /// Advance widths of printable ASCII (space to `~`) in thousandths of an em. Each is the widest
@@ -30,8 +38,8 @@ const ASCII_EM: [u16; 95] = [
     500, 613, 635, 550, 635, 615, 352, 635, 634, 278, 278, 579, 278, 974, 634, 612,
     635, 635, 413, 521, 392, 634, 592, 818, 592, 592, 525, 636, 551, 636, 838,
 ];
-const CHAR_WIDTH: f64 = 7.0; // one character cell outside ASCII at 12 px (wide CJK = 2 cells)
-const ELLIPSIS: f64 = 12.0; // "…" is 1 em in these fonts
+const CHAR_WIDTH: f64 = TEXT * 7.0 / 12.0; // one character cell outside ASCII (wide CJK = 2 cells)
+const ELLIPSIS: f64 = TEXT; // "…" is 1 em in these fonts
 
 /// Opens the card: background, title and subtitle. Square corners: Fedora's viewer paints
 /// transparent corners white.
@@ -40,22 +48,22 @@ pub(crate) fn card(theme: &Theme, title: &str, subtitle: &str, width: f64, heigh
     let mut svg: String = format!(
         r##"<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" style="background-color:{bg}"><rect x="0" y="0" width="{w}" height="{h}" fill="{bg}"/>"##
     );
-    // Text wider than the card ends in "…" (the full text is on hover). `shorten` counts 12 px
-    // characters; the title is 22 px bold (about 8% wider), the subtitle 13 px.
+    // Text wider than the card ends in "…" (the full text is on hover). `shorten` counts `TEXT`
+    // characters; the title is bold (about 8% wider).
     let fit = |text: &str, scale: f64| {
         let shown: String = shorten(text, (width - 72.0) / scale);
         format!("<title>{}</title>{}", escape(text), escape(&shown))
     };
     svg.push_str(&format!(
-        r##"<text x="36" y="48" font-family="sans-serif" font-size="22" font-weight="bold" fill="{}">{}</text>"##,
+        r##"<text x="36" y="48" font-family="sans-serif" font-size="{TITLE}" font-weight="bold" fill="{}">{}</text>"##,
         theme.title,
-        fit(title, 22.0 / 12.0 * 1.08)
+        fit(title, TITLE / TEXT * 1.08)
     ));
     if !subtitle.is_empty() {
         svg.push_str(&format!(
-            r##"<text x="36" y="70" font-family="sans-serif" font-size="13" fill="{}">{}</text>"##,
+            r##"<text x="36" y="70" font-family="sans-serif" font-size="{SUB}" fill="{}">{}</text>"##,
             theme.tick,
-            fit(subtitle, 13.0 / 12.0)
+            fit(subtitle, SUB / TEXT)
         ));
     }
     svg
@@ -73,18 +81,18 @@ pub(crate) fn axis_names(
 ) {
     let tick: &str = theme.tick;
     svg.push_str(&format!(
-        r##"<text x="{x_center}" y="{}" font-family="sans-serif" font-size="13" fill="{tick}" text-anchor="middle">{}</text>"##,
+        r##"<text x="{x_center}" y="{}" font-family="sans-serif" font-size="{SUB}" fill="{tick}" text-anchor="middle">{}</text>"##,
         height - 18.0,
         escape(x)
     ));
     svg.push_str(&format!(
-        r##"<text x="16" y="{y_center}" font-family="sans-serif" font-size="13" fill="{tick}" text-anchor="middle" transform="rotate(-90 16 {y_center})">{}</text>"##,
+        r##"<text x="16" y="{y_center}" font-family="sans-serif" font-size="{SUB}" fill="{tick}" text-anchor="middle" transform="rotate(-90 16 {y_center})">{}</text>"##,
         escape(y)
     ));
 }
 
 /// The longest name drawn in full; a longer one gets "…" (the full name stays on hover).
-pub(crate) const MAX_LABEL: f64 = 220.0;
+pub(crate) const MAX_LABEL: f64 = 256.0;
 
 /// How category names sit: flat in their slot, or tilted 45° hanging below the axis (`Down`)
 /// or rising above a heatmap (`Up`), like Plotly does when names don't fit.
@@ -95,21 +103,21 @@ pub(crate) enum Tick {
     Up,
 }
 
-/// Width of a 12 px name, in pixels.
+/// Width of a name at `TEXT` px, in pixels.
 pub(crate) fn text_px(label: &str) -> f64 {
     label.chars().map(char_px).sum()
 }
 
 fn char_px(c: char) -> f64 {
     match c {
-        ' '..='~' => f64::from(ASCII_EM[c as usize - 32]) * 0.012,
+        ' '..='~' => f64::from(ASCII_EM[c as usize - 32]) * TEXT / 1000.0,
         _ => c.width().unwrap_or(0) as f64 * CHAR_WIDTH,
     }
 }
 
-/// Card width that fits a 13 px subtitle drawn from x = 36.
+/// Card width that fits a subtitle drawn from x = 36.
 pub(crate) fn subtitle_width(subtitle: &str) -> f64 {
-    text_px(subtitle) * 13.0 / 12.0 + 72.0
+    text_px(subtitle) * SUB / TEXT + 72.0
 }
 
 /// True when a name is wider than its slot: then every name of the chart tilts.
@@ -173,7 +181,7 @@ pub(crate) fn x_tick(
         ),
     };
     svg.push_str(&format!(
-        r##"<text x="{cx}" y="{y}" font-family="sans-serif" font-size="12" fill="{}" {place}><title>{}</title>{}</text>"##,
+        r##"<text x="{cx}" y="{y}" font-family="sans-serif" font-size="{TEXT}" fill="{}" {place}><title>{}</title>{}</text>"##,
         theme.tick,
         escape(label),
         escape(&shown)
@@ -196,13 +204,13 @@ pub(crate) fn shorten(label: &str, max_px: f64) -> String {
         + "…"
 }
 
-/// Slot width that fits the longest label, at most 140 px.
+/// Slot width that fits the longest label, at most 160 px.
 pub(crate) fn label_width(labels: &[impl AsRef<str>]) -> f64 {
     let longest: f64 = labels
         .iter()
         .map(|label| text_px(label.as_ref()))
         .fold(0.0, f64::max);
-    (longest + 8.0).min(140.0)
+    (longest + 8.0).min(160.0)
 }
 
 /// Legend rows for the drawn hue groups `cols` of `names`, in the group colors.
@@ -220,9 +228,9 @@ pub(crate) fn legend_items(
 /// Color squares with names, one per row.
 pub(crate) fn legend(svg: &mut String, theme: &Theme, items: &[(String, String)], x: f64, y: f64) {
     for (i, (name, color)) in items.iter().enumerate() {
-        let row: f64 = y + i as f64 * 22.0;
+        let row: f64 = y + i as f64 * 24.0;
         svg.push_str(&format!(
-            r##"<rect x="{x}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{row}" font-family="sans-serif" font-size="12" fill="{}">{}</text>"##,
+            r##"<rect x="{x}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{row}" font-family="sans-serif" font-size="{TEXT}" fill="{}">{}</text>"##,
             row - 10.0,
             x + 18.0,
             theme.tick,
@@ -241,9 +249,9 @@ pub(crate) fn legend_flow(
     width: f64,
 ) {
     for ((name, color), (dx, row)) in items.iter().zip(flow(items, width)) {
-        let (ix, iy): (f64, f64) = (x + dx, y + row as f64 * 20.0);
+        let (ix, iy): (f64, f64) = (x + dx, y + row as f64 * 22.0);
         svg.push_str(&format!(
-            r##"<rect x="{ix}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{iy}" font-family="sans-serif" font-size="12" fill="{}">{}</text>"##,
+            r##"<rect x="{ix}" y="{}" width="12" height="12" rx="2" fill="{color}"/><text x="{}" y="{iy}" font-family="sans-serif" font-size="{TEXT}" fill="{}">{}</text>"##,
             iy - 10.0,
             ix + 18.0,
             theme.tick,
@@ -313,8 +321,8 @@ pub(crate) fn ref_line(
         let text_w: f64 = text_px(label);
         let bx: f64 = if across { tx - text_w - 4.0 } else { tx - 4.0 };
         svg.push_str(&format!(
-            r##"<rect x="{bx:.2}" y="{:.2}" width="{:.2}" height="16" rx="3" fill="{bg}" fill-opacity="0.85"/><text x="{tx:.2}" y="{ty:.2}" font-family="sans-serif" font-size="12" fill="{fg}" text-anchor="{anchor}" textLength="{text_w:.2}" lengthAdjust="spacing">{}</text>"##,
-            ty - 12.0,
+            r##"<rect x="{bx:.2}" y="{:.2}" width="{:.2}" height="18" rx="3" fill="{bg}" fill-opacity="0.85"/><text x="{tx:.2}" y="{ty:.2}" font-family="sans-serif" font-size="{TEXT}" fill="{fg}" text-anchor="{anchor}" textLength="{text_w:.2}" lengthAdjust="spacing">{}</text>"##,
+            ty - 13.5,
             text_w + 8.0,
             escape(label)
         ));
@@ -335,7 +343,7 @@ pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64, fill: &str, hover: &str) -> S
 /// A category name right-aligned before column `x`, shortened to `max_px`, full name on hover.
 pub(crate) fn y_tick(svg: &mut String, theme: &Theme, label: &str, x: f64, y: f64, max_px: f64) {
     svg.push_str(&format!(
-        r##"<text x="{x}" y="{y:.2}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="end"><title>{}</title>{}</text>"##,
+        r##"<text x="{x}" y="{y:.2}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="end"><title>{}</title>{}</text>"##,
         theme.tick,
         escape(label),
         escape(&shorten(label, max_px))
@@ -383,7 +391,11 @@ pub(crate) fn format_tick(v: f64, step: f64) -> String {
 /// overflows (±1e308); not in halves otherwise, where 5e-324 · 0.5 is 0.
 fn share_below(hi: f64, v: f64, lo: f64) -> f64 {
     let span: f64 = hi - lo;
-    if span.is_finite() { (hi - v) / span } else { (hi * 0.5 - v * 0.5) / (hi * 0.5 - lo * 0.5) }
+    if span.is_finite() {
+        (hi - v) / span
+    } else {
+        (hi * 0.5 - v * 0.5) / (hi * 0.5 - lo * 0.5)
+    }
 }
 
 pub(crate) fn nice_step(span: f64, target_ticks: usize) -> f64 {
@@ -391,7 +403,11 @@ pub(crate) fn nice_step(span: f64, target_ticks: usize) -> f64 {
         return 1.0;
     }
     // A subnormal span: worked in at 2^600 times its size, or `span / 4` is 0 and its log is -inf.
-    let (span, down): (f64, f64) = if span < 1e-290 { (span * 2f64.powi(600), 2f64.powi(-600)) } else { (span, 1.0) };
+    let (span, down): (f64, f64) = if span < 1e-290 {
+        (span * 2f64.powi(600), 2f64.powi(-600))
+    } else {
+        (span, 1.0)
+    };
     let rough: f64 = span / target_ticks as f64;
     let magnitude: f64 = 10f64.powi(rough.log10().floor() as i32);
     let nice: f64 = match rough / magnitude {
@@ -524,9 +540,9 @@ impl YScale {
                 format_tick(t, self.step)
             };
             svg.push_str(&format!(
-                r##"<line x1="{left}" y1="{y}" x2="{right}" y2="{y}" stroke="{stroke}" stroke-width="{width}"/><text x="{}" y="{}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="end">{label}</text>"##,
+                r##"<line x1="{left}" y1="{y}" x2="{right}" y2="{y}" stroke="{stroke}" stroke-width="{width}"/><text x="{}" y="{}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="end">{label}</text>"##,
                 left - 10.0,
-                y + 4.0,
+                y + 5.0,
                 theme.tick
             ));
         }
@@ -616,7 +632,7 @@ impl XScale {
     pub(crate) fn draw(&self, svg: &mut String, theme: &Theme, y: f64) {
         for t in self.ticks() {
             svg.push_str(&format!(
-                r##"<text x="{}" y="{y}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="middle">{}</text>"##,
+                r##"<text x="{}" y="{y}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="middle">{}</text>"##,
                 self.x(t),
                 theme.tick,
                 format_tick(t, self.step)
@@ -669,16 +685,8 @@ pub(crate) fn colorbar(
     top: f64,
     height: f64,
 ) {
-    const SLICES: usize = 64;
-    let (w, slice): (f64, f64) = (14.0, height / SLICES as f64);
-    for s in 0..SLICES {
-        let fill: String = mix(stops, 1.0 - (s as f64 + 0.5) / SLICES as f64);
-        svg.push_str(&format!(
-            r##"<rect x="{x}" y="{:.2}" width="{w}" height="{:.2}" fill="{fill}"/>"##,
-            top + s as f64 * slice,
-            slice + 0.5
-        ));
-    }
+    let w: f64 = 14.0;
+    color_slices(svg, stops, x, top, height);
     let span: f64 = hi - lo;
     let mut ticks: Vec<f64> = vec![lo];
     if span > 0.0 {
@@ -697,7 +705,7 @@ pub(crate) fn colorbar(
             top + height / 2.0
         };
         svg.push_str(&format!(
-            r##"<line x1="{}" y1="{y:.2}" x2="{}" y2="{y:.2}" stroke="{}" stroke-width="1"/><text x="{}" y="{:.2}" font-family="sans-serif" font-size="11" fill="{}">{}</text>"##,
+            r##"<line x1="{}" y1="{y:.2}" x2="{}" y2="{y:.2}" stroke="{}" stroke-width="1"/><text x="{}" y="{:.2}" font-family="sans-serif" font-size="{SMALL}" fill="{}">{}</text>"##,
             x + w,
             x + w + 4.0,
             theme.tick,
@@ -705,6 +713,20 @@ pub(crate) fn colorbar(
             y + 4.0,
             theme.tick,
             format_tick(t, nice_step(span, 4))
+        ));
+    }
+}
+
+/// The colors of a [`colorbar`], 14 px wide, without its ticks.
+pub(crate) fn color_slices(svg: &mut String, stops: &[&str], x: f64, top: f64, height: f64) {
+    const SLICES: usize = 64;
+    let slice: f64 = height / SLICES as f64;
+    for s in 0..SLICES {
+        let fill: String = mix(stops, 1.0 - (s as f64 + 0.5) / SLICES as f64);
+        svg.push_str(&format!(
+            r##"<rect x="{x}" y="{:.2}" width="14" height="{:.2}" fill="{fill}"/>"##,
+            top + s as f64 * slice,
+            slice + 0.5
         ));
     }
 }
@@ -765,7 +787,7 @@ pub(crate) fn layout(
 ) -> Layout {
     let (card_w, height): (f64, f64) = style.size.unwrap_or((WIDTH, HEIGHT));
     let at: Legend = legend_at(style, items);
-    let (left, top): (f64, f64) = (72.0, if subtitle.is_empty() { 92.0 } else { 110.0 });
+    let (left, top): (f64, f64) = (LEFT, if subtitle.is_empty() { 92.0 } else { 110.0 });
     let right: f64 = if at == Legend::Right {
         legend_width(items)
     } else {
@@ -816,7 +838,7 @@ pub(crate) fn legend_at(style: &Style, items: &[(String, String)]) -> Legend {
 
 pub(crate) fn bottom_legend_h(at: Legend, items: &[(String, String)], width: f64) -> f64 {
     if at == Legend::Bottom {
-        legend_rows(items, width - 72.0) as f64 * 20.0 + 8.0
+        legend_rows(items, width - 72.0) as f64 * 22.0 + 8.0
     } else {
         0.0
     }
@@ -899,7 +921,7 @@ pub(crate) fn finish(
 
 pub(crate) fn value_label(out: &mut String, theme: &Theme, x: f64, y: f64, text: &str) {
     out.push_str(&format!(
-        r##"<text x="{x}" y="{y}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="middle">{text}</text>"##,
+        r##"<text x="{x}" y="{y}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="middle">{text}</text>"##,
         theme.value
     ));
 }
@@ -929,7 +951,10 @@ pub(crate) fn ordered(labels: &[String], order: Option<&[String]>) -> Vec<usize>
         Some(order) => {
             // A name given twice counts once: a pie would count its slice twice.
             let mut rows: Vec<usize> = Vec::new();
-            for i in order.iter().filter_map(|name| labels.iter().position(|label| label == name)) {
+            for i in order
+                .iter()
+                .filter_map(|name| labels.iter().position(|label| label == name))
+            {
                 if !rows.contains(&i) {
                     rows.push(i);
                 }
@@ -968,8 +993,8 @@ mod tests {
     #[test]
     fn shorten_counts_wide_characters_twice() {
         assert_eq!(shorten("short", 100.0), "short");
-        assert_eq!(shorten("abcdefghij", 42.0), "abcd…");
-        assert_eq!(shorten("中文中文中文", 42.0), "中文…");
+        assert_eq!(shorten("abcdefghij", 49.0), "abcd…");
+        assert_eq!(shorten("中文中文中文", 49.0), "中文…");
         assert!(text_px("MMMM") > 3.0 * text_px("llll")); // per-glyph widths, not one average
     }
 

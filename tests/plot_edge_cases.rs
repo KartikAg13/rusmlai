@@ -11,7 +11,10 @@ use rusmlai::{
     display::Figure,
     plot::{
         error::PlotError,
-        model::{CalibrationDisplay, ConfusionMatrixDisplay, PrecisionRecallDisplay, PredictionErrorDisplay, RocCurveDisplay},
+        model::{
+            CalibrationDisplay, ConfusionMatrixDisplay, PrecisionRecallDisplay,
+            PredictionErrorDisplay, RocCurveDisplay,
+        },
     },
 };
 
@@ -58,24 +61,59 @@ const CHARTS: &[Chart] = &[
     ("pairplot hue, repeated column", |d| {
         d.try_pairplot(&["y", "z", "y"], "h")
     }),
-    ("ConfusionMatrixDisplay", |d| ConfusionMatrixDisplay::try_from_predictions(&c(d, "x"), &c(d, "h"), "")),
-    ("ConfusionMatrixDisplay true", |d| ConfusionMatrixDisplay::try_from_predictions(&c(d, "h").cast(&DataType::String)?, &c(d, "n").cast(&DataType::String)?, "true")),
-    ("RocCurveDisplay", |d| RocCurveDisplay::try_from_predictions(&c(d, "h"), &c(d, "y"), "")),
-    ("PrecisionRecallDisplay", |d| PrecisionRecallDisplay::try_from_predictions(&c(d, "h"), &c(d, "z"), "")),
-    ("PredictionErrorDisplay", |d| PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "z"), "residual_vs_predicted")),
-    ("PredictionErrorDisplay actual", |d| PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "n"), "actual_vs_predicted")),
-    ("CalibrationDisplay", |d| CalibrationDisplay::try_from_predictions(&c(d, "h"), &sigmoid(&c(d, "z")), 3, "quantile", "")),
+    ("ConfusionMatrixDisplay", |d| {
+        ConfusionMatrixDisplay::try_from_predictions(&c(d, "x"), &c(d, "h"), "")
+    }),
+    ("ConfusionMatrixDisplay true", |d| {
+        ConfusionMatrixDisplay::try_from_predictions(
+            &c(d, "h").cast(&DataType::String)?,
+            &c(d, "n").cast(&DataType::String)?,
+            "true",
+        )
+    }),
+    ("RocCurveDisplay", |d| {
+        RocCurveDisplay::try_from_predictions(&c(d, "h"), &c(d, "y"), "")
+    }),
+    ("PrecisionRecallDisplay", |d| {
+        PrecisionRecallDisplay::try_from_predictions(&c(d, "h"), &c(d, "z"), "")
+    }),
+    ("PredictionErrorDisplay", |d| {
+        PredictionErrorDisplay::try_from_predictions(
+            &c(d, "y"),
+            &c(d, "z"),
+            "residual_vs_predicted",
+        )
+    }),
+    ("PredictionErrorDisplay actual", |d| {
+        PredictionErrorDisplay::try_from_predictions(&c(d, "y"), &c(d, "n"), "actual_vs_predicted")
+    }),
+    ("CalibrationDisplay", |d| {
+        CalibrationDisplay::try_from_predictions(
+            &c(d, "h"),
+            &sigmoid(&c(d, "z")),
+            3,
+            "quantile",
+            "",
+        )
+    }),
 ];
 
 /// 1 / (1 + e^-z) of every value, so a probability chart gets probabilities (NaN stays NaN).
 fn sigmoid(z: &Series) -> Series {
     let z: Series = z.cast(&DataType::Float64).unwrap();
-    z.f64().unwrap().apply_values(|v| 1.0 / (1.0 + (-v).exp())).into_series()
+    z.f64()
+        .unwrap()
+        .apply_values(|v| 1.0 / (1.0 + (-v).exp()))
+        .into_series()
 }
 
 /// Column `name` of `d`, for the model charts, which take series.
 fn c(d: &Dataset, name: &str) -> Series {
-    d.dataframe().column(name).unwrap().as_materialized_series().clone()
+    d.dataframe()
+        .column(name)
+        .unwrap()
+        .as_materialized_series()
+        .clone()
 }
 
 fn base() -> DataFrame {
@@ -156,20 +194,74 @@ fn hostile() -> Vec<(&'static str, DataFrame)> {
 const REFUSED: &[(&str, &[&str], &str)] = &[
     ("one row", &["bar std", "corrplot"], "Undefined"),
     ("one row", &["kdeplot", "kdeplot hue", "qqplot"], "NoSpread"),
-    ("one row", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
+    (
+        "one row",
+        &[
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
+        "Model",
+    ),
     ("constant", &["corrplot"], "Undefined"),
     ("constant", &["kdeplot", "kdeplot hue"], "NoSpread"),
-    ("constant", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
+    (
+        "constant",
+        &[
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
+        "Model",
+    ),
     ("constant 1e20", &["corrplot"], "Undefined"),
     ("constant 1e20", &["kdeplot", "kdeplot hue"], "NoSpread"),
-    ("constant 1e20", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
-    ("NaN and inf", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
+    (
+        "constant 1e20",
+        &[
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
+        "Model",
+    ),
+    (
+        "NaN and inf",
+        &[
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
+        "Model",
+    ),
     ("odd names", &["bar std"], "Undefined"),
-    ("odd names", &["RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"], "Model"),
-    ("5,000 categories", &["bar std", "ConfusionMatrixDisplay", "ConfusionMatrixDisplay true"], "Undefined"),
+    (
+        "odd names",
+        &[
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
+        "Model",
+    ),
+    (
+        "5,000 categories",
+        &[
+            "bar std",
+            "ConfusionMatrixDisplay",
+            "ConfusionMatrixDisplay true",
+        ],
+        "Undefined",
+    ),
     (
         "nulls here and there",
-        &["ConfusionMatrixDisplay", "ConfusionMatrixDisplay true", "RocCurveDisplay", "PrecisionRecallDisplay", "CalibrationDisplay"],
+        &[
+            "ConfusionMatrixDisplay",
+            "ConfusionMatrixDisplay true",
+            "RocCurveDisplay",
+            "PrecisionRecallDisplay",
+            "CalibrationDisplay",
+        ],
         "Model",
     ),
 ];
@@ -187,7 +279,11 @@ fn variant(e: &PlotError) -> &'static str {
 
 /// What is wrong with an SVG: it doesn't parse, or a tag holds NaN, inf or a negative size.
 fn svg_problem(svg: &str) -> Option<String> {
-    if let Err(e) = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()) {
+    if let Err(e) = resvg::usvg::Tree::from_str(
+        svg,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    ) {
         return Some(format!("does not parse: {e}"));
     }
     let tags: String = svg
@@ -223,7 +319,9 @@ fn every_chart_on_hostile_data_gives_an_svg_or_a_clear_error() {
             match panic::catch_unwind(AssertUnwindSafe(|| call(&ds).map(|figure| figure.svg()))) {
                 Ok(Ok(svg)) => {
                     if let Some(error) = refused {
-                        failures.push(format!("{data} / {chart}: drew, where it should refuse with {error}"));
+                        failures.push(format!(
+                            "{data} / {chart}: drew, where it should refuse with {error}"
+                        ));
                     }
                     failures.extend(svg_problem(&svg).map(|p| format!("{data} / {chart}: {p}")))
                 }
@@ -232,7 +330,11 @@ fn every_chart_on_hostile_data_gives_an_svg_or_a_clear_error() {
                 }
                 Ok(Err(_)) if degenerate => {}
                 Ok(Err(e)) if refused == Some(variant(&e)) => {}
-                Ok(Err(e)) => failures.push(format!("{data} / {chart}: refused with {} ({e}), where it should {}", variant(&e), refused.map_or("draw".to_string(), |r| format!("refuse with {r}")))),
+                Ok(Err(e)) => failures.push(format!(
+                    "{data} / {chart}: refused with {} ({e}), where it should {}",
+                    variant(&e),
+                    refused.map_or("draw".to_string(), |r| format!("refuse with {r}"))
+                )),
                 Err(payload) => {
                     failures.push(format!("{data} / {chart}: panicked: {}", message(payload)))
                 }
@@ -342,7 +444,12 @@ fn files_keep_their_name_and_a_bounded_size() {
         ds.bar("x", "y", "", "mean")
             .save(format!("{dir}/chart.jpg"))
     }));
-    assert!(saved.is_err(), "only .png and .svg are written");
+    let message: Box<dyn std::any::Any + Send> = saved.expect_err("only .png and .svg are written");
+    assert!(
+        message
+            .downcast_ref::<String>()
+            .is_some_and(|m| m.contains("name the file .png or .svg"))
+    );
 }
 
 /// describe_bar skips NaN as pandas does: the mean of [1, NaN, 3] is 2 and its count 2, where
@@ -352,21 +459,56 @@ fn describe_bar_skips_nan_like_pandas() {
     let ds = Dataset::new(df!("y" => [1.0, f64::NAN, 3.0]).unwrap(), "");
     for (estimator, want) in [("mean", "2"), ("sum", "4"), ("count", "2"), ("std", "1.41")] {
         let svg: String = ds.try_describe_bar("y", estimator).unwrap().svg();
-        assert!(svg.contains(&format!("y = {want}<")), "{estimator}: no bar of {want}");
-        assert!(svg.contains("n=2,  nulls=1"), "{estimator}: the NaN row counts as missing");
+        assert!(
+            svg.contains(&format!("y = {want}<")),
+            "{estimator}: no bar of {want}"
+        );
+        assert!(
+            svg.contains("n=2,  nulls=1"),
+            "{estimator}: the NaN row counts as missing"
+        );
     }
-    assert!(ds.try_describe_bar("", "mean").map(|figure| figure.svg()).is_ok());
+    assert!(
+        ds.try_describe_bar("", "mean")
+            .map(|figure| figure.svg())
+            .is_ok()
+    );
 }
 
 /// The 2026-12-17 review: a density or a line past float64 wrote "NaN" into the SVG.
 #[test]
 fn no_nan_in_densities_of_tiny_or_wide_ranges() {
-    let violin = Dataset::new(df!("g" => ["a", "a"], "x" => [0.0, 1e-310]).unwrap(), "").violinplot("g", "x", "").svg();
+    let violin = Dataset::new(df!("g" => ["a", "a"], "x" => [0.0, 1e-310]).unwrap(), "")
+        .violinplot("g", "x", "")
+        .svg();
     assert!(!violin.contains("NaN"), "violin");
-    let hist = Dataset::new(df!("x" => [0.0, 1.0, 2.0]).unwrap(), "").hist("x", "", 1).xlim(0.0, 1e307).percent().kde().svg();
+    let hist = Dataset::new(df!("x" => [0.0, 1.0, 2.0]).unwrap(), "")
+        .hist("x", "", 1)
+        .xlim(0.0, 1e307)
+        .percent()
+        .kde()
+        .svg();
     assert!(!hist.contains("NaN") && !hist.contains("inf"), "hist");
-    let std = Dataset::new(df!("g" => ["a", "a"], "x" => [-1e200, 1e200]).unwrap(), "").bar("g", "x", "", "std").svg();
+    let std = Dataset::new(df!("g" => ["a", "a"], "x" => [-1e200, 1e200]).unwrap(), "")
+        .bar("g", "x", "", "std")
+        .svg();
     assert!(!std.contains("NaN"));
-    let tiny = Dataset::new(df!("x" => [0.0, 1e-321, 5e-322]).unwrap(), "").hist("x", "", 10).svg();
+    let tiny = Dataset::new(df!("x" => [0.0, 1e-321, 5e-322]).unwrap(), "")
+        .hist("x", "", 10)
+        .svg();
     assert!(!tiny.contains("outside"), "tiny");
+}
+
+#[test]
+fn a_table_without_numbers_says_so() {
+    // The message was "no rows of the numeric columns have values", which blames the data.
+    let text: Dataset = Dataset::new(df!("c" => ["a", "b"]).unwrap(), "");
+    for result in [
+        text.try_corrplot(),
+        text.try_pairplot(&[], ""),
+        text.try_describe_bar("", ""),
+    ] {
+        let message: String = result.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(message.contains("there is no numeric column"), "{message}");
+    }
 }

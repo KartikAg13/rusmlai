@@ -7,22 +7,23 @@ use polars::prelude::{DataType, Series};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::models::above_zero;
 use crate::{
     dataset::{Dataset, split::Rng},
     error::{OrFatal, warn},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, bad_learned, rule,
+        Classifier, Model, ModelError, bad_learned,
         design::column,
-        hist::{Bins, Grown, Target, feature, grow},
+        hist::{Bins, Grown, Growth, Target, feature, grow},
         logistic::softmax,
+        rule,
         tree::{
-            DecisionTreeClassifier, Tree, class_target, pick_classes, read_trees, narrow,
+            DecisionTreeClassifier, Tree, class_target, narrow, pick_classes, read_trees,
             share_columns, sum_leaves,
         },
     },
 };
-use crate::models::{above_zero};
 
 /// The settings of AdaBoost itself, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,7 +37,12 @@ struct Params {
 impl Params {
     /// The rules of every setter, for a search or a loaded file.
     fn check(&self) -> Result<(), ModelError> {
-        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        rule(
+            self.n_estimators > 0,
+            "n_estimators",
+            self.n_estimators,
+            "1 or more",
+        )?;
         above_zero("learning_rate", self.learning_rate)
     }
 }
@@ -56,7 +62,10 @@ struct Learned {
 /// The class with the most weight in a leaf (the first one on a tie), like a tree's
 /// `predict`.
 fn leaf_class(weights: &[f64]) -> usize {
-    (1..weights.len()).fold(0, |best, c| if weights[c] > weights[best] { c } else { best })
+    (1..weights.len()).fold(
+        0,
+        |best, c| if weights[c] > weights[best] { c } else { best },
+    )
 }
 
 /// Predicts a class by a weighted vote of small trees, each one grown on row weights that
@@ -215,12 +224,17 @@ impl AdaBoostClassifier {
         let (k, weights): (usize, &[f64]) = (self.classes_.len(), &self.estimator_weights_);
         let against: f64 = -1.0 / (k as f64 - 1.0);
         let names: &[String] = &self.feature_names_in_;
-        let mut votes: Vec<f64> = sum_leaves(&self.estimators_, dataset, names, k, |t, leaf, sum| {
-            let class: usize = leaf_class(leaf);
-            for (j, sum) in sum.iter_mut().enumerate() {
-                *sum += if j == class { weights[t] } else { against * weights[t] };
-            }
-        })?;
+        let mut votes: Vec<f64> =
+            sum_leaves(&self.estimators_, dataset, names, k, |t, leaf, sum| {
+                let class: usize = leaf_class(leaf);
+                for (j, sum) in sum.iter_mut().enumerate() {
+                    *sum += if j == class {
+                        weights[t]
+                    } else {
+                        against * weights[t]
+                    };
+                }
+            })?;
         let total: f64 = weights.iter().sum();
         votes.iter_mut().for_each(|vote| *vote /= total);
         Ok(votes)
@@ -231,6 +245,19 @@ impl Model for AdaBoostClassifier {
     fn target(&self) -> Option<&str> {
         self.target.as_deref()
     }
+
+    crate::models::shares_rounds!(|_, _| Some("n_estimators"), |model, k| {
+        model.estimators_.truncate(k);
+        model.estimator_weights_.truncate(k);
+        // `try_train`'s own rule on the votes: k rounds alone would have failed.
+        let sum: f64 = model.estimator_weights_.iter().sum();
+        rule(
+            sum.is_finite() && sum > 0.0,
+            "learning_rate",
+            model.params.learning_rate,
+            "a learning_rate whose estimator weights add up to a finite number above 0",
+        )
+    });
 
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let (p, tree) = (&self.params, &self.estimator.params);
@@ -256,13 +283,21 @@ impl Model for AdaBoostClassifier {
         let of_classes: Option<Vec<f32>> = (tree.class_weight.as_ref())
             .map(|class_weight| class_weight.of_classes(&classes, y, None))
             .transpose()?;
+        let constraints = tree.constraints(&bins.names, classes.len())?;
         for round in 0..p.n_estimators {
-            let growth = tree.growth(bins.names.len(), rng.next_u64());
+            let growth = Growth {
+                constraints: constraints.clone(),
+                ..tree.growth(bins.names.len(), rng.next_u64())
+            };
             // The product in f64, then f32 (`narrow` scales it when it must): a weight of
             // 6e-61 was 0 as f32 before the class weights, and a tree of no rows voted for a
             // class of weight 0.
             let as_f32: Vec<f32> = narrow(&match &of_classes {
-                Some(of_classes) => weights.iter().zip(y).map(|(w, y)| w * f64::from(of_classes[*y as usize])).collect(),
+                Some(of_classes) => weights
+                    .iter()
+                    .zip(y)
+                    .map(|(w, y)| w * f64::from(of_classes[*y as usize]))
+                    .collect(),
                 None => weights.clone(),
             });
             let grown: Grown = grow(&bins, &task, &growth, Some(&as_f32), None);
@@ -280,7 +315,10 @@ impl Model for AdaBoostClassifier {
                 / total;
             // No error: this tree decides alone, with a vote of 1, like scikit-learn's.
             if error <= 0.0 {
-                importances.iter_mut().zip(&grown.importances).for_each(|(sum, i)| *sum += i);
+                importances
+                    .iter_mut()
+                    .zip(&grown.importances)
+                    .for_each(|(sum, i)| *sum += i);
                 trees.push(grown.tree);
                 votes.push(1.0);
                 errors.push(0.0);
@@ -331,7 +369,12 @@ impl Model for AdaBoostClassifier {
         // importances, in scikit-learn too.
         // A learning_rate of 5e-324 makes every vote 0: probabilities of 0 / 0, and a model its
         // own load refuses.
-        rule(norm.is_finite() && norm > 0.0, "learning_rate", p.learning_rate, "a learning_rate whose estimator weights add up to a finite number above 0")?;
+        rule(
+            norm.is_finite() && norm > 0.0,
+            "learning_rate",
+            p.learning_rate,
+            "a learning_rate whose estimator weights add up to a finite number above 0",
+        )?;
         if norm > 0.0 {
             importances.iter_mut().for_each(|share| *share /= norm);
         }
@@ -372,7 +415,10 @@ impl Model for AdaBoostClassifier {
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         // AdaBoost's own settings without its tree's, which `params()` nests under "estimator".
         let mut own: Value = params;
-        let estimator: Value = own.as_object_mut().and_then(|o| o.remove("estimator")).unwrap_or_default();
+        let estimator: Value = own
+            .as_object_mut()
+            .and_then(|o| o.remove("estimator"))
+            .unwrap_or_default();
         let own: Params = serde_json::from_value(own)?;
         own.check()?;
         self.estimator.try_set_params(estimator["params"].clone())?;
@@ -380,7 +426,12 @@ impl Model for AdaBoostClassifier {
         Ok(())
     }
 
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_classifier(self, dataset, target, scoring)
     }
 
@@ -404,10 +455,21 @@ impl Model for AdaBoostClassifier {
         let trees: Vec<Tree> = read_trees(weights, features, k)?;
         // The vote divides by the total weight: no round, or no weight to speak of, predicts NaN.
         let total: f64 = l.estimator_weights_.iter().sum();
-        if trees.is_empty() || !l.estimator_weights_.iter().all(|w| w.is_finite()) || !total.is_finite() || total <= 0.0 {
-            return Err(bad_learned(format!("{} trees whose votes add up to {total}", trees.len())));
+        if trees.is_empty()
+            || !l.estimator_weights_.iter().all(|w| w.is_finite())
+            || !total.is_finite()
+            || total <= 0.0
+        {
+            return Err(bad_learned(format!(
+                "{} trees whose votes add up to {total}",
+                trees.len()
+            )));
         }
-        let rounds: [usize; 3] = [trees.len(), l.estimator_weights_.len(), l.estimator_errors_.len()];
+        let rounds: [usize; 3] = [
+            trees.len(),
+            l.estimator_weights_.len(),
+            l.estimator_errors_.len(),
+        ];
         if rounds != [trees.len(); 3] {
             return Err(bad_learned(format!(
                 "{} trees with {} votes and {} errors",
@@ -444,10 +506,30 @@ impl Classifier for AdaBoostClassifier {
         )
     }
 
+    fn try_predict_both(
+        &self,
+        dataset: &Dataset,
+    ) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+        let votes: Vec<f64> = self.votes(dataset)?;
+        let labels: Series = pick_classes(
+            &votes,
+            &self.classes_,
+            self.target.as_deref().unwrap_or_default(),
+            self.dtype.as_ref().unwrap_or(&DataType::String),
+        )?;
+        Ok((labels, self.probabilities(dataset, votes)))
+    }
+
     /// The softmax of each row's votes divided by `classes − 1`, like scikit-learn's.
     fn try_predict_proba(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
+        self.probabilities(dataset, self.votes(dataset)?)
+    }
+}
+
+impl AdaBoostClassifier {
+    /// The softmax of the votes, one column per class.
+    fn probabilities(&self, dataset: &Dataset, mut votes: Vec<f64>) -> Result<Dataset, ModelError> {
         let k: usize = self.classes_.len();
-        let mut votes: Vec<f64> = self.votes(dataset)?;
         let mut shares: Vec<f64> = vec![0.0; k];
         if k == 1 {
             // One class has every row, as in scikit-learn (the softmax would divide by 0).
@@ -464,12 +546,11 @@ impl Classifier for AdaBoostClassifier {
 
 #[cfg(test)]
 mod tests {
-    use polars::prelude::{DataFrame, IntoLazy, lit};
     use crate::models::tree::tests::assert_close;
+    use polars::prelude::{DataFrame, IntoLazy, lit};
 
     use super::*;
     use crate::{models::tree::tests::table, utils::col};
-
 
     fn fitted(model: AdaBoostClassifier, ds: &Dataset, target: &str) -> AdaBoostClassifier {
         let mut model: AdaBoostClassifier = model;
@@ -486,9 +567,16 @@ mod tests {
         assert_close(
             &model.estimator_weights_,
             &[
-                0.8333765218685952, 0.9738080483407558, 0.6440666038814544, 0.8210476641501327,
-                0.5755500471386755, 0.301005587094484, 0.5071305672001699, 0.42832969247605696,
-                0.3819210655072022, 0.2396382600531809,
+                0.8333765218685952,
+                0.9738080483407558,
+                0.6440666038814544,
+                0.8210476641501327,
+                0.5755500471386755,
+                0.301005587094484,
+                0.5071305672001699,
+                0.42832969247605696,
+                0.3819210655072022,
+                0.2396382600531809,
             ],
             1e-5,
         );
@@ -500,8 +588,15 @@ mod tests {
         assert_eq!(model.score(&ds, "class"), 0.6);
         let first: Dataset = Dataset::new(ds.dataframe().slice(0, 1), "");
         let proba: Dataset = model.predict_proba(&first);
-        let shares: Vec<f64> = ["0", "1", "2"].iter().map(|c| proba.to_list(c)[0]).collect();
-        assert_close(&shares, &[0.3754996393627991, 0.34249887564413595, 0.28200148499306493], 1e-5);
+        let shares: Vec<f64> = ["0", "1", "2"]
+            .iter()
+            .map(|c| proba.to_list(c)[0])
+            .collect();
+        assert_close(
+            &shares,
+            &[0.3754996393627991, 0.34249887564413595, 0.28200148499306493],
+            1e-5,
+        );
         assert!((model.feature_importances_.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 
         let frame: DataFrame = (table().dataframe().clone().lazy())
@@ -512,13 +607,22 @@ mod tests {
         let model = fitted(AdaBoostClassifier::new().n_estimators(10), &binary, "hit");
         assert_close(
             &model.estimator_weights_[..4],
-            &[0.4158927312704228, 0.6289938260116825, 0.41355932439656207, 0.35162105993903375],
+            &[
+                0.4158927312704228,
+                0.6289938260116825,
+                0.41355932439656207,
+                0.35162105993903375,
+            ],
             1e-5,
         );
         assert_eq!(model.score(&binary, "hit"), 0.725);
         assert_eq!(model.classes_, ["false", "true"]);
         let first: Dataset = Dataset::new(binary.dataframe().slice(0, 1), "");
-        assert_close(&model.predict_proba(&first).to_list("true"), &[0.37499612059935833], 1e-5);
+        assert_close(
+            &model.predict_proba(&first).to_list("true"),
+            &[0.37499612059935833],
+            1e-5,
+        );
 
         let deep = AdaBoostClassifier::new()
             .n_estimators(5)
@@ -527,7 +631,13 @@ mod tests {
         let deep = fitted(deep, &ds, "class");
         assert_close(
             &deep.estimator_weights_,
-            &[0.6506076759406572, 0.5991799856611955, 0.5408838538593868, 0.5408415297488152, 0.373752620756246],
+            &[
+                0.6506076759406572,
+                0.5991799856611955,
+                0.5408838538593868,
+                0.5408415297488152,
+                0.373752620756246,
+            ],
             1e-5,
         );
         assert_eq!(deep.score(&ds, "class"), 0.785);
@@ -537,9 +647,11 @@ mod tests {
     fn learned_values_round_trip_and_settings_hold_the_tree_s() {
         let ds: Dataset = table().drop(&["y"]);
         let trained = fitted(
-            AdaBoostClassifier::new()
-                .n_estimators(4)
-                .estimator(DecisionTreeClassifier::new().max_depth(2).criterion("entropy")),
+            AdaBoostClassifier::new().n_estimators(4).estimator(
+                DecisionTreeClassifier::new()
+                    .max_depth(2)
+                    .criterion("entropy"),
+            ),
             &ds,
             "class",
         );
@@ -549,7 +661,9 @@ mod tests {
         let mut loaded: AdaBoostClassifier = AdaBoostClassifier::new();
         loaded.try_set_params(trained.params()).unwrap();
         assert_eq!(loaded.params(), trained.params());
-        loaded.try_load(trained.learned(), &weights, "class").unwrap();
+        loaded
+            .try_load(trained.learned(), &weights, "class")
+            .unwrap();
         assert_eq!(loaded.predict(&ds), trained.predict(&ds));
         let mut learned: Value = trained.learned();
         learned["estimator_weights_"] = json!([1.0]);

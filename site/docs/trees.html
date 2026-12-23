@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Trees | rusmlai</title>
+  <meta name="description" content="DecisionTreeRegressor and DecisionTreeClassifier in rusmlai, with the scikit-learn version of each example.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/trees.html">
+  <meta name="theme-color" content="#15171C">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Trees | rusmlai">
+  <meta property="og:description" content="DecisionTreeRegressor and DecisionTreeClassifier in rusmlai, with the scikit-learn version of each example.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/trees.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/trees.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Trees, a page of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../style.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
+  </script>
+  <script src="../dots.js" defer></script>
+  <script src="../site.js" defer></script>
+</head>
+<body class="doc">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
+      </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
+    </div>
+  </header>
+
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html" aria-current="page">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html" aria-current="page">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="article">
+      <header class="chapter">
+        <h1>Trees</h1>
+        <p id="chapter-lead" class="intro">One decision tree, for numbers or for classes. The <a href="ensembles.html">ensembles</a> are built from it.</p>
+        <canvas class="glyph" data-shape="tree" aria-hidden="true"></canvas>
+      </header>
+
+<p>The examples start from <a href="models.html#setup">the setup on the Models page</a>: <code>train</code> and <code>test</code> for numbers, <code>train_c</code> and <code>test_c</code> for classes.</p>
+
+<section class="doc-section" aria-labelledby="trees">
+<h2 id="trees">Decision trees</h2>
+<h3 id="decision-tree"><code>DecisionTreeRegressor</code> / <code>DecisionTreeClassifier</code></h3>
+<p class="item-lede">One tree of yes / no questions on the features. Python: <code>sklearn.tree.DecisionTreeRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="DecisionTreeRegressor examples">
+    <button type="button" role="tab" id="decision-tree-simple-tab" aria-controls="decision-tree-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="decision-tree-nerdy-tab" aria-controls="decision-tree-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="decision-tree-simple" aria-labelledby="decision-tree-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut tree = DecisionTreeRegressor::new().max_depth(6);
+tree.fit(&amp;train, "exam_score");
+println!("R² {:.4}, {} leaves", tree.score(&amp;test, "exam_score"), tree.get_n_leaves());</code></pre>
+<pre class="py"><code class="python">from sklearn.tree import DecisionTreeRegressor
+
+tree = DecisionTreeRegressor(max_depth=6, random_state=42).fit(X_train, y_train)
+print(f"R² {tree.score(X_test, y_test):.4f}, {tree.get_n_leaves()} leaves")</code></pre><ul><li>Each feature is cut into at most 255 buckets once; a node sums its rows per bucket (a histogram) and its children get theirs by subtraction.</li>
+<li>Where every feature has 255 values or fewer, the tree is scikit-learn's node for node.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="decision-tree-nerdy" aria-labelledby="decision-tree-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut tree = DecisionTreeClassifier::new()
+    .criterion("entropy")
+    .max_depth(8)
+    .min_samples_split(40)
+    .min_samples_leaf(20)
+    .max_features(0.8)
+    .max_leaf_nodes(64)
+    .min_impurity_decrease(1e-4)
+    .class_weight("balanced")
+    .random_state(7);
+tree.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}, depth {}", tree.score(&amp;test_c, "passed"), tree.get_depth());</code></pre>
+<pre class="py"><code class="python">from sklearn.tree import DecisionTreeClassifier
+
+tree = DecisionTreeClassifier(criterion="entropy", max_depth=8, min_samples_split=40,
+                              min_samples_leaf=20, max_features=0.8, max_leaf_nodes=64,
+                              min_impurity_decrease=1e-4, class_weight="balanced", random_state=7)
+tree.fit(Xc_train, yc_train)
+print(f"accuracy {tree.score(Xc_test, yc_test):.4f}, depth {tree.get_depth()}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 12 settings</summary><dl>
+<div><dt><code>splitter</code></dt><dd><code>"best"</code> (the default) splits each node at the best threshold of the features drawn; <code>"random"</code> at a threshold drawn between each feature’s smallest and largest value in the node, keeping the best of those (scikit-learn’s <code>ExtraTree</code>).</dd></div>
+<div><dt><code>criterion</code></dt><dd><b>DecisionTreeRegressor</b>: What a split makes smaller: <code>"squared_error"</code>, the only one so far. <b>DecisionTreeClassifier</b>: What a split makes smaller: <code>"gini"</code> (the default), or <code>"entropy"</code> / <code>"log_loss"</code>, two names of the same measure.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf. Default: no limit, so a tree grows until every leaf is pure or can’t be split.</dd></div>
+<div><dt><code>monotonic_<wbr>cst</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free. For a classifier it is the probability of the second class, and the target has two classes: <code>.monotonic_cst(&amp;[("area", 1), ("age", -1)])</code>. (scikit-learn: <code>monotonic_cst</code>, a list by the place of each column.)</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>split</code></dt><dd>The fewest rows a node needs to be split. Default 2. A count of rows: scikit-learn’s share of the rows (a float) is not taken.</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>leaf</code></dt><dd>The fewest rows on each side of a split. Default 1. A count of rows, like <code>min_samples_split</code>.</dd></div>
+<div><dt><code>max_<wbr>features</code></dt><dd>How many features each node may split on, drawn anew for each node: a count (<code>3</code>), a share of the features (<code>0.5</code>; <code>1.0</code> is all of them), <code>"sqrt"</code> or <code>"log2"</code>. Like scikit-learn, a node looks at more features while every one it drew has a single value among its rows.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of every draw: the features of each node, and in a forest the rows of each tree. Default 42, so every run gives the same model.</dd></div>
+<div><dt><code>min_<wbr>impurity_<wbr>decrease</code></dt><dd>A node is split only when that takes at least this much off the impurity, weighted by the node’s share of the rows. Default 0.</dd></div>
+<div><dt><code>max_<wbr>leaf_<wbr>nodes</code></dt><dd>The most leaves, 2 or more. The tree then grows leaf by leaf: the leaf whose split takes most off the impurity is split first, like scikit-learn’s. Default: no limit.</dd></div>
+<div><dt><code>max_<wbr>bins</code></dt><dd>The most buckets per feature, 2 to 65,535. Default 255. A feature with at most this many distinct values is split exactly, like scikit-learn’s tree; one with more is split between quantile buckets, like <code>HistGradientBoosting*</code> (<code>max_bins</code>). scikit-learn’s trees and forests have no such setting: set it to at least a feature’s distinct values to split that feature as they do, at the cost of larger histograms. A text feature has at most 255 categories.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd><code>DecisionTreeClassifier</code> only. How much each class counts: <code>"balanced"</code>, so that a rare class counts as much as a frequent one, or your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>. Default: every row counts once.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd><b>DecisionTreeRegressor</b>: How much of the squared error the splits on each feature took off, as shares that sum to 1. <b>DecisionTreeClassifier</b>: How much of the impurity the splits on each feature took off, as shares that sum to 1.</dd></div>
+<div><dt><code>tree_<wbr></code></dt><dd>The fitted tree.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd><code>DecisionTreeClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="inside-a-tree">Look inside a tree</h3>
+<p><code>tree_</code> holds the nodes of a fitted tree, one entry per node. A forest, AdaBoost and the boosters keep the same kind of tree in <code>estimators_</code>.</p>
+<pre><code class="rust">let mut model = DecisionTreeRegressor::new().max_depth(3);
+model.fit(&amp;train, "exam_score");
+
+let tree = &amp;model.tree_;
+println!("{} nodes, {} leaves", tree.node_count(), tree.n_leaves());
+println!("depth {}", tree.max_depth());
+
+// Node 0 is the first question. -1 in feature() is a leaf
+let asks = &amp;model.feature_names_in_[tree.feature()[0] as usize];
+println!("{asks} &lt;= {:.2}?", tree.threshold()[0]);
+println!("{} rows", tree.n_node_samples()[0]);
+
+// Yes goes to the next node, no to the right child
+let right = tree.children_right()[0] as usize;
+let mean = tree.value();
+println!("mean score: yes {:.1}, no {:.1}", mean[1], mean[right]);</code></pre>
+<pre class="py"><code class="python">from sklearn.tree import DecisionTreeRegressor
+
+model = DecisionTreeRegressor(max_depth=3).fit(X_train, y_train)
+
+tree = model.tree_
+print(f"{tree.node_count} nodes, {tree.n_leaves} leaves")
+print(f"depth {tree.max_depth}")
+
+# Node 0 is the first question. A negative feature is a leaf
+asks = model.feature_names_in_[tree.feature[0]]
+print(f"{asks} &lt;= {tree.threshold[0]:.2f}?")
+print(f"{tree.n_node_samples[0]} rows")
+
+# Yes goes to the left child, no to the right one
+left, right = tree.children_left[0], tree.children_right[0]
+mean = tree.value[:, 0, 0]
+print(f"mean score: yes {mean[left]:.1f}, no {mean[right]:.1f}")</code></pre>
+<ul>
+<li><code>missing_go_to_left()</code> says which way an empty cell goes at each node.</li>
+<li>For a split on categories, <code>is_categorical()</code> is 1 and <code>left_categories(node)</code> gives the ones that go left.</li>
+<li>For a classifier, <code>value()</code> holds the rows of each class, node after node. <code>get_depth()</code> and <code>get_n_leaves()</code> on the model are short forms.</li>
+</ul>
+</section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="linear.html"><small>Previous</small><span>Linear models</span></a><a class="next" href="ensembles.html"><small>Next</small><span>Ensembles</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
+    <nav aria-label="Footer">
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
+      <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
+      <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
+      <a href="selection.html">Model selection</a>
+      <a href="names.html">Python names</a>
+      <a href="versions.html">Versions</a>
+    </nav>
+  </footer>
+</body>
+</html>

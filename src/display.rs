@@ -46,7 +46,10 @@ impl Figure {
     pub(crate) fn new(chart: Chart, csv: Option<&OsStr>) -> Self {
         // A dataset with no file (made in memory) saves its charts in the temp folder, as with
         // the cache off, never into the working directory.
-        let folder: PathBuf = match csv.filter(|path| !path.is_empty()).and_then(|path| Path::new(path).parent()) {
+        let folder: PathBuf = match csv
+            .filter(|path| !path.is_empty())
+            .and_then(|path| Path::new(path).parent())
+        {
             Some(dir) => dir.join(CACHE_DIRECTORY).join("plots"),
             None => std::env::temp_dir().join("rusmlai"),
         };
@@ -211,7 +214,12 @@ impl Figure {
             name => name,
         };
         // At most 150 bytes: a file name has 255, and the temp file adds ".{pid}-{nanos}-{n}.tmp".
-        let name: &str = &name[..name.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|end| *end <= 150).last().unwrap_or(0)];
+        let name: &str = &name[..name
+            .char_indices()
+            .map(|(i, c)| i + c.len_utf8())
+            .take_while(|end| *end <= 150)
+            .last()
+            .unwrap_or(0)];
         let folder: PathBuf = if cache_on() {
             self.folder.clone()
         } else {
@@ -249,8 +257,8 @@ fn png(svg: &str) -> Result<Vec<u8>, String> {
         font: FONT.get_or_init(|| usvg::FontdbResolver::new(fonts)),
         ..usvg::Resolvers::default()
     };
-    let tree: usvg::Tree =
-        usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).map_err(|e| e.to_string())?;
+    let tree: usvg::Tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
+        .map_err(|e| e.to_string())?;
     let (w, h): (f32, f32) = (tree.size().width(), tree.size().height());
     let scale: f32 = PNG_SCALE.min((MAX_PNG_PIXELS / (w * h)).sqrt());
     let size: IntSize = tree
@@ -453,8 +461,16 @@ impl fmt::Display for TableView {
 pub(crate) fn escape(s: &str) -> String {
     // XML 1.0 has no control character but tab, newline and \r, even as `&#12;`: a form
     // feed in a label made the SVG unreadable, so such a character shows as U+FFFD.
-    let xml = |c: char| if c < ' ' && !matches!(c, '\t' | '\n' | '\r') || matches!(c, '\u{FFFE}' | '\u{FFFF}') { '\u{FFFD}' } else { c };
-    s.chars().map(xml).collect::<String>()
+    let xml = |c: char| {
+        if c < ' ' && !matches!(c, '\t' | '\n' | '\r') || matches!(c, '\u{FFFE}' | '\u{FFFF}') {
+            '\u{FFFD}'
+        } else {
+            c
+        }
+    };
+    s.chars()
+        .map(xml)
+        .collect::<String>()
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -494,7 +510,10 @@ mod tests {
             .title("../a/b: c?");
         let _ = fig.svg(); // no auto-save
         // A dataset with no file saves to the temp folder, never into the working directory.
-        assert_eq!(fig.auto_path(), std::env::temp_dir().join("rusmlai/ab c.png"));
+        assert_eq!(
+            fig.auto_path(),
+            std::env::temp_dir().join("rusmlai/ab c.png")
+        );
         let dots: Figure = crate::dataset::Dataset::new(polars::df!("x" => ["y"]).unwrap(), "")
             .countplot("x", "")
             .title("...");

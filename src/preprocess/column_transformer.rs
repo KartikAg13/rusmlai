@@ -75,6 +75,18 @@ struct Add {
     steps: Vec<Box<dyn Transform>>,
 }
 
+/// One fitted add, for a file that writes it on its own.
+pub(crate) struct Part<'a> {
+    pub name: &'a str,
+    /// The columns the add reads.
+    pub columns: Vec<String>,
+    pub steps: &'a [Box<dyn Transform>],
+    /// The columns each step reads.
+    pub reads: Vec<Vec<String>>,
+    /// How many columns the add gives.
+    pub width: usize,
+}
+
 impl ColumnTransformer {
     pub(crate) fn crossfit(&self) -> Option<&str> {
         self.crossfit.as_deref()
@@ -127,13 +139,54 @@ impl ColumnTransformer {
     }
 
     /// The expression of every output column, built from the `inputs` expressions.
+    /// The input columns `fit` saw, whether the rest passes through, and whether names stay
+    /// without their add's name.
+    pub(crate) fn layout(&self) -> (&[String], bool, bool) {
+        (&self.input_columns, self.passthrough, self.plain_names)
+    }
+
+    /// Each fitted add alone, as [`Part`].
+    pub(crate) fn parts(&self) -> Result<Vec<Part<'_>>, PreprocessError> {
+        let inputs: Exprs = self
+            .input_columns
+            .iter()
+            .map(|c| (c.clone(), col(c.as_str())))
+            .collect();
+        let (mut produced, mut taken): (Exprs, HashSet<String>) = (IndexMap::new(), HashSet::new());
+        let mut parts: Vec<Part> = Vec::with_capacity(self.adds.len());
+        for (i, add) in self.adds.iter().enumerate() {
+            let x: Exprs = reads(add, i == 0, &inputs, &produced, &taken)?;
+            taken_by(&x, &produced, &mut taken);
+            let (mut each, mut now): (Vec<Vec<String>>, Exprs) = (Vec::new(), x.clone());
+            for step in &add.steps {
+                each.push(now.keys().cloned().collect());
+                now = step.exprs(&now)?;
+            }
+            let outputs: Exprs = run(add, x.clone(), self.plain_names, None)?;
+            parts.push(Part {
+                name: &add.name,
+                columns: x.into_keys().collect(),
+                steps: &add.steps,
+                reads: each,
+                width: outputs.len(),
+            });
+            produced.extend(outputs);
+        }
+        Ok(parts)
+    }
+
     fn plan(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
         self.plan_with(inputs, &[], None)
     }
 
     /// [`Self::plan`], with each output `(add, name)` of `fitted` read from its [`hidden`]
     /// column instead.
-    fn plan_with(&self, inputs: &Exprs, fitted: &[(usize, String)], data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
+    fn plan_with(
+        &self,
+        inputs: &Exprs,
+        fitted: &[(usize, String)],
+        data: Option<&Dataset>,
+    ) -> Result<Exprs, PreprocessError> {
         let mut produced: Exprs = IndexMap::new();
         // What later adds read: earlier outputs leave the result, inputs leave the remainder.
         let (mut read_outputs, mut read_inputs): (HashSet<String>, HashSet<String>) =
@@ -141,7 +194,11 @@ impl ColumnTransformer {
         for (i, add) in self.adds.iter().enumerate() {
             let x: Exprs = reads(add, i == 0, inputs, &produced, &read_outputs)?;
             taken_by(&x, &produced, &mut read_outputs);
-            read_inputs.extend(x.keys().filter(|name| !produced.contains_key(*name)).cloned());
+            read_inputs.extend(
+                x.keys()
+                    .filter(|name| !produced.contains_key(*name))
+                    .cloned(),
+            );
             for (name, mut expr) in run(add, x, self.plain_names, data)? {
                 if fitted.iter().any(|(a, n)| *a == i && *n == name) {
                     expr = col(hidden(|h| inputs.contains_key(h), i, &name));
@@ -180,12 +237,16 @@ impl ColumnTransformer {
             true => PreprocessError::InvalidOption {
                 option: "verbose_feature_names_out",
                 value: "false".into(),
-                expected: format!("true, or adds whose outputs have unique names: '{name}' comes out twice"),
+                expected: format!(
+                    "true, or adds whose outputs have unique names: '{name}' comes out twice"
+                ),
             },
             false => PreprocessError::InvalidOption {
                 option: "add",
                 value: name.into(),
-                expected: format!("adds and columns whose names give unique outputs: '{name}' comes out twice (rename an add or a column)"),
+                expected: format!(
+                    "adds and columns whose names give unique outputs: '{name}' comes out twice (rename an add or a column)"
+                ),
             },
         })
     }
@@ -199,7 +260,11 @@ impl ColumnTransformer {
     /// [`hidden`] columns, and which outputs they are; `None` when no step made its own.
     /// A fit that fails leaves every add as it was: a refit whose second add refuses its data
     /// must not keep the first add's new scale.
-    fn fit_adds(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
+    fn fit_adds(
+        &mut self,
+        dataset: &Dataset,
+        y: Option<&Series>,
+    ) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
         let before: ColumnTransformer = self.clone();
         let fitted = self.fit_adds_in_place(dataset, y);
         if fitted.is_err() {
@@ -208,7 +273,11 @@ impl ColumnTransformer {
         fitted
     }
 
-    fn fit_adds_in_place(&mut self, dataset: &Dataset, y: Option<&Series>) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
+    fn fit_adds_in_place(
+        &mut self,
+        dataset: &Dataset,
+        y: Option<&Series>,
+    ) -> Result<(Option<Dataset>, Fitted), PreprocessError> {
         let inputs: Exprs = identity(dataset);
         let mut produced: Exprs = IndexMap::new();
         let mut work: Option<Dataset> = None;
@@ -229,8 +298,11 @@ impl ColumnTransformer {
             let mut trained: Option<Dataset> = None;
             for (j, step) in add.steps.iter_mut().enumerate() {
                 // Columns the step before changed have no stats yet: one pass for all of them,
-                // not one pass per column as each `try_*_stats` call would make.
-                data.try_fill_stats()?;
+                // not one pass per column as each `try_*_stats` call would make. A step that
+                // reads only the mean and the spread needs no pass (no sorts).
+                if step.reads_stats() {
+                    data.try_fill_stats()?;
+                }
                 match y {
                     Some(y) => trained = step.try_fit_with_target(&data, y)?,
                     None => step.try_fit(&data)?,
@@ -251,7 +323,8 @@ impl ColumnTransformer {
             if let Some(trained) = trained {
                 let base: &Dataset = work.as_ref().unwrap_or(dataset);
                 let mut frame: DataFrame = base.dataframe().clone();
-                for ((name, expr), column) in outputs.iter_mut().zip(trained.dataframe().columns()) {
+                for ((name, expr), column) in outputs.iter_mut().zip(trained.dataframe().columns())
+                {
                     let hidden: String = hidden(|h| inputs.contains_key(h), i, name);
                     frame.with_column(column.clone().with_name(hidden.as_str().into()))?;
                     *expr = col(hidden);
@@ -274,7 +347,11 @@ impl ColumnTransformer {
 
 /// Marks the earlier outputs (`produced`) that an add reads (`x`) as `taken`.
 fn taken_by(x: &Exprs, produced: &Exprs, taken: &mut HashSet<String>) {
-    taken.extend(x.keys().filter(|name| produced.contains_key(*name)).cloned());
+    taken.extend(
+        x.keys()
+            .filter(|name| produced.contains_key(*name))
+            .cloned(),
+    );
 }
 
 /// The outputs `(add, name)` whose training rows' values a step made itself.
@@ -291,6 +368,11 @@ fn hidden(taken: impl Fn(&str) -> bool, add: usize, name: &str) -> String {
 }
 
 impl Transform for ColumnTransformer {
+    /// Its own fit fills the stats its steps read.
+    fn reads_stats(&self) -> bool {
+        false
+    }
+
     fn try_fit(&mut self, dataset: &Dataset) -> Result<(), PreprocessError> {
         self.fit_adds(dataset, None).map(|_| ())
     }
@@ -298,12 +380,19 @@ impl Transform for ColumnTransformer {
     /// Fits every step with the target, and gives the training rows' output when a step made
     /// its own (a `TargetEncoder`'s cross-fitted encodings in place of `transform`'s), carried
     /// through every later add that reads it.
-    fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
+    fn try_fit_with_target(
+        &mut self,
+        dataset: &Dataset,
+        y: &Series,
+    ) -> Result<Option<Dataset>, PreprocessError> {
         let (work, fitted): (Option<Dataset>, Fitted) = self.fit_adds(dataset, Some(y))?;
         let Some(work) = work else {
             return Ok(None);
         };
-        Ok(Some(apply(&work, &self.plan_with(&identity(dataset), &fitted, None)?)?))
+        Ok(Some(apply(
+            &work,
+            &self.plan_with(&identity(dataset), &fitted, None)?,
+        )?))
     }
 
     /// Every step's own input checks too, which `exprs` skips, each on what it reads: text
@@ -335,7 +424,10 @@ impl ColumnTransformer {
         if self.input_columns.is_empty() {
             self.plan_with(inputs, &[], data)?;
             let column: String = inputs.keys().next().cloned().unwrap_or_default();
-            return Err(PreprocessError::NotFitted { transformer: "ColumnTransformer", column });
+            return Err(PreprocessError::NotFitted {
+                transformer: "ColumnTransformer",
+                column,
+            });
         }
         // The columns fit saw, like scikit-learn: `&[]` and the remainder never pick up a column
         // that only the new data has, for example the target in a test set. A column fit saw
@@ -362,13 +454,23 @@ impl ColumnTransformer {
 
 /// The columns `add` reads, each as an input column or an earlier output. `taken` are the
 /// earlier outputs that a later add read, which leave the result ([`taken_by`]).
-fn reads(add: &Add, first: bool, inputs: &Exprs, produced: &Exprs, taken: &HashSet<String>) -> Result<Exprs, PreprocessError> {
+fn reads(
+    add: &Add,
+    first: bool,
+    inputs: &Exprs,
+    produced: &Exprs,
+    taken: &HashSet<String>,
+) -> Result<Exprs, PreprocessError> {
     // `&[]` is every input for the first add, and after it the earlier outputs still in the
     // result (none, when the adds before made no column), never the inputs again.
     if add.columns.is_empty() {
         let all: Exprs = match first {
             true => inputs.clone(),
-            false => produced.iter().filter(|(name, _)| !taken.contains(*name)).map(|(n, x)| (n.clone(), x.clone())).collect(),
+            false => produced
+                .iter()
+                .filter(|(name, _)| !taken.contains(*name))
+                .map(|(n, x)| (n.clone(), x.clone()))
+                .collect(),
         };
         if all.is_empty() {
             return Err(PreprocessError::InvalidOption {
@@ -380,7 +482,13 @@ fn reads(add: &Add, first: bool, inputs: &Exprs, produced: &Exprs, taken: &HashS
         return Ok(all);
     }
     // scikit-learn: "Expected unique column names".
-    if let Some(name) = add.columns.iter().enumerate().find(|(i, n)| add.columns[..*i].contains(n)).map(|(_, n)| n) {
+    if let Some(name) = add
+        .columns
+        .iter()
+        .enumerate()
+        .find(|(i, n)| add.columns[..*i].contains(n))
+        .map(|(_, n)| n)
+    {
         return Err(PreprocessError::InvalidOption {
             option: "add",
             value: format!("{} reads column '{name}' twice", add.name),
@@ -426,7 +534,12 @@ fn reads(add: &Add, first: bool, inputs: &Exprs, produced: &Exprs, taken: &HashS
 /// input columns themselves, or what the steps before made of them, computed here.
 // ponytail: a later step's input is computed once more for its check; check expressions in
 // place of a dataset if a long chain on a large table shows it.
-fn run(add: &Add, x: Exprs, plain_names: bool, data: Option<&Dataset>) -> Result<Exprs, PreprocessError> {
+fn run(
+    add: &Add,
+    x: Exprs,
+    plain_names: bool,
+    data: Option<&Dataset>,
+) -> Result<Exprs, PreprocessError> {
     let mut out: Exprs = x;
     for step in &add.steps {
         let Some(data) = data else {
@@ -434,7 +547,8 @@ fn run(add: &Add, x: Exprs, plain_names: bool, data: Option<&Dataset>) -> Result
             continue;
         };
         let names: Vec<String> = out.keys().cloned().collect();
-        let made: Option<Dataset> = match out.iter().all(|(name, expr)| *expr == col(name.as_str())) {
+        let made: Option<Dataset> = match out.iter().all(|(name, expr)| *expr == col(name.as_str()))
+        {
             true => None,
             false => Some(apply(data, &out)?),
         };
@@ -443,7 +557,12 @@ fn run(add: &Add, x: Exprs, plain_names: bool, data: Option<&Dataset>) -> Result
         if made.is_some() {
             // ±inf an earlier step made is refused as the step alone refuses it (the
             // transformer's own check reads only the input columns).
-            no_infinity(seen, &step.exprs(&identity(seen))?, "ColumnTransformer", false)?;
+            no_infinity(
+                seen,
+                &step.exprs(&identity(seen))?,
+                "ColumnTransformer",
+                false,
+            )?;
         }
         out = step.exprs_on(seen, &out)?;
     }
@@ -468,20 +587,85 @@ mod tests {
     };
 
     #[test]
+    fn a_scaler_and_the_roles_sort_no_float_column() {
+        // Every kind of float column: its role without the stats is the role with them.
+        let nan: f64 = f64::NAN;
+        let frame: DataFrame = polars::df!(
+            "x" => [1.0, 2.0, 4.0, 8.0],
+            "same" => [3.0, 3.0, 3.0, 3.0],
+            "gap" => [Some(3.0), None, Some(3.0), Some(3.0)],
+            "nan" => [3.0, nan, 3.0, 3.0],
+            "none" => [nan, nan, nan, nan],
+            "inf" => [f64::INFINITY; 4],
+        )
+        .unwrap();
+        let whole: Dataset = Dataset::new(frame.clone(), "");
+        let bare: Dataset = whole
+            .columns()
+            .iter()
+            .fold(Dataset::new(frame, ""), |ds, c| ds.without_stats(c));
+        let sorted = |ds: &Dataset| {
+            ds.metadata
+                .dataset_cache
+                .columns
+                .values()
+                .filter(|c| c.stats.get().is_some())
+                .count()
+        };
+        bare.try_fill_roles().unwrap();
+        for column in whole.columns() {
+            assert_eq!(bare.role(&column), whole.role(&column), "{column}");
+        }
+        let mut prep: ColumnTransformer = ColumnTransformer::new().add(
+            "sc",
+            &["x", "same", "gap"],
+            steps![SimpleImputer::new().strategy("mean"), StandardScaler::new()],
+        );
+        prep.fit(&bare);
+        assert_eq!(sorted(&bare), 0);
+        assert_eq!(sorted(&whole), 6);
+    }
+
+    #[test]
     fn an_add_after_a_target_encoder_fits_on_its_cross_fitted_output() {
         // scikit-learn: Pipeline([("te", TargetEncoder(target_type="continuous", cv=2,
         // smooth=0.0, random_state=42)), ("sc", StandardScaler())]).fit_transform(X, y)
-        let ds: Dataset = Dataset::new(polars::df!("c" => ["a", "a", "a", "b", "b", "b", "c", "c", "c", "c"]).unwrap(), "");
-        let y: Series = Series::new("y".into(), [1.0, 2.0, 3.0, 10.0, 12.0, 14.0, 5.0, 6.0, 7.0, 8.0]);
+        let ds: Dataset = Dataset::new(
+            polars::df!("c" => ["a", "a", "a", "b", "b", "b", "c", "c", "c", "c"]).unwrap(),
+            "",
+        );
+        let y: Series = Series::new(
+            "y".into(),
+            [1.0, 2.0, 3.0, 10.0, 12.0, 14.0, 5.0, 6.0, 7.0, 8.0],
+        );
         let mut prep: ColumnTransformer = ColumnTransformer::new()
-            .add("te", &["c"], steps![TargetEncoder::new().target_type("continuous").cv(2).smooth(0.0)])
+            .add(
+                "te",
+                &["c"],
+                steps![
+                    TargetEncoder::new()
+                        .target_type("continuous")
+                        .cv(2)
+                        .smooth(0.0)
+                ],
+            )
             .add("sc", &["te__c"], steps![StandardScaler::new()]);
         let out: Dataset = prep.try_fit_with_target(&ds, &y).unwrap().unwrap();
         assert_eq!(out.columns(), ["sc__te__c"]);
-        let (a, b, c, d) = (-1.0112600311850204, 1.6061188730585616, 0.892288262810312, -0.17845765256206242);
+        let (a, b, c, d) = (
+            -1.0112600311850204,
+            1.6061188730585616,
+            0.892288262810312,
+            -0.17845765256206242,
+        );
         let want: [f64; 10] = [a, a, -1.3681753363091451, b, b, c, d, d, d, d];
         let got: Vec<Option<f64>> = values(&out.dataframe, "sc__te__c");
-        assert!(got.iter().zip(want).all(|(g, w)| (g.unwrap() - w).abs() < 1e-12), "{got:?}");
+        assert!(
+            got.iter()
+                .zip(want)
+                .all(|(g, w)| (g.unwrap() - w).abs() < 1e-12),
+            "{got:?}"
+        );
     }
 
     fn values(frame: &DataFrame, name: &str) -> Vec<Option<f64>> {
@@ -608,7 +792,10 @@ mod tests {
             .add("b", &["age"], steps![MinMaxScaler::new()])
             .verbose_feature_names_out(false);
         let err: String = twice.try_fit(&ds).unwrap_err().to_string();
-        assert!(err.contains("column 'age' is not both an input column"), "{err}");
+        assert!(
+            err.contains("column 'age' is not both an input column"),
+            "{err}"
+        );
         // A rewrite of the earlier outputs through `&[]` keeps the names and replaces them.
         let mut chained: ColumnTransformer = ColumnTransformer::new()
             .add("a", &["age"], steps![StandardScaler::new()])
@@ -638,7 +825,9 @@ mod tests {
 
         let mut prep: ColumnTransformer =
             ColumnTransformer::new().add("num", &["batch"], steps![StandardScaler::new()]);
-        assert!(prep.try_fit(&ds).is_err());
+        assert!(prep.try_fit(&ds).is_err_and(|e| {
+            format!("{e:?}").starts_with(r#"Dataset(ColumnNotNumeric { column: "batch""#)
+        }));
 
         let prep: ColumnTransformer =
             ColumnTransformer::new().add("num", &["age"], steps![StandardScaler::new()]);

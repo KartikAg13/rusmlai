@@ -12,25 +12,52 @@ fn same_as_the_csv(ds: &Dataset, source: &str, other_types: &[&str]) {
     let csv: Dataset = read_csv(format!("{DATA}/students.csv"));
     assert_eq!(ds.columns(), csv.columns(), "{source}");
     for column in csv.columns() {
-        let theirs = csv.dataframe().column(&column).unwrap().as_materialized_series();
-        let ours = ds.dataframe().column(&column).unwrap().as_materialized_series();
+        let theirs = csv
+            .dataframe()
+            .column(&column)
+            .unwrap()
+            .as_materialized_series();
+        let ours = ds
+            .dataframe()
+            .column(&column)
+            .unwrap()
+            .as_materialized_series();
         if !other_types.contains(&column.as_str()) {
-            assert_eq!(ours.dtype(), theirs.dtype(), "{source}: the type of {column}");
+            assert_eq!(
+                ours.dtype(),
+                theirs.dtype(),
+                "{source}: the type of {column}"
+            );
         }
         let ours = ours.cast(theirs.dtype()).unwrap();
-        assert!(ours.equals_missing(theirs), "{source}: {column}\n{ours}\n{theirs}");
+        assert!(
+            ours.equals_missing(theirs),
+            "{source}: {column}\n{ours}\n{theirs}"
+        );
     }
 }
 
 #[test]
 fn every_file_format_reads_the_same_table() {
     same_as_the_csv(&read_csv(format!("{DATA}/students.tsv")), "tsv", &[]);
-    same_as_the_csv(&read_parquet(format!("{DATA}/students.parquet")), "parquet", &[]);
-    same_as_the_csv(&read_excel(format!("{DATA}/students.xlsx"), ""), "xlsx", &[]);
+    same_as_the_csv(
+        &read_parquet(format!("{DATA}/students.parquet")),
+        "parquet",
+        &[],
+    );
+    same_as_the_csv(
+        &read_excel(format!("{DATA}/students.xlsx"), ""),
+        "xlsx",
+        &[],
+    );
     same_as_the_csv(&read_excel(format!("{DATA}/students.xls"), ""), "xls", &[]);
     let db: String = format!("{DATA}/students.db");
     // SQLite and MySQL have no boolean type: `passed` comes back as 0 / 1, as in pandas.
-    same_as_the_csv(&read_sql("SELECT * FROM students", &db), "sqlite", &["passed"]);
+    same_as_the_csv(
+        &read_sql("SELECT * FROM students", &db),
+        "sqlite",
+        &["passed"],
+    );
 }
 
 #[test]
@@ -126,13 +153,28 @@ fn blank_lines_are_no_rows_as_in_pandas() {
         assert_eq!(ds.dtypes(), ["i64", "str"], "{name}");
         assert_eq!(ds.to_list("x"), [1.0, 2.0], "{name}");
     }
-    assert_eq!(read_csv(file("one.csv", "x\n1\n\n2\n")).to_list("x"), [1.0, 2.0]);
+    assert_eq!(
+        read_csv(file("one.csv", "x\n1\n\n2\n")).to_list("x"),
+        [1.0, 2.0]
+    );
     // Rows all the same: a line of empty fields, a blank line inside quotes, and in a TSV a
     // line of one tab (a row of NaN there, as in pandas).
-    assert_eq!(read_csv(file("commas.csv", "x,y\n1,a\n,\n2,b\n")).height(), 3);
+    assert_eq!(
+        read_csv(file("commas.csv", "x,y\n1,a\n,\n2,b\n")).height(),
+        3
+    );
     let quoted: Dataset = read_csv(file("quoted.csv", "x,y\n1,\"a\n\nb\"\n\n2,c\n"));
     assert_eq!(quoted.to_list("x"), [1.0, 2.0]);
-    assert_eq!(quoted.dataframe().column("y").unwrap().str().unwrap().get(0), Some("a\n\nb"));
+    assert_eq!(
+        quoted
+            .dataframe()
+            .column("y")
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("a\n\nb")
+    );
     let tsv: Dataset = read_csv(file("tab.tsv", "x\ty\n1\t2\n\t\n \n3\t4\n"));
     assert_eq!(tsv.height(), 3);
     assert!(tsv.to_list("x")[1].is_nan());
@@ -153,15 +195,30 @@ fn an_excel_sheet_reads_from_a1_and_keeps_durations() {
     let offset: Dataset = read_excel(format!("{DATA}/layout.xlsx"), "offset");
     assert_eq!(offset.shape(), (3, 2));
     assert_eq!(offset.columns(), ["Unnamed: 0", "Unnamed: 1"]);
-    let second: Vec<Option<String>> = (offset.dataframe().column("Unnamed: 1").unwrap().str().unwrap())
-        .iter()
-        .map(|v| v.map(str::to_string))
-        .collect();
+    let second: Vec<Option<String>> = (offset
+        .dataframe()
+        .column("Unnamed: 1")
+        .unwrap()
+        .str()
+        .unwrap())
+    .iter()
+    .map(|v| v.map(str::to_string))
+    .collect();
     assert_eq!(second, [None, Some("x".into()), Some("9".into())]);
     // 36 and 12 hours: pandas' timedelta64[us], not 1.5 and 0.5 days as numbers.
     let durations: Dataset = read_excel(format!("{DATA}/layout.xlsx"), "durations");
     assert_eq!(durations.dtypes(), ["duration[μs]"]);
-    let micros: Vec<f64> = durations.dataframe().column("t").unwrap().to_physical_repr().cast(&rusmlai::polars::prelude::DataType::Float64).unwrap().f64().unwrap().into_no_null_iter().collect();
+    let micros: Vec<f64> = durations
+        .dataframe()
+        .column("t")
+        .unwrap()
+        .to_physical_repr()
+        .cast(&rusmlai::polars::prelude::DataType::Float64)
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
     assert_eq!(micros, [36.0 * 3600e6, 12.0 * 3600e6]);
     // A duration column also prints, summarizes and writes (Polars casts none to text).
     durations.try_info().unwrap();
@@ -181,9 +238,15 @@ fn sqlite_keeps_real_floats_and_reads_mixed_columns_as_text() {
     assert!(real.to_list("x")[0].is_sign_negative());
     // pd.read_sql: an object column [7, '7', 'N/A']. Here text, and the other columns stay
     // (a CSV imported into a typed table leaves such cells in an INTEGER column).
-    let mixed: Dataset = read_sql("SELECT 7 AS x, 1 AS y UNION ALL SELECT '7', 2 UNION ALL SELECT 'N/A', 3", db);
+    let mixed: Dataset = read_sql(
+        "SELECT 7 AS x, 1 AS y UNION ALL SELECT '7', 2 UNION ALL SELECT 'N/A', 3",
+        db,
+    );
     assert_eq!(mixed.dtypes(), ["str", "i64"]);
-    let x: Vec<Option<String>> = (mixed.dataframe().column("x").unwrap().str().unwrap()).iter().map(|v| v.map(str::to_string)).collect();
+    let x: Vec<Option<String>> = (mixed.dataframe().column("x").unwrap().str().unwrap())
+        .iter()
+        .map(|v| v.map(str::to_string))
+        .collect();
     assert_eq!(x, [Some("7".into()), Some("7".into()), Some("N/A".into())]);
     assert_eq!(mixed.to_list("y"), [1.0, 2.0, 3.0]);
 }
@@ -193,7 +256,10 @@ fn a_quote_inside_an_unquoted_field_is_text_as_in_pandas() {
     // pd.read_csv reads `5ft 10"` as written; Polars failed the whole read ("CSV malformed").
     let text = |ds: &Dataset, column: &str| -> Vec<String> {
         let values = ds.dataframe().column(column).unwrap().str().unwrap();
-        values.iter().map(|v| v.unwrap_or_default().to_string()).collect()
+        values
+            .iter()
+            .map(|v| v.unwrap_or_default().to_string())
+            .collect()
     };
     let ds: Dataset = read_csv(file("height.csv", "h,x\n5ft 10\",1\na\"b\"c,2\n \"x,3\n"));
     assert_eq!(ds.dtypes(), ["str", "i64"]);

@@ -61,6 +61,11 @@ pub mod plot;
 pub mod preprocess;
 mod utils;
 
+/// README.md's Rust code, compiled by `cargo test --doc`.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme {}
+
 /// The Polars version rusmlai is built on, so your code can use the same one without a
 /// dependency of its own: `use rusmlai::polars::prelude::*;`.
 pub use polars;
@@ -86,39 +91,46 @@ pub mod prelude {
         metadata::{dataset::role::ColumnRole, models::ModelCache, set_cache},
         metrics::{
             accuracy_score, average_precision_score, balanced_accuracy_score, calibration_curve,
-            classification_report, confusion_matrix, f1_score, log_loss, precision_score,
-            recall_score, try_accuracy_score, try_classification_report, try_f1_score, try_precision_score,
-            try_recall_score, mean_absolute_error, mean_squared_error,
-            precision_recall_curve, r2_score, roc_auc_score, roc_curve, root_mean_squared_error,
-            try_average_precision_score, try_calibration_curve, try_confusion_matrix,
-            try_log_loss, try_precision_recall_curve, try_balanced_accuracy_score,
-            try_mean_absolute_error, try_mean_squared_error, try_r2_score, try_roc_auc_score,
-            try_roc_curve, try_root_mean_squared_error,
+            classification_report, confusion_matrix, f1_score, log_loss, mean_absolute_error,
+            mean_squared_error, ndcg_score, precision_recall_curve, precision_score, r2_score,
+            recall_score, roc_auc_score, roc_curve, root_mean_squared_error, try_accuracy_score,
+            try_average_precision_score, try_balanced_accuracy_score, try_calibration_curve,
+            try_classification_report, try_confusion_matrix, try_f1_score, try_log_loss,
+            try_mean_absolute_error, try_mean_squared_error, try_ndcg_score,
+            try_precision_recall_curve, try_precision_score, try_r2_score, try_recall_score,
+            try_roc_auc_score, try_roc_curve, try_root_mean_squared_error,
         },
         models::{
-            AdaBoostClassifier, BaggingClassifier, BaggingRegressor, Classifier, DecisionTreeClassifier,
-            DecisionTreeRegressor, DummyRegressor, ExtraTreesClassifier, ExtraTreesRegressor,
-            HistGradientBoostingClassifier,
-            HistGradientBoostingRegressor,
-            ElasticNet, CatBoostClassifier, CatBoostRegressor, GridSearchCV, HillClimbing, OlsSummary, LGBMClassifier, LGBMRegressor, Lasso, LinearRegression,
-            Cs, LogisticRegression, LogisticRegressionCV, Model, ModelError, Ridge, RidgeCV, RidgeClassifier,
-            RandomForestClassifier, RandomForestRegressor, Regressor, StackingClassifier,
-            StackingRegressor, XGBClassifier, XGBRegressor,
-            Cv, KFold, StratifiedKFold, compute_sample_weight, cross_val_predict, cross_val_score, try_cross_val_predict,
-            try_cross_val_score,
+            AdaBoostClassifier, BaggingClassifier, BaggingRegressor, CatBoostClassifier,
+            CatBoostRegressor, CategoricalNB, Classifier, Cs, Cv, DecisionTreeClassifier,
+            DecisionTreeRegressor, Distribution, DummyRegressor, ElasticNet, ErrorScore,
+            Explanation, ExtraTreesClassifier, ExtraTreesRegressor, GaussianNB, GridSearchCV,
+            GroupKFold, HillClimbing, HistGradientBoostingClassifier,
+            HistGradientBoostingRegressor, Interactions, KFold, LGBMClassifier, LGBMRanker,
+            LGBMRegressor, Lasso, LearningCurve, LinearExplainer, LinearRegression,
+            LogisticRegression, LogisticRegressionCV, MinCategories, Model, ModelError, OlsSummary,
+            RandomForestClassifier, RandomForestRegressor, RandomizedSearchCV, Refit, Regressor,
+            RepeatedKFold, Ridge, RidgeCV, RidgeClassifier, Scoring, ShuffleSplit,
+            StackingClassifier, StackingRegressor, StratifiedKFold, TimeSeriesSplit, TrainSizes,
+            TreeExplainer, XGBClassifier, XGBRanker, XGBRegressor, compute_sample_weight,
+            cross_val_predict, cross_val_score, learning_curve, permutation_importance,
+            try_cross_val_predict, try_cross_val_score, try_learning_curve,
+            try_permutation_importance, try_validation_curve, validation_curve,
         },
         pipeline::Pipeline,
         plot::{
             model::{
-                CalibrationDisplay, ConfusionMatrixDisplay, PrecisionRecallDisplay,
-                PredictionErrorDisplay, RocCurveDisplay,
+                CalibrationDisplay, ConfusionMatrixDisplay, DecisionBoundaryDisplay,
+                LearningCurveDisplay, PrecisionRecallDisplay, PredictionErrorDisplay,
+                RocCurveDisplay,
             },
             style::{set_palette, set_theme},
         },
         preprocess::{
-            ColumnTransformer, CountEncoder, KBinsDiscretizer, LabelEncoder, MaxAbsScaler, MinMaxScaler, OneHotEncoder,
-            OrdinalEncoder, PreprocessError, QuantileTransformer, RobustScaler, SimpleImputer, StandardScaler, TargetEncoder,
-            Transform,
+            ColumnTransformer, CountEncoder, KBinsDiscretizer, LabelEncoder, MaxAbsScaler,
+            MinMaxScaler, NComponents, OneHotEncoder, OrdinalEncoder, PCA, PreprocessError,
+            QuantileTransformer, RandomOverSampler, RandomUnderSampler, RobustScaler, Sampler,
+            SamplingStrategy, SimpleImputer, StandardScaler, TargetEncoder, Transform,
         },
         steps,
     };

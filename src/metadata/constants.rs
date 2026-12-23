@@ -19,8 +19,10 @@ pub const PLOTS_CACHE: &str = ".plots.jsonl";
 /// subnormal `hist` range split into its fine bins); 9 since 2026-12-18 (`corrplot` of values
 /// whose sum overflows or whose range is subnormal); 10 since 2026-12-20 (`read_csv` ends a line at
 /// a lone `\r`, reads `"a"b` as `ab` and a quote inside an unquoted field as text, so a chart of
-/// such a CSV counts other rows).
-pub const PLOTS_VERSION: u32 = 10;
+/// such a CSV counts other rows); 11 since 2026-12-22 (`read_csv` reads `Infinity` as inf, so
+/// such a column is a number); 12 since 2026-12-22, later (a `hist` value on an edge counts in the bar
+/// that starts there, as numpy counts it).
+pub const PLOTS_VERSION: u32 = 12;
 /// Suffix of the model cache: `{stem}.models.jsonl`, one line per fit and per score.
 pub const MODELS_CACHE: &str = ".models.jsonl";
 /// Suffix of the training journal page: `{stem}.journal.html`.

@@ -36,6 +36,7 @@ use crate::{
 
 /// One `fit` that trained.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FitRecord {
     /// The key: model, settings, target, features and data.
     pub id: String,
@@ -65,6 +66,7 @@ pub struct FitRecord {
 
 /// One `score` of a fitted model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScoreRecord {
     /// The [`FitRecord::id`] of the model.
     pub id: String,
@@ -98,6 +100,7 @@ fn nan_metrics<'de, D: Deserializer<'de>>(d: D) -> Result<IndexMap<String, f64>,
 /// One line of the cache file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Entry {
     /// A training run.
     Fit(FitRecord),
@@ -116,6 +119,7 @@ pub enum Entry {
 /// assert!(ModelCache::of(&Dataset::new(ds.dataframe().clone(), "")).is_none());
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct ModelCache {
     /// `{csv dir}/metadata/{stem}.models.jsonl`.
     pub path: PathBuf,
@@ -126,6 +130,7 @@ pub struct ModelCache {
 /// Where a fitted model's record is: its id and the cache that holds it, so a score on rows
 /// from another CSV (a separate validation file) still goes next to the fit.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct CachedRun {
     /// The [`FitRecord::id`].
     pub id: String,
@@ -164,7 +169,9 @@ impl ModelCache {
     /// Where the run `id` keeps what it learned (`coef_`, `intercept_`, a tree's nodes, ...):
     /// `{csv dir}/metadata/models/{id}.json`.
     pub fn learned_path(&self, id: &str) -> PathBuf {
-        self.path.with_file_name("models").join(format!("{id}.json"))
+        self.path
+            .with_file_name("models")
+            .join(format!("{id}.json"))
     }
 
     /// Where the run `id` keeps the bytes of [`Model::write_weights`]:
@@ -400,7 +407,13 @@ fn column_hash(column: &Column) -> Result<u64, ModelError> {
     } else if dtype.is_primitive_numeric() || dtype.is_bool() {
         let values: Series = series.cast(&DataType::Float64)?.rechunk();
         // +0.0 and -0.0 are the same number for a model, and so are every NaN's bits.
-        hash = hash_numbers(hash, values.f64()?, |v| if v.is_nan() { f64::NAN.to_bits() } else { (v + 0.0).to_bits() });
+        hash = hash_numbers(hash, values.f64()?, |v| {
+            if v.is_nan() {
+                f64::NAN.to_bits()
+            } else {
+                (v + 0.0).to_bits()
+            }
+        });
     } else {
         let values = crate::utils::as_text(column)?;
         for value in values.str()?.iter() {
@@ -436,7 +449,12 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
     let mut named: Vec<u64> = columns
         .iter()
         .zip(hashes)
-        .map(|(column, value)| mix(column.name().bytes().fold(0, |h, b| mix(h, u64::from(b))), value))
+        .map(|(column, value)| {
+            mix(
+                column.name().bytes().fold(0, |h, b| mix(h, u64::from(b))),
+                value,
+            )
+        })
         .collect();
     named.sort_unstable();
     Ok(format!("{:016x}", named.into_iter().fold(0, mix)))
@@ -462,7 +480,12 @@ pub(crate) fn data_hash(dataset: &Dataset) -> Result<String, ModelError> {
 /// ones split off exactly, boosting rows of weight 0 and classifier gradients within float32,
 /// AdaBoost's weights scaled before float32, CatBoost's Bayesian weights, a warm positive Lasso).
 /// 13 (2026-12-21): histogram boosting gives a tie to a categorical feature, as scikit-learn.
-const RUNS_VERSION: u32 = 13;
+/// 14 (2026-12-22): a forest's out-of-bag score keeps the rows of a class that weighs 0,
+/// boosting losses at infinite scores. 15 (2026-12-22, later): CatBoost sums each level's histograms
+/// from the side with fewer rows, and PCA takes scikit-learn's solver (a bag of pipelines keys on
+/// its settings alone). 16 (2026-12-23): CatBoost's text statistics in four orders of the rows and
+/// in CatBoost's buckets.
+const RUNS_VERSION: u32 = 16;
 
 /// The key of a fit: the rusmlai version and [`RUNS_VERSION`], the model, its settings, the
 /// target and its dtype, the features, the data, and where a warm start begins. The data hash
@@ -511,12 +534,16 @@ pub(crate) fn fit<R: Model + ?Sized>(
     // out by role inside its own fit (a bag of pipelines): no role change reuses a stale run.
     let picks: bool = model.picks_columns();
     if picks {
-        dataset.try_fill_stats()?;
+        dataset.try_fill_roles()?;
     }
     let mut keyed: Vec<String> = Vec::new();
     for feature in &features {
         let dtype: &DataType = dataset.column(feature)?.dtype();
-        let role: &str = if picks { dataset.try_column_info(feature)?.role().as_str() } else { "" };
+        let role: &str = if picks {
+            dataset.try_column_info(feature)?.role().as_str()
+        } else {
+            ""
+        };
         keyed.push(format!("{feature}\0{dtype}\0{role}"));
     }
     let data: String = data_hash(dataset)?;
@@ -525,7 +552,16 @@ pub(crate) fn fit<R: Model + ?Sized>(
     // A warm start begins at what the model holds now, so the same settings can give another
     // answer: what it holds is part of the key, and a second warm fit trains on.
     let start: String = if params.get("warm_start") == Some(&Value::Bool(true)) {
-        model.learned().to_string()
+        // The trees of a forest are its weights, which `learned` leaves out: two forests of the
+        // same importances are still two starts.
+        let mut weights: Vec<u8> = Vec::new();
+        model.write_weights(&mut weights)?;
+        let learned: String = model.learned().to_string();
+        if weights.is_empty() {
+            learned
+        } else {
+            format!("{learned}{:016x}", hash_values(0, &weights, u64::from))
+        }
     } else {
         String::new()
     };
@@ -694,14 +730,26 @@ pub(crate) fn score<R: Model + ?Sized>(
     }
     // The columns the fit hashed: `fit` leaves out identifier and constant columns first, so
     // the training rows scored again hash as they did, and the journal calls them train.
-    let reduced: Option<Dataset> = model.target().and_then(|t| crate::models::quiet_trainable_for(model, dataset, t).ok().flatten());
+    let reduced: Option<Dataset> = model.target().and_then(|t| {
+        crate::models::quiet_trainable_for(model, dataset, t)
+            .ok()
+            .flatten()
+    });
     let dataset: &Dataset = reduced.as_ref().unwrap_or(dataset);
     // Only the columns the fit used: a column the model never read must not turn the training
     // rows into "test" rows.
     let fit: Option<FitRecord> = run.cache.find(&run.id);
     let used: Option<Dataset> = fit.as_ref().and_then(|f| {
-        let names: Vec<&str> = dataset.dataframe.get_column_names().iter().map(|n| n.as_str()).filter(|n| *n == f.target || f.features.iter().any(|c| c == n)).collect();
-        (names.len() == f.features.len() + 1 && names.len() < dataset.width()).then(|| dataset.try_select(&names).ok()).flatten()
+        let names: Vec<&str> = dataset
+            .dataframe
+            .get_column_names()
+            .iter()
+            .map(|n| n.as_str())
+            .filter(|n| *n == f.target || f.features.iter().any(|c| c == n))
+            .collect();
+        (names.len() == f.features.len() + 1 && names.len() < dataset.width())
+            .then(|| dataset.try_select(&names).ok())
+            .flatten()
     });
     let dataset: &Dataset = used.as_ref().unwrap_or(dataset);
     // A pipeline whose preprocessing hashed cross-fitted rows (`TargetEncoder`) says which
@@ -710,7 +758,9 @@ pub(crate) fn score<R: Model + ?Sized>(
         Some(data) => Ok(data),
         // Metrics against another column than the fit's target are of other rows, whatever
         // the features: never a train score.
-        None if model.target().is_some_and(|t| t != target) => data_hash(dataset).map(|hash| format!("{hash}/{target}")),
+        None if model.target().is_some_and(|t| t != target) => {
+            data_hash(dataset).map(|hash| format!("{hash}/{target}"))
+        }
         None => data_hash(dataset),
     };
     match data {
@@ -731,13 +781,19 @@ pub(crate) fn score<R: Model + ?Sized>(
 mod tests {
     use std::cell::Cell;
 
-    use polars::{df, prelude::IntoLazy};
+    use polars::{
+        df,
+        prelude::{IntoLazy, NamedFrom},
+    };
     use serde_json::json;
 
     use super::*;
     use crate::{
         dataset::read_csv,
-        models::{Classifier, ElasticNet, Lasso, LinearRegression, LogisticRegression, Regressor},
+        models::{
+            Classifier, ElasticNet, Lasso, LinearRegression, LogisticRegression,
+            RandomForestRegressor, Regressor, tree::Tree,
+        },
         pipeline::Pipeline,
         preprocess::{ColumnTransformer, StandardScaler},
         steps,
@@ -791,7 +847,12 @@ mod tests {
             self.setting = params["setting"].as_u64().unwrap_or_default() as u32;
             Ok(())
         }
-        fn try_evaluate(&self, ds: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+        fn try_evaluate(
+            &self,
+            ds: &Dataset,
+            target: &str,
+            scoring: &str,
+        ) -> Result<f64, ModelError> {
             crate::models::evaluate_regressor(self, ds, target, scoring)
         }
 
@@ -867,11 +928,21 @@ mod tests {
 
         // What a run learned is a file of its own, not part of the index line.
         let id: String = trained.run().unwrap().id.clone();
-        assert!(cache.learned_path(&id).ends_with(format!("metadata/models/{id}.json")));
+        assert!(
+            cache
+                .learned_path(&id)
+                .ends_with(format!("metadata/models/{id}.json"))
+        );
         assert!(!fs::read_to_string(&cache.path).unwrap().contains("coef_"));
         // Without that file the fit trains again, under its one index line.
         fs::remove_file(cache.learned_path(&id)).unwrap();
-        assert!(loaded.try_load_run(&ds, "r01").unwrap_err().to_string().contains("weights file"));
+        assert!(
+            loaded
+                .try_load_run(&ds, "r01")
+                .unwrap_err()
+                .to_string()
+                .contains("weights file")
+        );
         loaded.fit(&ds, "cgpa");
         assert_eq!((cache.entries().len(), &loaded.coef_), (1, &trained.coef_));
         assert!(cache.learned_path(&id).exists());
@@ -881,9 +952,19 @@ mod tests {
         plain.fit(&ds, "cgpa");
         let mut back: ElasticNet = ElasticNet::new().alpha(5.0);
         back.load_run(&ds, "r01");
-        assert_eq!(back.params()["alpha"], 0.1, "the run's settings come back too");
-        let kind: String = LinearRegression::new().try_load_run(&ds, "r01").unwrap_err().to_string();
-        assert!(kind.contains("it is a run of ElasticNet, not of LinearRegression"), "{kind}");
+        assert_eq!(
+            back.params()["alpha"],
+            0.1,
+            "the run's settings come back too"
+        );
+        let kind: String = LinearRegression::new()
+            .try_load_run(&ds, "r01")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            kind.contains("it is a run of ElasticNet, not of LinearRegression"),
+            "{kind}"
+        );
         assert_eq!(
             (back.coef_.clone(), back.n_iter_),
             (trained.coef_.clone(), trained.n_iter_)
@@ -1000,7 +1081,11 @@ mod tests {
         let id: &str = &trained.run().unwrap().id;
         let bytes: u64 = fs::metadata(cache.weights_path(id)).unwrap().len();
         assert_eq!(bytes, 16 + 28 * trained.tree_.node_count() as u64);
-        assert!(fs::read_to_string(cache.learned_path(id)).unwrap().contains("feature_importances_"));
+        assert!(
+            fs::read_to_string(cache.learned_path(id))
+                .unwrap()
+                .contains("feature_importances_")
+        );
         // A linear model writes no weights file.
         let mut linear: LinearRegression = LinearRegression::new();
         linear.fit(&ds, "cgpa");
@@ -1013,7 +1098,10 @@ mod tests {
         assert_eq!((back.get_depth(), &back.tree_), (1, &shallow.tree_));
         let mut other: DecisionTreeClassifier = DecisionTreeClassifier::new();
         let wrong: String = other.try_load_run(&ds, "r03").unwrap_err().to_string();
-        assert!(wrong.contains("it is a run of DecisionTreeRegressor"), "{wrong}");
+        assert!(
+            wrong.contains("it is a run of DecisionTreeRegressor"),
+            "{wrong}"
+        );
     }
 
     #[test]
@@ -1054,6 +1142,96 @@ mod tests {
         let mut back = pipeline();
         back.load_run(&train, "r01");
         assert_eq!(back.predict(&ds), trained.predict(&ds));
+    }
+
+    /// A resampled fit is a run like any other: the same draw loads, another one trains, and a
+    /// score of the rows it was given is a train score though the model saw some of them twice.
+    #[test]
+    fn a_pipeline_with_a_sampler_loads_its_run_and_knows_its_training_rows() {
+        use crate::{
+            models::{Classifier, GaussianNB},
+            preprocess::{RandomOverSampler, RandomUnderSampler},
+        };
+        let path: PathBuf = csv("sampler");
+        let rows: String = (0..60)
+            .map(|i| {
+                format!(
+                    "{},{}\n",
+                    f64::from(i * 7 % 60) + 0.5,
+                    if i * 7 % 60 > 47 { "rare" } else { "usual" }
+                )
+            })
+            .collect();
+        fs::write(&path, format!("x,y\n{rows}")).unwrap();
+        let ds: Dataset = read_csv(&path);
+        let pipeline = |seed: u64| {
+            let prep: ColumnTransformer =
+                ColumnTransformer::new().add("num", &[], steps![StandardScaler::new()]);
+            Pipeline::new(prep, GaussianNB::new())
+                .sampler(RandomOverSampler::new().random_state(seed))
+        };
+        let mut trained = pipeline(1);
+        trained.fit(&ds, "y");
+        trained.score(&ds, "y");
+        trained.score(&ds.iloc(0..30), "y");
+        let entries = || ModelCache::of(&ds).unwrap().entries();
+        let fit: FitRecord = fits(entries()).remove(0);
+        assert_eq!(fit.rows, 96); // 48 of each class
+        let scored: Vec<bool> = entries()
+            .iter()
+            .filter_map(|e| {
+                if let Entry::Score(s) = e {
+                    Some(s.data == fit.data)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(scored, [true, false]);
+        let mut again = pipeline(1);
+        again.fit(&ds, "y");
+        assert_eq!(fits(entries()).len(), 1);
+        pipeline(2).fit(&ds, "y");
+        assert_eq!(fits(entries()).len(), 2);
+        let mut back = pipeline(1);
+        back.load_run(&ds, "r01");
+        assert_eq!(
+            back.predict_proba(&ds).dataframe(),
+            trained.predict_proba(&ds).dataframe()
+        );
+        let mut other =
+            Pipeline::new(back.prep.clone(), GaussianNB::new()).sampler(RandomUnderSampler::new());
+        let error: String = other.try_load_run(&ds, "r01").unwrap_err().to_string();
+        assert!(error.contains("same sampler"), "{error}");
+    }
+
+    #[test]
+    fn a_warm_start_from_other_trees_is_another_fit() {
+        // Targets one apart grow the same splits and importances: only the leaves differ, and
+        // those are in the weights, not in `learned`.
+        let path: std::path::PathBuf = csv("warm_trees");
+        let near: Dataset = read_csv(&path).select(&["age", "cgpa"]);
+        let mut frame = near.dataframe().clone();
+        let far: Vec<f64> = near.to_list("cgpa").iter().map(|y| y + 1.0).collect();
+        frame
+            .with_column(Series::new("cgpa".into(), far).into())
+            .unwrap();
+        let far: Dataset = Dataset::new(frame, "");
+        let forest = || RandomForestRegressor::new().warm_start(true);
+        let warm = |start: &Dataset| {
+            let mut model = forest().n_estimators(3);
+            model.fit(start, "cgpa");
+            model = model.n_estimators(5);
+            model.fit(&near, "cgpa");
+            model.estimators_
+        };
+        let from_near: Vec<Tree> = warm(&near);
+        assert_ne!(
+            warm(&far)[..3],
+            from_near[..3],
+            "the cache gave one start's trees to the other"
+        );
+        assert_eq!(warm(&near), from_near, "a hit gives the same trees");
     }
 
     #[test]
@@ -1156,7 +1334,12 @@ mod tests {
         first.fit(&ds, "cgpa");
         let cache: ModelCache = ModelCache::of(&ds).unwrap();
         // The first two bytes of "€" (E2 82 AC).
-        OpenOptions::new().append(true).open(&cache.path).unwrap().write_all(b"{\"kind\": \"fit\", \"model\": \"\xe2\x82").unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&cache.path)
+            .unwrap()
+            .write_all(b"{\"kind\": \"fit\", \"model\": \"\xe2\x82")
+            .unwrap();
         assert_eq!(cache.entries().len(), 1);
         let mut second: ElasticNet = ElasticNet::new().alpha(0.1);
         second.fit(&ds, "cgpa"); // found again, whatever follows the cut line

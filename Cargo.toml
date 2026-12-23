@@ -1,6 +1,6 @@
 [package]
 name = "rusmlai"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2024"
 # The compiler the crate is built and tested with.
 rust-version = "1.100"
@@ -16,14 +16,9 @@ keywords = [
     "plotting",
 ]
 categories = ["science", "visualization"]
-# Only what a user builds: the website, the Python twins, the benches and the mold config stay here.
-# Only `students` runs on a tracked file: the other examples need local Kaggle files or `site/`.
-exclude = [
-    "site/", "bench-python/", "benches/", ".cargo/", ".claude/",
-    "examples/bench_classification.rs", "examples/bench_regression.rs", "examples/journal_mockup.rs",
-    "examples/s6e1.rs", "examples/s6e2.rs", "examples/showdown.rs", "examples/showdown_hgb.rs",
-    "examples/site_charts.rs",
-]
+# Only what a user builds: the website, the Python twins, the benches, the examples (they need local
+# Kaggle files or `site/`) and the mold config stay here.
+exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/"]
 
 [dependencies.comfy-table]
 version = "8.0"
@@ -131,6 +126,11 @@ version = "0.2.2"
 version = "0.40.0"
 features = ["dates"]
 
+# `Model::save_skops`: a skops file is a zip. calamine already brings this crate.
+[dependencies.zip]
+version = "9.10.0"
+default-features = false
+
 # `read_sql` on a SQLite file, with SQLite compiled in: no system library needed.
 [dependencies.rusqlite]
 version = "0.44.0"
@@ -155,7 +155,7 @@ default-features = false
 [dev-dependencies.criterion]
 version = "0.8.2"
 default-features = false
-features = ["cargo_bench_support", "html_reports", "plotters"]
+features = ["cargo_bench_support"]
 
 [dev-dependencies.proptest]
 version = "1.7"
@@ -234,4 +234,8 @@ harness = false
 
 [[bench]]
 name = "coverage"
+harness = false
+
+[[bench]]
+name = "features"
 harness = false

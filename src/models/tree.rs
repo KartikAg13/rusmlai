@@ -6,7 +6,10 @@
 //! the one scikit-learn's exact search finds; ties between equally good splits go to the
 //! first feature, where scikit-learn picks one at random.
 
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    sync::Arc,
+};
 
 use indexmap::IndexMap;
 use polars::prelude::{Column, DataFrame, DataType, IdxCa, IdxSize, NamedFrom, Series};
@@ -20,10 +23,12 @@ use crate::{
     error::OrFatal,
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, bad_learned, class_labels, rule,
+        Classifier, Model, ModelError, Regressor, bad_learned, class_labels,
+        constraints::{Signs, check_signs, constraints},
         design::{CHUNK, column, prepared},
-        hist::{Bins, Growth, Grown, Rules, Target, feature, grow},
-        label_target, numeric_target,
+        hist::{Bins, Constraints, Grown, Growth, Rules, Target, feature, grow},
+        label_target, numeric_target, rule,
+        shap::{Explanation, of_trees},
     },
     preprocess::one_of,
 };
@@ -109,6 +114,14 @@ impl Tree {
         &mut self.value
     }
 
+    /// The tree with feature `f` renumbered `place[f]`: the column of a wider table.
+    pub(crate) fn moved(mut self, place: &[usize]) -> Self {
+        for node in self.nodes.iter_mut().filter(|node| node.split != LEAF) {
+            node.split = (node.split & (CATEGORICAL | 1)) | ((place[node.feature()] as u32) << 1);
+        }
+        self
+    }
+
     /// The nodes, splits and leaves together.
     pub fn node_count(&self) -> usize {
         self.nodes.len()
@@ -133,7 +146,13 @@ impl Tree {
 
     /// The feature each node splits on, as its place in `feature_names_in_`; -1 for a leaf.
     pub fn feature(&self) -> Vec<i32> {
-        let feature = |node: &Node| if node.split == LEAF { -1 } else { node.feature() as i32 };
+        let feature = |node: &Node| {
+            if node.split == LEAF {
+                -1
+            } else {
+                node.feature() as i32
+            }
+        };
         self.nodes.iter().map(feature).collect()
     }
 
@@ -141,13 +160,27 @@ impl Tree {
     /// only the missing ones right, where scikit-learn has infinity. NaN at a categorical
     /// split, which sends a set of categories left ([`Tree::left_categories`]).
     pub fn threshold(&self) -> Vec<f64> {
-        let threshold = |node: &Node| if node.is_categorical() { f64::NAN } else { node.threshold };
+        let threshold = |node: &Node| {
+            if node.is_categorical() {
+                f64::NAN
+            } else {
+                node.threshold
+            }
+        };
         self.nodes.iter().map(threshold).collect()
     }
 
     /// 1 where a node splits a categorical feature into two sets of categories.
     pub fn is_categorical(&self) -> Vec<u8> {
-        self.nodes.iter().map(|node| u8::from(node.is_categorical())).collect()
+        self.nodes
+            .iter()
+            .map(|node| u8::from(node.is_categorical()))
+            .collect()
+    }
+
+    /// Whether node `i` is a categorical split.
+    pub(crate) fn is_categorical_at(&self, i: usize) -> bool {
+        self.nodes[i].is_categorical()
     }
 
     /// The codes of the categories that go left at node `i` (their places among the
@@ -155,7 +188,12 @@ impl Tree {
     pub fn left_categories(&self, i: usize) -> Option<Vec<u32>> {
         let node: &Node = self.nodes.get(i).filter(|node| node.is_categorical())?;
         let set: &Left = &self.sets[node.threshold as usize];
-        Some((0..256).filter(|c| set[c >> 6] >> (c & 63) & 1 == 1).map(|c| c as u32).collect())
+        Some(
+            (0..256)
+                .filter(|c| set[c >> 6] >> (c & 63) & 1 == 1)
+                .map(|c| c as u32)
+                .collect(),
+        )
     }
 
     /// The right child of each node; 0 for a leaf.
@@ -181,6 +219,19 @@ impl Tree {
         &self.n_node_samples
     }
 
+    /// The feature of node `i`, whether a row goes left there (`x` gives its features), and the
+    /// right child; `None` for a leaf.
+    pub(crate) fn side(&self, i: usize, x: impl Fn(usize) -> f64) -> Option<(usize, bool, usize)> {
+        let node: Node = self.nodes[i];
+        (node.split != LEAF).then(|| {
+            (
+                node.feature(),
+                self.goes_left::<true>(node, x(node.feature())),
+                node.right as usize,
+            )
+        })
+    }
+
     /// Whether node `i` is a leaf.
     pub(crate) fn is_leaf(&self, i: usize) -> bool {
         self.nodes[i].split == LEAF
@@ -196,7 +247,10 @@ impl Tree {
     /// leaf and never leaves the lists, whatever a cache file says.
     pub(crate) fn check(&self, features: usize, outputs: usize) -> Result<(), ModelError> {
         let n: usize = self.node_count();
-        if n == 0 || self.n_node_samples.len() != n || n.checked_mul(outputs) != Some(self.value.len()) {
+        if n == 0
+            || self.n_node_samples.len() != n
+            || n.checked_mul(outputs) != Some(self.value.len())
+        {
             return Err(bad_learned(format!(
                 "a tree of {n} nodes whose lists have other lengths"
             )));
@@ -215,7 +269,9 @@ impl Tree {
             if node.split != LEAF && !node.is_categorical() && set.is_nan() {
                 return Err(bad_learned(format!("node {i} splits at NaN")));
             }
-            if node.is_categorical() && !(set >= 0.0 && set.fract() == 0.0 && (set as usize) < self.sets.len()) {
+            if node.is_categorical()
+                && !(set >= 0.0 && set.fract() == 0.0 && (set as usize) < self.sets.len())
+            {
                 return Err(bad_learned(format!(
                     "node {i} reads category set {set} of {}",
                     self.sets.len()
@@ -246,7 +302,12 @@ impl Tree {
         out.write_all(&bytes)?;
         bytes.clear();
         bytes.extend(self.n_node_samples.iter().flat_map(|n| n.to_le_bytes()));
-        bytes.extend(self.sets.iter().flatten().flat_map(|bits| bits.to_le_bytes()));
+        bytes.extend(
+            self.sets
+                .iter()
+                .flatten()
+                .flat_map(|bits| bits.to_le_bytes()),
+        );
         out.write_all(&bytes)
     }
 
@@ -338,7 +399,11 @@ impl Tree {
                         continue;
                     }
                     let x: f64 = columns[node.feature()][row + k];
-                    *at = if self.goes_left::<SETS>(node, x) { *at + 1 } else { node.right };
+                    *at = if self.goes_left::<SETS>(node, x) {
+                        *at + 1
+                    } else {
+                        node.right
+                    };
                     walking = true;
                 }
             }
@@ -373,10 +438,16 @@ impl Tree {
                 let mut at: usize = 0;
                 for (l, level) in levels.iter().enumerate() {
                     let node: Node = self.nodes[at];
-                    if node.split != level.split || node.threshold.to_bits() != level.threshold.to_bits() {
+                    if node.split != level.split
+                        || node.threshold.to_bits() != level.threshold.to_bits()
+                    {
                         return None;
                     }
-                    at = if bits >> l & 1 == 1 { node.right as usize } else { at + 1 };
+                    at = if bits >> l & 1 == 1 {
+                        node.right as usize
+                    } else {
+                        at + 1
+                    };
                 }
                 (self.nodes[at].split == LEAF).then_some(at as u32)
             })
@@ -384,14 +455,57 @@ impl Tree {
         Some((levels, leaf_of))
     }
 
+    /// A symmetric tree with its last level at the root, as CatBoost reads its trees for SHAP
+    /// values; every row still ends in its leaf. `None` for any other tree.
+    pub(crate) fn last_level_first(&self) -> Option<Tree> {
+        let (levels, leaf_of): (Vec<Node>, Vec<u32>) = self.symmetric()?;
+        let mut out: Tree = Tree {
+            sets: self.sets.clone(),
+            ..Tree::default()
+        };
+        // The level a node splits on (its number + 1; 0: a leaf), its leaf's bits so far, and
+        // the node whose right child it is.
+        let mut waiting: Vec<(usize, usize, Option<usize>)> = vec![(levels.len(), 0, None)];
+        while let Some((level, bits, right_of)) = waiting.pop() {
+            let at: usize = out.nodes.len();
+            if let Some(parent) = right_of {
+                out.nodes[parent].right = at as u32;
+            }
+            let below = (0..1usize << level).map(|rest| leaf_of[bits | rest] as usize);
+            out.n_node_samples
+                .push(below.map(|leaf| self.n_node_samples[leaf]).sum());
+            let leaf: usize = leaf_of[bits] as usize;
+            out.value
+                .push(if level == 0 { self.value[leaf] } else { 0.0 });
+            out.nodes.push(if level == 0 {
+                self.nodes[leaf]
+            } else {
+                levels[level - 1]
+            });
+            if level > 0 {
+                waiting.push((level - 1, bits | 1 << (level - 1), Some(at)));
+                waiting.push((level - 1, bits, None));
+            }
+        }
+        Some(out)
+    }
+
     /// [`Tree::walk`] of a symmetric tree of shape `(levels, leaf_of)` ([`Tree::symmetric`]):
     /// one pass over the rows per level, each adding the side the rows take as one bit.
-    pub(crate) fn walk_symmetric(&self, (levels, leaf_of): &(Vec<Node>, Vec<u32>), columns: &[&[f64]], first: usize, leaves: &mut [u32]) {
+    pub(crate) fn walk_symmetric(
+        &self,
+        (levels, leaf_of): &(Vec<Node>, Vec<u32>),
+        columns: &[&[f64]],
+        first: usize,
+        leaves: &mut [u32],
+    ) {
         leaves.fill(0);
         for (l, node) in levels.iter().enumerate() {
             let x: &[f64] = &columns[node.feature()][first..first + leaves.len()];
             match node.is_categorical() {
-                true => leaves.iter_mut().zip(x).for_each(|(bits, x)| *bits |= u32::from(!self.goes_left::<true>(*node, *x)) << l),
+                true => leaves.iter_mut().zip(x).for_each(|(bits, x)| {
+                    *bits |= u32::from(!self.goes_left::<true>(*node, *x)) << l
+                }),
                 false => {
                     // Branch-free: NaN fails `x <= t`, so it goes right unless missing values go left.
                     let (t, nan_left): (f64, bool) = (node.threshold, node.split & 1 == 1);
@@ -402,7 +516,9 @@ impl Tree {
                 }
             }
         }
-        leaves.iter_mut().for_each(|bits| *bits = leaf_of[*bits as usize]);
+        leaves
+            .iter_mut()
+            .for_each(|bits| *bits = leaf_of[*bits as usize]);
     }
 }
 
@@ -437,7 +553,12 @@ impl Paths {
         let nodes: &[Node] = &tree.nodes;
         let steps: Vec<Step> = (nodes.iter().enumerate())
             .map(|(i, node)| match node.split {
-                LEAF => Step { threshold: 0.0, feature: 0, flags: 4, next: [i as u32; 2] },
+                LEAF => Step {
+                    threshold: 0.0,
+                    feature: 0,
+                    flags: 4,
+                    next: [i as u32; 2],
+                },
                 split => Step {
                     threshold: node.threshold,
                     feature: node.feature() as u32,
@@ -468,7 +589,13 @@ impl Paths {
         }
     }
 
-    fn walk_rows_with<const SETS: bool>(&self, tree: &Tree, rows: &[f64], features: usize, leaves: &mut [u32]) {
+    fn walk_rows_with<const SETS: bool>(
+        &self,
+        tree: &Tree,
+        rows: &[f64],
+        features: usize,
+        leaves: &mut [u32],
+    ) {
         let steps: &[Step] = &self.steps;
         for (block, lanes) in leaves.chunks_mut(LANES).enumerate() {
             let first: usize = block * LANES;
@@ -479,7 +606,11 @@ impl Paths {
                     let step: Step = steps[*at as usize];
                     let x: f64 = rows[(first + k) * features + step.feature as usize];
                     let left: bool = if SETS && step.flags & 2 != 0 {
-                        if x.is_nan() { step.flags & 1 == 1 } else { in_set(&tree.sets[step.threshold as usize], x) }
+                        if x.is_nan() {
+                            step.flags & 1 == 1
+                        } else {
+                            in_set(&tree.sets[step.threshold as usize], x)
+                        }
                     } else {
                         // NaN fails `x <= t`: it goes left only where missing values do.
                         (x <= step.threshold) | (step.flags & 1 == 1 && x.is_nan())
@@ -568,17 +699,26 @@ pub(crate) struct Quantized {
 impl Quantized {
     /// `None` unless every tree is symmetric, no feature has more than 254 thresholds (a byte
     /// holds them and the missing code) and there are at most [`MAX_SETS`] category splits.
-    pub(crate) fn new(trees: &[Tree], shapes: &[Option<(Vec<Node>, Vec<u32>)>], features: usize) -> Option<Self> {
+    pub(crate) fn new(
+        trees: &[Tree],
+        shapes: &[Option<(Vec<Node>, Vec<u32>)>],
+        features: usize,
+    ) -> Option<Self> {
         let mut borders: Vec<Vec<f64>> = vec![Vec::new(); features];
         let mut sets: Vec<(usize, Left, bool)> = Vec::new();
-        let mut set_of: std::collections::HashMap<(usize, Left, bool), usize> = std::collections::HashMap::new();
+        let mut set_of: std::collections::HashMap<(usize, Left, bool), usize> =
+            std::collections::HashMap::new();
         let mut levels: Vec<Vec<(usize, u8, bool)>> = Vec::with_capacity(shapes.len());
         for (tree, shape) in trees.iter().zip(shapes) {
             let mut kept: Vec<(usize, u8, bool)> = Vec::new();
             for node in &shape.as_ref()?.0 {
                 let nan_left: bool = node.split & 1 == 1;
                 if node.is_categorical() {
-                    let key: (usize, Left, bool) = (node.feature(), *tree.sets.get(node.threshold as usize)?, nan_left);
+                    let key: (usize, Left, bool) = (
+                        node.feature(),
+                        *tree.sets.get(node.threshold as usize)?,
+                        nan_left,
+                    );
                     let p: usize = *set_of.entry(key).or_insert_with(|| {
                         sets.push(key);
                         sets.len() - 1
@@ -605,7 +745,8 @@ impl Quantized {
         for (kept, shape) in levels.iter_mut().zip(shapes) {
             for (level, node) in kept.iter_mut().zip(&shape.as_ref()?.0) {
                 if !node.is_categorical() {
-                    level.1 = borders[node.feature()].partition_point(|t| *t < node.threshold) as u8;
+                    level.1 =
+                        borders[node.feature()].partition_point(|t| *t < node.threshold) as u8;
                 }
             }
         }
@@ -615,13 +756,21 @@ impl Quantized {
             .map(|(tree, shape)| match shape {
                 Some((levels, leaf_of)) if levels.len() <= 8 && tree.outputs() == 1 => {
                     let mut values: Box<[f64; 256]> = Box::new([0.0; 256]);
-                    values.iter_mut().zip(leaf_of).for_each(|(v, leaf)| *v = tree.value[*leaf as usize]);
+                    values
+                        .iter_mut()
+                        .zip(leaf_of)
+                        .for_each(|(v, leaf)| *v = tree.value[*leaf as usize]);
                     Some(values)
                 }
                 _ => None,
             })
             .collect();
-        Some(Quantized { borders, sets, levels, by_sides })
+        Some(Quantized {
+            borders,
+            sets,
+            levels,
+            by_sides,
+        })
     }
 
     /// The bytes per row: one per feature, then one per category split.
@@ -635,8 +784,15 @@ impl Quantized {
         let features: usize = self.borders.len();
         for (p, (f, set, nan_left)) in self.sets.iter().enumerate() {
             let at: usize = (features + p) * n;
-            for (code, x) in codes[at..at + n].iter_mut().zip(&columns[*f][first..first + n]) {
-                let left: bool = if x.is_nan() { *nan_left } else { in_set(set, *x) };
+            for (code, x) in codes[at..at + n]
+                .iter_mut()
+                .zip(&columns[*f][first..first + n])
+            {
+                let left: bool = if x.is_nan() {
+                    *nan_left
+                } else {
+                    in_set(set, *x)
+                };
                 *code = u8::from(!left);
             }
         }
@@ -644,9 +800,16 @@ impl Quantized {
             if borders.is_empty() {
                 continue;
             }
-            for (code, x) in codes[f * n..(f + 1) * n].iter_mut().zip(&columns[f][first..first + n]) {
+            for (code, x) in codes[f * n..(f + 1) * n]
+                .iter_mut()
+                .zip(&columns[f][first..first + n])
+            {
                 // A NaN is below no threshold and above none: its own code.
-                *code = if x.is_nan() { NAN_CODE } else { borders.partition_point(|t| t < x) as u8 };
+                *code = if x.is_nan() {
+                    NAN_CODE
+                } else {
+                    borders.partition_point(|t| t < x) as u8
+                };
             }
         }
     }
@@ -654,10 +817,20 @@ impl Quantized {
     /// The leaf of each row in tree `t` of shape `leaf_of`, from the bytes of [`Quantized::codes`].
     /// A tree of 8 levels or fewer (CatBoost's default is 6) keeps a row's sides in a byte, so a
     /// level handles 16 rows per instruction; a deeper one in 4 bytes.
-    fn leaves(&self, t: usize, leaf_of: &[u32], codes: &[u8], sides: &mut [u8], leaves: &mut [u32]) {
+    fn leaves(
+        &self,
+        t: usize,
+        leaf_of: &[u32],
+        codes: &[u8],
+        sides: &mut [u8],
+        leaves: &mut [u32],
+    ) {
         self.sides(t, codes, sides, leaves.len());
         if self.levels[t].len() <= 8 {
-            leaves.iter_mut().zip(sides.iter()).for_each(|(leaf, bits)| *leaf = leaf_of[usize::from(*bits)]);
+            leaves
+                .iter_mut()
+                .zip(sides.iter())
+                .for_each(|(leaf, bits)| *leaf = leaf_of[usize::from(*bits)]);
             return;
         }
         let n: usize = leaves.len();
@@ -667,7 +840,9 @@ impl Quantized {
                 *bits |= u32::from(right(*code, j, nan_left)) << l;
             }
         }
-        leaves.iter_mut().for_each(|bits| *bits = leaf_of[*bits as usize]);
+        leaves
+            .iter_mut()
+            .for_each(|bits| *bits = leaf_of[*bits as usize]);
     }
 
     /// The sides of `n` rows in tree `t` of 8 levels or fewer, one bit per level, into `sides`.
@@ -681,8 +856,14 @@ impl Quantized {
             // A set bit rather than a shift (SSE2 shifts no bytes), and a loop per missing side.
             let (bit, codes): (u8, &[u8]) = (1 << l, &codes[f * n..(f + 1) * n]);
             match nan_left {
-                false => sides.iter_mut().zip(codes).for_each(|(b, c)| *b |= if *c > j { bit } else { 0 }),
-                true => sides.iter_mut().zip(codes).for_each(|(b, c)| *b |= if (*c > j) & (*c != NAN_CODE) { bit } else { 0 }),
+                false => sides
+                    .iter_mut()
+                    .zip(codes)
+                    .for_each(|(b, c)| *b |= if *c > j { bit } else { 0 }),
+                true => sides
+                    .iter_mut()
+                    .zip(codes)
+                    .for_each(|(b, c)| *b |= if (*c > j) & (*c != NAN_CODE) { bit } else { 0 }),
             }
         }
     }
@@ -705,13 +886,58 @@ fn add_run<const R: usize>(
     part: &mut [f64],
     add: &impl Fn(usize, &[f64], &mut [f64]),
 ) {
-    let tables: [&[f64; 256]; R] = std::array::from_fn(|r| q.by_sides[at + r].as_deref().expect("a run of tables"));
+    let tables: [&[f64; 256]; R] =
+        std::array::from_fn(|r| q.by_sides[at + r].as_deref().expect("a run of tables"));
     let sides: [&[u8]; R] = std::array::from_fn(|r| &sides[r * ROWS..r * ROWS + n]);
     for (i, cell) in part[..n].iter_mut().enumerate() {
         for r in 0..R {
-            add(at + r, std::slice::from_ref(&tables[r][usize::from(sides[r][i])]), std::slice::from_mut(cell));
+            add(
+                at + r,
+                std::slice::from_ref(&tables[r][usize::from(sides[r][i])]),
+                std::slice::from_mut(cell),
+            );
         }
     }
+}
+
+/// The SHAP values of a tree or a forest: of the mean of its trees, or of the mean share of
+/// each of `classes`.
+pub(crate) fn explain_trees<M: Model>(
+    model: &M,
+    trees: &[Tree],
+    names: &[String],
+    classes: &[String],
+    dataset: &Dataset,
+    background: Option<&Dataset>,
+) -> Result<Explanation, ModelError> {
+    if model.target().is_none() {
+        return Err(ModelError::NotFitted {
+            model: model.name(),
+        });
+    }
+    let count: f64 = trees.len() as f64;
+    let columns: Vec<Series> = names
+        .iter()
+        .map(|name| feature(dataset, name))
+        .collect::<Result<_, _>>()?;
+    let mean = |t: usize, value: &[f64], out: &mut [f64]| {
+        match classes {
+            [] => out[0] = value[0],
+            _ => add_shares(t, value, out),
+        }
+        out.iter_mut().for_each(|out| *out /= count);
+    };
+    let base: Vec<f64> = vec![0.0; classes.len().max(1)];
+    of_trees(
+        model.name(),
+        trees,
+        names,
+        &columns,
+        (base, classes),
+        dataset,
+        background,
+        mean,
+    )
 }
 
 /// [`sum_leaves`] on `rows` rows of `columns`, one per feature in the order of `fit`.
@@ -729,12 +955,20 @@ pub(crate) fn sum_leaves_on(
     // Through bytes every tree is one group: a block's bytes are made once for all of them, and
     // no node is read (1,000 CatBoost trees of depth 6 passed `CACHED`, so each tree made the
     // block's bytes again).
-    let together: usize = if nodes * 16 <= CACHED || quantized.is_some() { trees.len().max(1) } else { 1 };
+    let together: usize = if nodes * 16 <= CACHED || quantized.is_some() {
+        trees.len().max(1)
+    } else {
+        1
+    };
     // Small trees walked together, some not symmetric: each block of rows is copied row by row once,
     // so every tree reads a row's numbers from one cache line (XGBoost, LightGBM and histogram
     // boosting predicted 1.1× to 2× slower than their libraries from the columns, 2026-12-21).
     let by_rows: bool = quantized.is_none() && together > 1 && shapes.iter().any(Option::is_none);
-    let paths: Vec<Paths> = if by_rows { trees.iter().map(Paths::new).collect() } else { Vec::new() };
+    let paths: Vec<Paths> = if by_rows {
+        trees.iter().map(Paths::new).collect()
+    } else {
+        Vec::new()
+    };
     let block: usize = match (&quantized, by_rows) {
         (Some(_), _) => ROWS,
         (None, true) => rows_block(columns.len()),
@@ -743,80 +977,96 @@ pub(crate) fn sum_leaves_on(
     let width_of: usize = quantized.as_ref().map_or(columns.len(), Quantized::width);
     for (g, group) in trees.chunks(together).enumerate() {
         THREAD_POOL.install(|| {
-            out.par_chunks_mut(block * width)
-                .enumerate()
-                .for_each_init(
-                    || {
-                        let rows: Vec<f64> = vec![0.0; if by_rows { block * columns.len() } else { 0 }];
-                        (vec![0u32; block], vec![0u8; block * width_of], vec![0u8; RUN * ROWS], rows)
-                    },
-                    |(leaves, codes, sides, rows), (k, part)| {
-                        let leaves: &mut [u32] = &mut leaves[..part.len() / width];
-                        let n: usize = leaves.len();
-                        if let Some(q) = &quantized {
-                            q.codes(columns, k * block, n, codes);
-                        }
-                        if by_rows {
-                            let f: usize = columns.len();
-                            for (j, column) in columns.iter().enumerate() {
-                                for (i, x) in column[k * block..k * block + n].iter().enumerate() {
-                                    rows[i * f + j] = *x;
-                                }
+            out.par_chunks_mut(block * width).enumerate().for_each_init(
+                || {
+                    let rows: Vec<f64> = vec![0.0; if by_rows { block * columns.len() } else { 0 }];
+                    (
+                        vec![0u32; block],
+                        vec![0u8; block * width_of],
+                        vec![0u8; RUN * ROWS],
+                        rows,
+                    )
+                },
+                |(leaves, codes, sides, rows), (k, part)| {
+                    let leaves: &mut [u32] = &mut leaves[..part.len() / width];
+                    let n: usize = leaves.len();
+                    if let Some(q) = &quantized {
+                        q.codes(columns, k * block, n, codes);
+                    }
+                    if by_rows {
+                        let f: usize = columns.len();
+                        for (j, column) in columns.iter().enumerate() {
+                            for (i, x) in column[k * block..k * block + n].iter().enumerate() {
+                                rows[i * f + j] = *x;
                             }
                         }
-                        let mut t: usize = 0;
-                        while t < group.len() {
-                            let tree: &Tree = &group[t];
-                            let at: usize = g * together + t;
-                            if let Some(q) = &quantized
-                                && width == 1
-                                && q.by_sides[at].is_some()
-                            {
-                                // One number per row: a row's byte of sides is its value's place.
-                                // Up to `RUN` trees in one pass, each row adding their values in
-                                // tree order, so the sums are those of one tree at a time.
-                                let run: usize = (at..at + RUN.min(group.len() - t))
-                                    .take_while(|u| q.by_sides[*u].is_some())
-                                    .count();
-                                for r in 0..run {
-                                    q.sides(at + r, &codes[..n * width_of], &mut sides[r * ROWS..], n);
-                                }
-                                let sides: &[u8] = sides;
-                                match run {
-                                    8 => add_run::<8>(at, q, sides, n, part, &add),
-                                    7 => add_run::<7>(at, q, sides, n, part, &add),
-                                    6 => add_run::<6>(at, q, sides, n, part, &add),
-                                    5 => add_run::<5>(at, q, sides, n, part, &add),
-                                    4 => add_run::<4>(at, q, sides, n, part, &add),
-                                    3 => add_run::<3>(at, q, sides, n, part, &add),
-                                    2 => add_run::<2>(at, q, sides, n, part, &add),
-                                    _ => add_run::<1>(at, q, sides, n, part, &add),
-                                }
-                                t += run;
-                                continue;
+                    }
+                    let mut t: usize = 0;
+                    while t < group.len() {
+                        let tree: &Tree = &group[t];
+                        let at: usize = g * together + t;
+                        if let Some(q) = &quantized
+                            && width == 1
+                            && q.by_sides[at].is_some()
+                        {
+                            // One number per row: a row's byte of sides is its value's place.
+                            // Up to `RUN` trees in one pass, each row adding their values in
+                            // tree order, so the sums are those of one tree at a time.
+                            let run: usize = (at..at + RUN.min(group.len() - t))
+                                .take_while(|u| q.by_sides[*u].is_some())
+                                .count();
+                            for r in 0..run {
+                                q.sides(at + r, &codes[..n * width_of], &mut sides[r * ROWS..], n);
                             }
-                            t += 1;
-                            match (&quantized, &shapes[at]) {
-                                (Some(q), Some((_, leaf_of))) => q.leaves(at, leaf_of, &codes[..n * width_of], sides, leaves),
-                                (None, Some(shape)) => tree.walk_symmetric(shape, columns, k * block, leaves),
-                                (_, None) if by_rows => paths[at].walk_rows(tree, &rows[..n * columns.len()], columns.len(), leaves),
-                                (_, None) => tree.walk(columns, k * block, leaves),
+                            let sides: &[u8] = sides;
+                            match run {
+                                8 => add_run::<8>(at, q, sides, n, part, &add),
+                                7 => add_run::<7>(at, q, sides, n, part, &add),
+                                6 => add_run::<6>(at, q, sides, n, part, &add),
+                                5 => add_run::<5>(at, q, sides, n, part, &add),
+                                4 => add_run::<4>(at, q, sides, n, part, &add),
+                                3 => add_run::<3>(at, q, sides, n, part, &add),
+                                2 => add_run::<2>(at, q, sides, n, part, &add),
+                                _ => add_run::<1>(at, q, sides, n, part, &add),
                             }
-                            let outputs: usize = tree.outputs();
-                            if (width, outputs) == (1, 1) {
-                                // One number per row (regression, two classes): no slices to cut.
-                                for (leaf, cell) in leaves.iter().zip(part.iter_mut()) {
-                                    add(at, std::slice::from_ref(&tree.value[*leaf as usize]), std::slice::from_mut(cell));
-                                }
-                                continue;
-                            }
-                            for (leaf, cell) in leaves.iter().zip(part.chunks_mut(width)) {
-                                let value: &[f64] = &tree.value[*leaf as usize * outputs..][..outputs];
-                                add(at, value, cell);
-                            }
+                            t += run;
+                            continue;
                         }
-                    },
-                )
+                        t += 1;
+                        match (&quantized, &shapes[at]) {
+                            (Some(q), Some((_, leaf_of))) => {
+                                q.leaves(at, leaf_of, &codes[..n * width_of], sides, leaves)
+                            }
+                            (None, Some(shape)) => {
+                                tree.walk_symmetric(shape, columns, k * block, leaves)
+                            }
+                            (_, None) if by_rows => paths[at].walk_rows(
+                                tree,
+                                &rows[..n * columns.len()],
+                                columns.len(),
+                                leaves,
+                            ),
+                            (_, None) => tree.walk(columns, k * block, leaves),
+                        }
+                        let outputs: usize = tree.outputs();
+                        if (width, outputs) == (1, 1) {
+                            // One number per row (regression, two classes): no slices to cut.
+                            for (leaf, cell) in leaves.iter().zip(part.iter_mut()) {
+                                add(
+                                    at,
+                                    std::slice::from_ref(&tree.value[*leaf as usize]),
+                                    std::slice::from_mut(cell),
+                                );
+                            }
+                            continue;
+                        }
+                        for (leaf, cell) in leaves.iter().zip(part.chunks_mut(width)) {
+                            let value: &[f64] = &tree.value[*leaf as usize * outputs..][..outputs];
+                            add(at, value, cell);
+                        }
+                    }
+                },
+            )
         });
     }
     out
@@ -866,11 +1116,27 @@ pub(crate) fn share_columns(
     Ok(dataset.reshaped(DataFrame::new_infer_height(columns)?, |_| false))
 }
 
+/// [`pick_classes`] and [`share_columns`] of one pass's sums, for `score`.
+pub(crate) fn labels_and_shares(
+    dataset: &Dataset,
+    sums: &[f64],
+    classes: &[String],
+    trees: usize,
+    target: &str,
+    dtype: &DataType,
+) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+    Ok((
+        pick_classes(sums, classes, target, dtype)?,
+        share_columns(dataset, sums, classes, trees),
+    ))
+}
+
 /// How many features a node may split on: scikit-learn's `max_features`. A whole number is a
 /// count (`3`), a number with a point a share of the features (`0.5`, and `1.0` is all of
 /// them), and `"sqrt"` or `"log2"` is that function of the number of features.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum MaxFeatures {
     /// This many features.
     Count(usize),
@@ -906,7 +1172,8 @@ impl MaxFeatures {
             Self::Share(share) => (*share > 0.0 && *share <= 1.0, share.to_string()),
             Self::Name(name) => (name == "sqrt" || name == "log2", name.clone()),
         };
-        let expected: &str = "a count of 1 or more, a share above 0.0 up to 1.0, \"sqrt\" or \"log2\"";
+        let expected: &str =
+            "a count of 1 or more, a share above 0.0 up to 1.0, \"sqrt\" or \"log2\"";
         rule(ok, "max_features", shown, expected)
     }
 
@@ -936,6 +1203,7 @@ impl MaxFeatures {
 /// you leave out has weight 1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum ClassWeight {
     /// `"balanced"` or `"balanced_subsample"`.
     Name(String),
@@ -951,7 +1219,12 @@ impl From<&str> for ClassWeight {
 
 impl<const N: usize> From<[(&str, f64); N]> for ClassWeight {
     fn from(weights: [(&str, f64); N]) -> Self {
-        Self::Weights(weights.iter().map(|(class, w)| (class.to_string(), *w)).collect())
+        Self::Weights(
+            weights
+                .iter()
+                .map(|(class, w)| (class.to_string(), *w))
+                .collect(),
+        )
     }
 }
 
@@ -967,7 +1240,9 @@ impl ClassWeight {
             // A tree keeps weights as f32, so a weight past f32::MAX would be infinite there. A
             // class left out weighs 1, so "not every class 0" waits for the classes (`exact`).
             Self::Weights(weights) => (
-                weights.values().all(|w| (0.0..=f64::from(f32::MAX)).contains(w)),
+                weights
+                    .values()
+                    .all(|w| (0.0..=f64::from(f32::MAX)).contains(w)),
                 format!("{weights:?}"),
             ),
         };
@@ -1016,7 +1291,10 @@ impl ClassWeight {
                 // rare class) is fine when every class it did see has a weight; with a class
                 // left out too, it is a misspelt name.
                 let unweighted: bool = classes.iter().any(|class| !weights.contains_key(class));
-                if let Some(class) = weights.keys().find(|class| unweighted && !classes.contains(class)) {
+                if let Some(class) = weights
+                    .keys()
+                    .find(|class| unweighted && !classes.contains(class))
+                {
                     return Err(ModelError::UnknownClass {
                         class: class.clone(),
                         classes: classes.to_vec(),
@@ -1079,7 +1357,10 @@ pub fn compute_sample_weight(class_weight: impl Into<ClassWeight>, y: &Series) -
 
 /// [`compute_sample_weight`] that returns the error: nulls in `y`, a name other than
 /// `"balanced"`, or a weight for a class `y` doesn't have.
-pub fn try_compute_sample_weight(class_weight: impl Into<ClassWeight>, y: &Series) -> Result<Vec<f64>, ModelError> {
+pub fn try_compute_sample_weight(
+    class_weight: impl Into<ClassWeight>,
+    y: &Series,
+) -> Result<Vec<f64>, ModelError> {
     let class_weight: ClassWeight = class_weight.into();
     if matches!(&class_weight, ClassWeight::Name(name) if name != "balanced") {
         return Err(ModelError::InvalidSetting {
@@ -1112,7 +1393,16 @@ pub(crate) fn narrow(exact: &[f64]) -> Vec<f32> {
     let fits: bool = exact.iter().all(|w| *w == 0.0 || (*w as f32).is_normal());
     let top: f64 = exact.iter().copied().fold(0.0, f64::max);
     let scale: f64 = if fits || top <= 0.0 { 1.0 } else { 1.0 / top };
-    exact.iter().map(|w| if *w > 0.0 { ((w * scale) as f32).max(f32::MIN_POSITIVE) } else { 0.0 }).collect()
+    exact
+        .iter()
+        .map(|w| {
+            if *w > 0.0 {
+                ((w * scale) as f32).max(f32::MIN_POSITIVE)
+            } else {
+                0.0
+            }
+        })
+        .collect()
 }
 
 /// The settings of a tree, with scikit-learn's names.
@@ -1135,6 +1425,9 @@ pub(crate) struct Params {
     /// older runs read unchanged.
     #[serde(default = "best_splitter", skip_serializing_if = "is_best_splitter")]
     pub splitter: String,
+    /// Written only when set, as the two above.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub monotonic_cst: Signs,
 }
 
 fn best_splitter() -> String {
@@ -1150,12 +1443,30 @@ impl Params {
     /// class weights (a forest also takes `"balanced_subsample"`), or a regressor's.
     pub(crate) fn check(&self, classifier: bool, forest: bool) -> Result<(), ModelError> {
         self.check_shared()?;
-        let criteria: &[&str] = if classifier { CLASS_CRITERIA } else { NUMBER_CRITERIA };
-        let expected: &str = if classifier { "\"gini\", \"entropy\" or \"log_loss\"" } else { "\"squared_error\"" };
-        rule(criteria.contains(&self.criterion.as_str()), "criterion", &self.criterion, expected)?;
+        let criteria: &[&str] = if classifier {
+            CLASS_CRITERIA
+        } else {
+            NUMBER_CRITERIA
+        };
+        let expected: &str = if classifier {
+            "\"gini\", \"entropy\" or \"log_loss\""
+        } else {
+            "\"squared_error\""
+        };
+        rule(
+            criteria.contains(&self.criterion.as_str()),
+            "criterion",
+            &self.criterion,
+            expected,
+        )?;
         match &self.class_weight {
             Some(weights) if classifier => weights.check(forest),
-            Some(_) => rule(false, "class_weight", "set", "none: a regressor has no classes"),
+            Some(_) => rule(
+                false,
+                "class_weight",
+                "set",
+                "none: a regressor has no classes",
+            ),
             None => Ok(()),
         }
     }
@@ -1164,13 +1475,29 @@ impl Params {
     pub(crate) fn check_shared(&self) -> Result<(), ModelError> {
         let depth: usize = self.max_depth.unwrap_or(1);
         rule(depth > 0, "max_depth", depth, "1 or more")?;
-        rule(self.min_samples_split >= 2, "min_samples_split", self.min_samples_split, "2 or more")?;
-        rule(self.min_samples_leaf >= 1, "min_samples_leaf", self.min_samples_leaf, "1 or more")?;
+        rule(
+            self.min_samples_split >= 2,
+            "min_samples_split",
+            self.min_samples_split,
+            "2 or more",
+        )?;
+        rule(
+            self.min_samples_leaf >= 1,
+            "min_samples_leaf",
+            self.min_samples_leaf,
+            "1 or more",
+        )?;
         self.max_features.check()?;
         crate::models::at_least_zero("min_impurity_decrease", self.min_impurity_decrease)?;
         let leaves: usize = self.max_leaf_nodes.unwrap_or(2);
         rule(leaves >= 2, "max_leaf_nodes", leaves, "2 or more")?;
-        rule((2..=65_535).contains(&self.max_bins), "max_bins", self.max_bins, "2 to 65,535")?;
+        rule(
+            (2..=65_535).contains(&self.max_bins),
+            "max_bins",
+            self.max_bins,
+            "2 to 65,535",
+        )?;
+        check_signs("monotonic_cst", &self.monotonic_cst)?;
         let ok: bool = matches!(self.splitter.as_str(), "best" | "random");
         rule(ok, "splitter", &self.splitter, "\"best\" or \"random\"")
     }
@@ -1188,7 +1515,31 @@ impl Params {
             max_bins: 255,
             class_weight: None,
             splitter: best_splitter(),
+            monotonic_cst: Signs::new(),
         }
+    }
+
+    /// The constraints of a fit on features `names` with a target of `classes` classes (0: a
+    /// number). scikit-learn's trees take a monotonic constraint for two classes at most.
+    pub fn constraints(
+        &self,
+        names: &[String],
+        classes: usize,
+    ) -> Result<Arc<Constraints>, ModelError> {
+        let free: bool = self.monotonic_cst.values().all(|sign| *sign == 0);
+        rule(
+            free || classes <= 2,
+            "monotonic_cst",
+            format!("set, for {classes} classes"),
+            "a number target or two classes",
+        )?;
+        constraints(
+            names,
+            &vec![false; names.len()],
+            Rules::Sklearn,
+            &self.monotonic_cst,
+            None,
+        )
     }
 
     /// The settings of one tree on `features` features, whose nodes draw from `seed`.
@@ -1207,6 +1558,7 @@ impl Params {
             by_node: 1.0,
             rules: Rules::Sklearn,
             random_splits: self.splitter == "random",
+            constraints: Arc::default(),
         }
     }
 }
@@ -1307,6 +1659,18 @@ macro_rules! tree_settings {
             #[track_caller]
             pub fn max_depth(mut self, max_depth: usize) -> Self {
                 self.$($params).+.max_depth = Some(max_depth);
+                crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
+                self
+            }
+
+            /// How the prediction must follow a feature: 1, it never falls as the feature
+            /// rises; -1, it never rises; a feature left out is free. For a classifier it is
+            /// the probability of the second class, and the target has two classes:
+            /// `.monotonic_cst(&[("area", 1), ("age", -1)])`. (scikit-learn: `monotonic_cst`,
+            /// a list by the place of each column.)
+            #[track_caller]
+            pub fn monotonic_cst(mut self, signs: &[(&str, i32)]) -> Self {
+                self.$($params).+.monotonic_cst = crate::models::constraints::signs_of(signs);
                 crate::error::OrFatal::or_fatal(self.$($params).+.check_shared());
                 self
             }
@@ -1417,11 +1781,19 @@ pub(crate) fn class_target(
 /// the tree as it was. With a bucket per value they already do (a bucket with no row never
 /// splits); quantile buckets are made again from the other rows, which come back with their
 /// targets and weights.
-fn weighed_bins(dataset: &Dataset, target: &str, max_bins: usize, task: Target, weights: Option<&[f32]>) -> Result<(Bins, Target, Option<Vec<f32>>), ModelError> {
+fn weighed_bins(
+    dataset: &Dataset,
+    target: &str,
+    max_bins: usize,
+    task: Target,
+    weights: Option<&[f32]>,
+) -> Result<(Bins, Target, Option<Vec<f32>>), ModelError> {
     let bins: Bins = Bins::try_new(dataset, target, max_bins)?;
     // Quantile buckets: made from the rows that count, each by its weight (a row of weight n
     // shapes them as n copies do, and a row of weight 0 as no row).
-    let Some(w) = weights.filter(|w| !bins.one_value_each() && w.iter().any(|x| *x != w[0] || *x <= 0.0)) else {
+    let Some(w) =
+        weights.filter(|w| !bins.one_value_each() && w.iter().any(|x| *x != w[0] || *x <= 0.0))
+    else {
         return Ok((bins, task, None));
     };
     let rows: Vec<usize> = (0..w.len()).filter(|r| w[*r] > 0.0).collect();
@@ -1431,13 +1803,32 @@ fn weighed_bins(dataset: &Dataset, target: &str, max_bins: usize, task: Target, 
         let made: Bins = Bins::try_weighted(dataset, target, max_bins, &[], false, Some(w))?;
         return Ok((made, task, None));
     }
-    let kept: Dataset = crate::dataset::split::take(dataset, rows.iter().map(|r| *r as IdxSize).collect())?;
+    let kept: Dataset =
+        crate::dataset::split::take(dataset, rows.iter().map(|r| *r as IdxSize).collect())?;
     let task: Target = match task {
-        Target::Classes { y, classes, entropy } => Target::Classes { y: rows.iter().map(|r| y[*r]).collect(), classes, entropy },
-        Target::Regression { y, offset } => Target::Regression { y: rows.iter().map(|r| y[*r]).collect(), offset },
+        Target::Classes {
+            y,
+            classes,
+            entropy,
+        } => Target::Classes {
+            y: rows.iter().map(|r| y[*r]).collect(),
+            classes,
+            entropy,
+        },
+        Target::Regression { y, offset } => Target::Regression {
+            y: rows.iter().map(|r| y[*r]).collect(),
+            offset,
+        },
         other => other,
     };
-    let made: Bins = Bins::try_weighted(&kept, target, max_bins, &[], false, (!even).then_some(&kept_w[..]))?;
+    let made: Bins = Bins::try_weighted(
+        &kept,
+        target,
+        max_bins,
+        &[],
+        false,
+        (!even).then_some(&kept_w[..]),
+    )?;
     Ok((made, task, Some(kept_w)))
 }
 
@@ -1450,7 +1841,12 @@ pub(crate) fn number_target(dataset: &Dataset, target: &str) -> Result<Target, M
     let y: Vec<f64> = column(&y).iter().map(|v| v - offset).collect();
     // Σy² of the rows must stay finite.
     let spread: f64 = y.iter().fold(0.0, |a, v| a.max(v.abs()));
-    rule(spread <= 1e150, "target", format!("values {spread:e} from their mean"), "values within 1e150 of their mean, whose squares add up: scale the target")?;
+    rule(
+        spread <= 1e150,
+        "target",
+        format!("values {spread:e} from their mean"),
+        "values within 1e150 of their mean, whose squares add up: scale the target",
+    )?;
     Ok(Target::Regression { y, offset })
 }
 
@@ -1626,7 +2022,12 @@ impl DecisionTreeClassifier {
 
 impl DecisionTreeClassifier {
     /// Grows the tree; `weights` counts each row that many times.
-    fn train(&mut self, dataset: &Dataset, target: &str, weights: Option<&[f32]>) -> Result<(), ModelError> {
+    fn train(
+        &mut self,
+        dataset: &Dataset,
+        target: &str,
+        weights: Option<&[f32]>,
+    ) -> Result<(), ModelError> {
         let p: &Params = &self.params;
         let (classes, task): (Vec<String>, Target) = class_target(dataset, target, &p.criterion)?;
         let seed: u64 = Rng::new(p.random_state).next_u64();
@@ -1642,12 +2043,23 @@ impl DecisionTreeClassifier {
         // weigh 0): every leaf would be 0 / 0 (scikit-learn gives NaN probabilities).
         if let Some(rows) = &weighted {
             let expected: &str = "a class weight above 0 for a class with rows of weight above 0";
-            crate::models::rule(rows.iter().any(|w| *w > 0.0), "class_weight", "0 for every row of weight above 0", expected)?;
+            crate::models::rule(
+                rows.iter().any(|w| *w > 0.0),
+                "class_weight",
+                "0 for every row of weight above 0",
+                expected,
+            )?;
         }
         let weights: Option<&[f32]> = weighted.as_deref().or(weights);
-        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) = weighed_bins(dataset, target, p.max_bins, task, weights)?;
+        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) =
+            weighed_bins(dataset, target, p.max_bins, task, weights)?;
         let weights: Option<&[f32]> = kept.as_deref().or(weights);
-        let grown: Grown = grow(&bins, &task, &p.growth(bins.names.len(), seed), weights, None);
+        let constraints: Arc<Constraints> = p.constraints(&bins.names, classes.len())?;
+        let growth: Growth = Growth {
+            constraints,
+            ..p.growth(bins.names.len(), seed)
+        };
+        let grown: Grown = grow(&bins, &task, &growth, weights, None);
         self.dtype = Some(dataset.column(target)?.dtype().clone());
         self.n_features_in_ = bins.names.len();
         (self.feature_names_in_, self.classes_) = (bins.names, classes);
@@ -1657,27 +2069,56 @@ impl DecisionTreeClassifier {
     }
 }
 
+/// The [`Model`] methods that are the same for both decision trees.
+macro_rules! tree_model_methods {
+    ($classifier:literal) => {
+        fn target(&self) -> Option<&str> {
+            self.target.as_deref()
+        }
+
+        fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
+            self.train(dataset, target, None)
+        }
+
+        fn try_train_weighted(
+            &mut self,
+            dataset: &Dataset,
+            target: &str,
+            weights: &[f32],
+        ) -> Option<Result<(), ModelError>> {
+            Some(
+                crate::models::check_weights(dataset, weights)
+                    .and_then(|()| self.train(dataset, target, Some(weights))),
+            )
+        }
+
+        fn params(&self) -> Value {
+            serde_json::to_value(&self.params).unwrap_or_default()
+        }
+
+        fn write_weights(&self, out: &mut dyn Write) -> io::Result<()> {
+            self.tree_.write(out)
+        }
+
+        fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
+            let params: Params = serde_json::from_value(params)?;
+            params.check($classifier, false)?;
+            self.params = params;
+            Ok(())
+        }
+
+        fn run(&self) -> Option<&CachedRun> {
+            self.run.as_ref()
+        }
+
+        fn set_run(&mut self, run: Option<CachedRun>) {
+            self.run = run;
+        }
+    };
+}
+
 impl Model for DecisionTreeClassifier {
-    fn target(&self) -> Option<&str> {
-        self.target.as_deref()
-    }
-
-    fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        self.train(dataset, target, None)
-    }
-
-    fn try_train_weighted(
-        &mut self,
-        dataset: &Dataset,
-        target: &str,
-        weights: &[f32],
-    ) -> Option<Result<(), ModelError>> {
-        Some(crate::models::check_weights(dataset, weights).and_then(|()| self.train(dataset, target, Some(weights))))
-    }
-
-    fn params(&self) -> Value {
-        serde_json::to_value(&self.params).unwrap_or_default()
-    }
+    tree_model_methods!(true);
 
     fn learned(&self) -> Value {
         serde_json::to_value(Learned {
@@ -1690,19 +2131,28 @@ impl Model for DecisionTreeClassifier {
         .unwrap_or_default()
     }
 
-    fn write_weights(&self, out: &mut dyn Write) -> io::Result<()> {
-        self.tree_.write(out)
-    }
-
-    fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        let params: Params = serde_json::from_value(params)?;
-        params.check(true, false)?;
-        self.params = params;
-        Ok(())
-    }
-
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_classifier(self, dataset, target, scoring)
+    }
+
+    fn try_explain(
+        &self,
+        dataset: &Dataset,
+        background: Option<&Dataset>,
+    ) -> Result<Explanation, ModelError> {
+        explain_trees(
+            self,
+            std::slice::from_ref(&self.tree_),
+            &self.feature_names_in_,
+            &self.classes_,
+            dataset,
+            background,
+        )
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -1725,14 +2175,6 @@ impl Model for DecisionTreeClassifier {
         self.target = Some(target.into());
         Ok(())
     }
-
-    fn run(&self) -> Option<&CachedRun> {
-        self.run.as_ref()
-    }
-
-    fn set_run(&mut self, run: Option<CachedRun>) {
-        self.run = run;
-    }
 }
 
 impl Classifier for DecisionTreeClassifier {
@@ -1741,6 +2183,20 @@ impl Classifier for DecisionTreeClassifier {
         pick_classes(
             &self.shares(dataset)?,
             &self.classes_,
+            self.target.as_deref().unwrap_or_default(),
+            self.dtype.as_ref().unwrap_or(&DataType::String),
+        )
+    }
+
+    fn try_predict_both(
+        &self,
+        dataset: &Dataset,
+    ) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+        labels_and_shares(
+            dataset,
+            &self.shares(dataset)?,
+            &self.classes_,
+            1,
             self.target.as_deref().unwrap_or_default(),
             self.dtype.as_ref().unwrap_or(&DataType::String),
         )
@@ -1883,12 +2339,28 @@ impl DecisionTreeRegressor {
 
 impl DecisionTreeRegressor {
     /// Grows the tree; `weights` counts each row that many times.
-    fn train(&mut self, dataset: &Dataset, target: &str, weights: Option<&[f32]>) -> Result<(), ModelError> {
+    fn train(
+        &mut self,
+        dataset: &Dataset,
+        target: &str,
+        weights: Option<&[f32]>,
+    ) -> Result<(), ModelError> {
         let p: &Params = &self.params;
-        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) = weighed_bins(dataset, target, p.max_bins, number_target(dataset, target)?, weights)?;
+        let (bins, task, kept): (Bins, Target, Option<Vec<f32>>) = weighed_bins(
+            dataset,
+            target,
+            p.max_bins,
+            number_target(dataset, target)?,
+            weights,
+        )?;
         let weights: Option<&[f32]> = kept.as_deref().or(weights);
         let seed: u64 = Rng::new(p.random_state).next_u64();
-        let grown: Grown = grow(&bins, &task, &p.growth(bins.names.len(), seed), weights, None);
+        let constraints: Arc<Constraints> = p.constraints(&bins.names, 0)?;
+        let growth: Growth = Growth {
+            constraints,
+            ..p.growth(bins.names.len(), seed)
+        };
+        let grown: Grown = grow(&bins, &task, &growth, weights, None);
         self.n_features_in_ = bins.names.len();
         self.feature_names_in_ = bins.names;
         (self.tree_, self.feature_importances_) = (grown.tree, grown.importances);
@@ -1898,26 +2370,7 @@ impl DecisionTreeRegressor {
 }
 
 impl Model for DecisionTreeRegressor {
-    fn target(&self) -> Option<&str> {
-        self.target.as_deref()
-    }
-
-    fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        self.train(dataset, target, None)
-    }
-
-    fn try_train_weighted(
-        &mut self,
-        dataset: &Dataset,
-        target: &str,
-        weights: &[f32],
-    ) -> Option<Result<(), ModelError>> {
-        Some(crate::models::check_weights(dataset, weights).and_then(|()| self.train(dataset, target, Some(weights))))
-    }
-
-    fn params(&self) -> Value {
-        serde_json::to_value(&self.params).unwrap_or_default()
-    }
+    tree_model_methods!(false);
 
     fn learned(&self) -> Value {
         serde_json::to_value(Learned {
@@ -1930,19 +2383,28 @@ impl Model for DecisionTreeRegressor {
         .unwrap_or_default()
     }
 
-    fn write_weights(&self, out: &mut dyn Write) -> io::Result<()> {
-        self.tree_.write(out)
-    }
-
-    fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
-        let params: Params = serde_json::from_value(params)?;
-        params.check(false, false)?;
-        self.params = params;
-        Ok(())
-    }
-
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_regressor(self, dataset, target, scoring)
+    }
+
+    fn try_explain(
+        &self,
+        dataset: &Dataset,
+        background: Option<&Dataset>,
+    ) -> Result<Explanation, ModelError> {
+        explain_trees(
+            self,
+            std::slice::from_ref(&self.tree_),
+            &self.feature_names_in_,
+            &[],
+            dataset,
+            background,
+        )
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -1961,14 +2423,6 @@ impl Model for DecisionTreeRegressor {
         self.target = Some(target.into());
         Ok(())
     }
-
-    fn run(&self) -> Option<&CachedRun> {
-        self.run.as_ref()
-    }
-
-    fn set_run(&mut self, run: Option<CachedRun>) {
-        self.run = run;
-    }
 }
 
 impl Regressor for DecisionTreeRegressor {
@@ -1978,7 +2432,8 @@ impl Regressor for DecisionTreeRegressor {
             model: "DecisionTreeRegressor",
         })?;
         let (tree, names) = (std::slice::from_ref(&self.tree_), &self.feature_names_in_);
-        let predicted: Vec<f64> = sum_leaves(tree, dataset, names, 1, |_, mean, sum| sum[0] += mean[0])?;
+        let predicted: Vec<f64> =
+            sum_leaves(tree, dataset, names, 1, |_, mean, sum| sum[0] += mean[0])?;
         Ok(Series::new(target.into(), predicted))
     }
 }
@@ -2001,13 +2456,29 @@ pub(crate) mod tests {
         left.iter().for_each(|c| set[c >> 6] |= 1 << (c & 63));
         let cat: u32 = CATEGORICAL | u32::from(nan_left[0]);
         let num: u32 = 2 | u32::from(nan_left[1]);
-        let leaf = Node { threshold: 0.0, split: LEAF, right: 0 };
+        let leaf = Node {
+            threshold: 0.0,
+            split: LEAF,
+            right: 0,
+        };
         let nodes: Vec<Node> = vec![
-            Node { threshold: 0.0, split: cat, right: 4 },
-            Node { threshold: 0.5, split: num, right: 3 },
+            Node {
+                threshold: 0.0,
+                split: cat,
+                right: 4,
+            },
+            Node {
+                threshold: 0.5,
+                split: num,
+                right: 3,
+            },
             leaf,
             leaf,
-            Node { threshold: right_at, split: num, right: 6 },
+            Node {
+                threshold: right_at,
+                split: num,
+                right: 6,
+            },
             leaf,
             leaf,
         ];
@@ -2018,22 +2489,50 @@ pub(crate) mod tests {
     /// A chain down the left on feature 1 (at 0.8, 0.6, 0.4): rows stop at depths 1 to 3.
     fn chain_tree(nan_left: bool) -> Tree {
         let split: u32 = 2 | u32::from(nan_left);
-        let leaf = Node { threshold: 0.0, split: LEAF, right: 0 };
+        let leaf = Node {
+            threshold: 0.0,
+            split: LEAF,
+            right: 0,
+        };
         let nodes: Vec<Node> = vec![
-            Node { threshold: 0.8, split, right: 6 },
-            Node { threshold: 0.6, split, right: 5 },
-            Node { threshold: 0.4, split, right: 4 },
+            Node {
+                threshold: 0.8,
+                split,
+                right: 6,
+            },
+            Node {
+                threshold: 0.6,
+                split,
+                right: 5,
+            },
+            Node {
+                threshold: 0.4,
+                split,
+                right: 4,
+            },
             leaf,
             leaf,
             leaf,
             leaf,
         ];
-        Tree::from_parts(nodes, (0..7).map(|v| 1000.0 + v as f64).collect(), vec![1; 7])
+        Tree::from_parts(
+            nodes,
+            (0..7).map(|v| 1000.0 + v as f64).collect(),
+            vec![1; 7],
+        )
     }
 
     #[test]
     fn rows_walked_from_a_row_major_block_land_in_the_walks_leaves() {
-        let one_leaf: Tree = Tree::from_parts(vec![Node { threshold: 0.0, split: LEAF, right: 0 }], vec![0.25], vec![1]);
+        let one_leaf: Tree = Tree::from_parts(
+            vec![Node {
+                threshold: 0.0,
+                split: LEAF,
+                right: 0,
+            }],
+            vec![0.25],
+            vec![1],
+        );
         let trees: Vec<Tree> = vec![
             category_tree_at(&[0, 2], [false, true], 0.0, 0.3),
             chain_tree(true),
@@ -2043,11 +2542,17 @@ pub(crate) mod tests {
             category_tree_at(&[3], [true, true], 100.0, 0.8),
         ];
         let rows: usize = 5000; // past one block of `rows_block(2)`
-        let codes: Vec<f64> = (0..rows).map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6]).collect();
-        let numbers: Vec<f64> = (0..rows).map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7, 0.45, 0.65, 0.8][i % 8]).collect();
+        let codes: Vec<f64> = (0..rows)
+            .map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6])
+            .collect();
+        let numbers: Vec<f64> = (0..rows)
+            .map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7, 0.45, 0.65, 0.8][i % 8])
+            .collect();
         let columns: [&[f64]; 2] = [&codes, &numbers];
         for width in [1, 3] {
-            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| out[t % width] += v[0]);
+            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| {
+                out[t % width] += v[0]
+            });
             let mut want: Vec<f64> = vec![0.0; rows * width];
             for (t, tree) in trees.iter().enumerate() {
                 let mut leaves: Vec<u32> = vec![0; rows];
@@ -2074,23 +2579,38 @@ pub(crate) mod tests {
         // Past `CACHED` in nodes (70,000), still one group through bytes: the same sums.
         let many: Vec<Tree> = (0..10_000).map(|t| trees[t % 3].clone()).collect();
         let few: usize = 600;
-        let (codes, numbers): (Vec<f64>, Vec<f64>) = (0..few).map(|i| ([0.0, 1.0, 2.0, 300.0, f64::NAN][i % 5], [0.2, 0.9, f64::NAN][i % 3])).unzip();
+        let (codes, numbers): (Vec<f64>, Vec<f64>) = (0..few)
+            .map(|i| {
+                (
+                    [0.0, 1.0, 2.0, 300.0, f64::NAN][i % 5],
+                    [0.2, 0.9, f64::NAN][i % 3],
+                )
+            })
+            .unzip();
         let columns: [&[f64]; 2] = [&codes, &numbers];
         let got: Vec<f64> = sum_leaves_on(&many, &columns, few, 1, |_, v, out| out[0] += v[0]);
         let mut want: Vec<f64> = vec![0.0; few];
         for tree in &many {
             let mut leaves: Vec<u32> = vec![0; few];
             tree.walk(&columns, 0, &mut leaves);
-            want.iter_mut().zip(&leaves).for_each(|(w, leaf)| *w += tree.value[*leaf as usize]);
+            want.iter_mut()
+                .zip(&leaves)
+                .for_each(|(w, leaf)| *w += tree.value[*leaf as usize]);
         }
         assert_eq!(got, want);
         // Codes 0 to 3, 300 (past any set: right) and NaN; numbers around 0.5 and NaN.
         let rows: usize = 1500; // past one block of `ROWS`
-        let codes: Vec<f64> = (0..rows).map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6]).collect();
-        let numbers: Vec<f64> = (0..rows).map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7][i % 5]).collect();
+        let codes: Vec<f64> = (0..rows)
+            .map(|i| [0.0, 1.0, 2.0, 3.0, 300.0, f64::NAN][i % 6])
+            .collect();
+        let numbers: Vec<f64> = (0..rows)
+            .map(|i| [0.2, 0.5, 0.9, f64::NAN, 0.7][i % 5])
+            .collect();
         let columns: [&[f64]; 2] = [&codes, &numbers];
         for width in [1, 3] {
-            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| out[t % width] += v[0]);
+            let got: Vec<f64> = sum_leaves_on(&trees, &columns, rows, width, |t, v, out| {
+                out[t % width] += v[0]
+            });
             let mut want: Vec<f64> = vec![0.0; rows * width];
             for (t, tree) in trees.iter().enumerate() {
                 let mut leaves: Vec<u32> = vec![0; rows];
@@ -2109,21 +2629,31 @@ pub(crate) mod tests {
         tree.fit(&table(), "y");
         assert!(tree.tree_.check(5, 1).is_ok());
         tree.tree_.nodes[0].threshold = f64::NAN;
-        assert!(tree.tree_.check(5, 1).is_err());
+        assert!(tree.tree_.check(5, 1).is_err_and(|e| {
+            format!("{e:?}").starts_with(r#"Learned(Error("node 0 splits at NaN"#)
+        }));
     }
 
     /// 400 rows from whole-number formulas, the same as `table()` in
     /// `analysis/2026-11-16/tree-bench/parity.py`, which gave every scikit-learn 1.9.1 value
     /// below. Each of those trees is the same for 20 values of `random_state`: no ties.
     pub(crate) fn table() -> Dataset {
-        let i: Vec<i64> = (0..400).collect();
+        table_of(400)
+    }
+
+    /// The first `n` rows of the same table.
+    pub(crate) fn table_of(n: usize) -> Dataset {
+        let i: Vec<i64> = (0..n as i64).collect();
         let a: Vec<f64> = i.iter().map(|i| (i * 37 % 101) as f64).collect();
         let b: Vec<f64> = i.iter().map(|i| (i * 53 % 17) as f64).collect();
         let c: Vec<f64> = i.iter().map(|i| (i * 11 % 7) as f64).collect();
-        let score: Vec<f64> = (0..400)
+        let score: Vec<f64> = (0..n)
             .map(|k| a[k] + 3.0 * b[k] - 5.0 * c[k] + (i[k] * 29 % 13) as f64)
             .collect();
-        let class: Vec<i64> = score.iter().map(|s| ((s / 40.0).floor() as i64).rem_euclid(3)).collect();
+        let class: Vec<i64> = score
+            .iter()
+            .map(|s| ((s / 40.0).floor() as i64).rem_euclid(3))
+            .collect();
         let y: Vec<f64> = score.iter().map(|s| s / 4.0).collect();
         Dataset::new(
             df!("a" => a, "b" => b, "c" => c, "class" => class, "y" => y).unwrap(),
@@ -2139,8 +2669,12 @@ pub(crate) mod tests {
             values.map(|(i, v)| (i % every != 0).then_some(v)).collect()
         };
         let mut frame: DataFrame = ds.dataframe.clone();
-        frame.with_column(Series::new("a".into(), blank("a", 3)).into()).unwrap();
-        frame.with_column(Series::new("b".into(), blank("b", 5)).into()).unwrap();
+        frame
+            .with_column(Series::new("a".into(), blank("a", 3)).into())
+            .unwrap();
+        frame
+            .with_column(Series::new("b".into(), blank("b", 5)).into())
+            .unwrap();
         Dataset::new(frame, "")
     }
 
@@ -2179,26 +2713,61 @@ pub(crate) mod tests {
         assert_tree(
             &gini.tree_,
             &[0, 0, 1, -1, -1, 1, -1, -1, 1, 0, -1, -1, 0, -1, -1],
-            &[50.5, 24.5, 8.5, 0.0, 0.0, 4.5, 0.0, 0.0, 6.5, 78.0, 0.0, 0.0, 90.5, 0.0, 0.0],
-            &[400, 203, 100, 53, 47, 103, 29, 74, 197, 81, 45, 36, 116, 93, 23],
+            &[
+                50.5, 24.5, 8.5, 0.0, 0.0, 4.5, 0.0, 0.0, 6.5, 78.0, 0.0, 0.0, 90.5, 0.0, 0.0,
+            ],
+            &[
+                400, 203, 100, 53, 47, 103, 29, 74, 197, 81, 45, 36, 116, 93, 23,
+            ],
         );
-        assert_eq!(gini.tree_.children_right(), [8, 5, 4, 0, 0, 7, 0, 0, 12, 11, 0, 0, 14, 0, 0]);
-        assert_eq!(gini.tree_.missing_go_to_left(), [1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
-        assert_eq!(gini.tree_.value()[..9], [114.0, 159.0, 127.0, 88.0, 101.0, 14.0, 64.0, 29.0, 7.0]);
-        assert_close(&gini.feature_importances_, &[0.7021526676677854, 0.2978473323322146, 0.0], 1e-12);
+        assert_eq!(
+            gini.tree_.children_right(),
+            [8, 5, 4, 0, 0, 7, 0, 0, 12, 11, 0, 0, 14, 0, 0]
+        );
+        assert_eq!(
+            gini.tree_.missing_go_to_left(),
+            [1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0]
+        );
+        assert_eq!(
+            gini.tree_.value()[..9],
+            [114.0, 159.0, 127.0, 88.0, 101.0, 14.0, 64.0, 29.0, 7.0]
+        );
+        assert_close(
+            &gini.feature_importances_,
+            &[0.7021526676677854, 0.2978473323322146, 0.0],
+            1e-12,
+        );
         assert_eq!(gini.score(&features, "class"), 0.755);
-        assert_eq!((gini.get_depth(), gini.get_n_leaves(), gini.tree_.node_count()), (3, 8, 15));
+        assert_eq!(
+            (
+                gini.get_depth(),
+                gini.get_n_leaves(),
+                gini.tree_.node_count()
+            ),
+            (3, 8, 15)
+        );
         assert_eq!(gini.predict(&features).dtype(), &DataType::Int64);
 
         for name in ["entropy", "log_loss"] {
-            let entropy = classifier(DecisionTreeClassifier::new().criterion(name).max_depth(3), &ds);
+            let entropy = classifier(
+                DecisionTreeClassifier::new().criterion(name).max_depth(3),
+                &ds,
+            );
             assert_tree(
                 &entropy.tree_,
                 &[0, 1, 0, -1, -1, 0, -1, -1, 0, 1, -1, -1, 1, -1, -1],
-                &[49.5, 7.5, 21.5, 0.0, 0.0, 25.5, 0.0, 0.0, 79.5, 7.5, 0.0, 0.0, 7.5, 0.0, 0.0],
-                &[400, 199, 95, 40, 55, 104, 56, 48, 201, 118, 56, 62, 83, 37, 46],
+                &[
+                    49.5, 7.5, 21.5, 0.0, 0.0, 25.5, 0.0, 0.0, 79.5, 7.5, 0.0, 0.0, 7.5, 0.0, 0.0,
+                ],
+                &[
+                    400, 199, 95, 40, 55, 104, 56, 48, 201, 118, 56, 62, 83, 37, 46,
+                ],
             );
-            assert_close(&entropy.feature_importances_, &[0.7101804865722318, 0.2898195134277683, 0.0], 1e-12);
+            assert_close(
+                &entropy.feature_importances_,
+                &[0.7101804865722318, 0.2898195134277683, 0.0],
+                1e-12,
+            );
             assert_eq!(entropy.score(&features, "class"), 0.7025);
         }
     }
@@ -2238,15 +2807,20 @@ pub(crate) mod tests {
             &[400, 203, 100, 103, 197, 81, 116],
         );
 
-        let decrease = classifier(DecisionTreeClassifier::new().min_impurity_decrease(0.02), &ds);
+        let decrease = classifier(
+            DecisionTreeClassifier::new().min_impurity_decrease(0.02),
+            &ds,
+        );
         assert_tree(
             &decrease.tree_,
             &[0, 0, 1, -1, 2, -1, -1, 1, -1, -1, 1, 0, -1, -1, 0, -1, -1],
             &[
-                50.5, 24.5, 8.5, 0.0, 3.5, 0.0, 0.0, 4.5, 0.0, 0.0, 6.5, 78.0, 0.0, 0.0, 90.5,
-                0.0, 0.0,
+                50.5, 24.5, 8.5, 0.0, 3.5, 0.0, 0.0, 4.5, 0.0, 0.0, 6.5, 78.0, 0.0, 0.0, 90.5, 0.0,
+                0.0,
             ],
-            &[400, 203, 100, 53, 47, 28, 19, 103, 29, 74, 197, 81, 45, 36, 116, 93, 23],
+            &[
+                400, 203, 100, 53, 47, 28, 19, 103, 29, 74, 197, 81, 45, 36, 116, 93, 23,
+            ],
         );
 
         // A full tree: scikit-learn's has ties, so its splits differ by seed, but every one
@@ -2264,8 +2838,12 @@ pub(crate) mod tests {
         assert_tree(
             &model.tree_,
             &[0, 0, 1, -1, -1, 1, -1, -1, 1, 0, -1, -1, 0, -1, -1],
-            &[49.5, 24.5, 8.5, 0.0, 0.0, 7.5, 0.0, 0.0, 8.5, 74.5, 0.0, 0.0, 75.5, 0.0, 0.0],
-            &[400, 199, 100, 53, 47, 99, 47, 52, 201, 105, 52, 53, 96, 47, 49],
+            &[
+                49.5, 24.5, 8.5, 0.0, 0.0, 7.5, 0.0, 0.0, 8.5, 74.5, 0.0, 0.0, 75.5, 0.0, 0.0,
+            ],
+            &[
+                400, 199, 100, 53, 47, 99, 47, 52, 201, 105, 52, 53, 96, 47, 49,
+            ],
         );
         assert_close(
             model.tree_.value(),
@@ -2288,7 +2866,11 @@ pub(crate) mod tests {
             ],
             1e-12,
         );
-        assert_close(&model.feature_importances_, &[0.8311093245191086, 0.16889067548089148, 0.0], 1e-12);
+        assert_close(
+            &model.feature_importances_,
+            &[0.8311093245191086, 0.16889067548089148, 0.0],
+            1e-12,
+        );
         assert!((model.score(&features, "y") - 0.8240926174420184).abs() < 1e-12);
         // The same tree: no split below depth 3 takes 2.0 off the squared error.
         let decrease = regressor(DecisionTreeRegressor::new().min_impurity_decrease(2.0), &ds);
@@ -2297,7 +2879,9 @@ pub(crate) mod tests {
         let leaf = regressor(DecisionTreeRegressor::new().min_samples_leaf(25), &ds);
         assert_tree(
             &leaf.tree_,
-            &[0, 0, 1, 0, -1, -1, -1, 1, -1, 0, -1, -1, 1, 0, 0, -1, -1, 2, -1, -1, 0, -1, -1],
+            &[
+                0, 0, 1, 0, -1, -1, -1, 1, -1, 0, -1, -1, 1, 0, 0, -1, -1, 2, -1, -1, 0, -1, -1,
+            ],
             &[
                 49.5, 24.5, 8.5, 12.5, 0.0, 0.0, 0.0, 7.5, 0.0, 36.5, 0.0, 0.0, 8.5, 74.5, 62.0,
                 0.0, 0.0, 3.5, 0.0, 0.0, 75.5, 0.0, 0.0,
@@ -2321,10 +2905,17 @@ pub(crate) mod tests {
         assert_tree(
             &model.tree_,
             &[0, 0, 1, -1, -1, 0, -1, -1, 1, 2, -1, -1, 0, -1, -1],
-            &[63.5, 24.5, 8.5, 0.0, 0.0, 49.5, 0.0, 0.0, 6.5, 4.5, 0.0, 0.0, 86.5, 0.0, 0.0],
-            &[400, 303, 66, 43, 23, 237, 66, 171, 97, 49, 33, 16, 48, 25, 23],
+            &[
+                63.5, 24.5, 8.5, 0.0, 0.0, 49.5, 0.0, 0.0, 6.5, 4.5, 0.0, 0.0, 86.5, 0.0, 0.0,
+            ],
+            &[
+                400, 303, 66, 43, 23, 237, 66, 171, 97, 49, 33, 16, 48, 25, 23,
+            ],
         );
-        assert_eq!(model.tree_.missing_go_to_left(), [1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0]);
+        assert_eq!(
+            model.tree_.missing_go_to_left(),
+            [1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0]
+        );
         assert_close(
             &model.feature_importances_,
             &[0.7394181024118794, 0.17159619936189532, 0.08898569822622536],
@@ -2337,17 +2928,31 @@ pub(crate) mod tests {
             "",
         );
         let proba: Dataset = model.predict_proba(&row);
-        let shares: Vec<f64> = ["0", "1", "2"].iter().map(|c| proba.to_list(c)[0]).collect();
-        assert_close(&shares, &[0.22807017543859648, 0.4444444444444444, 0.32748538011695905], 1e-12);
+        let shares: Vec<f64> = ["0", "1", "2"]
+            .iter()
+            .map(|c| proba.to_list(c)[0])
+            .collect();
+        assert_close(
+            &shares,
+            &[0.22807017543859648, 0.4444444444444444, 0.32748538011695905],
+            1e-12,
+        );
 
         let model = regressor(DecisionTreeRegressor::new().max_depth(3), &ds);
         assert_tree(
             &model.tree_,
             &[0, 0, 1, -1, -1, 1, -1, -1, 1, 0, -1, -1, 0, -1, -1],
-            &[56.5, 31.5, 8.5, 0.0, 0.0, 7.5, 0.0, 0.0, 10.5, 79.5, 0.0, 0.0, 86.0, 0.0, 0.0],
-            &[400, 285, 83, 56, 27, 202, 81, 121, 115, 86, 47, 39, 29, 17, 12],
+            &[
+                56.5, 31.5, 8.5, 0.0, 0.0, 7.5, 0.0, 0.0, 10.5, 79.5, 0.0, 0.0, 86.0, 0.0, 0.0,
+            ],
+            &[
+                400, 285, 83, 56, 27, 202, 81, 121, 115, 86, 47, 39, 29, 17, 12,
+            ],
         );
-        assert_eq!(model.tree_.missing_go_to_left(), [1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0]);
+        assert_eq!(
+            model.tree_.missing_go_to_left(),
+            [1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0]
+        );
         assert!((model.score(&ds.drop(&["class"]), "y") - 0.5731178852098175).abs() < 1e-12);
     }
 
@@ -2387,20 +2992,33 @@ pub(crate) mod tests {
         let new: Dataset = Dataset::new(df!("x" => [8.8]).unwrap(), "");
         assert_eq!(model.predict(&new).f64().unwrap().get(0), Some(1.0));
         // Two values that are one float32 keep the float64 middle, so they stay apart.
-        let close: Dataset = Dataset::new(df!("x" => [1.0, 1.0 + 1e-12], "y" => [0.0, 1.0]).unwrap(), "");
+        let close: Dataset = Dataset::new(
+            df!("x" => [1.0, 1.0 + 1e-12], "y" => [0.0, 1.0]).unwrap(),
+            "",
+        );
         model.fit(&close, "y");
-        assert_eq!(model.predict(&close).f64().unwrap().to_vec(), [Some(0.0), Some(1.0)]);
+        assert_eq!(
+            model.predict(&close).f64().unwrap().to_vec(),
+            [Some(0.0), Some(1.0)]
+        );
     }
 
     #[test]
     fn many_distinct_values_are_split_between_quantile_buckets() {
         // 2,000 distinct values and a step at 1234.5: 255 buckets find it to within a bucket.
         let x: Vec<f64> = (0..2000).map(f64::from).collect();
-        let y: Vec<f64> = x.iter().map(|x| if *x > 1234.5 { 5.0 } else { 1.0 }).collect();
+        let y: Vec<f64> = x
+            .iter()
+            .map(|x| if *x > 1234.5 { 5.0 } else { 1.0 })
+            .collect();
         let ds: Dataset = Dataset::new(df!("x" => x, "y" => y).unwrap(), "");
         let mut model: DecisionTreeRegressor = DecisionTreeRegressor::new().max_depth(1);
         model.fit(&ds, "y");
-        assert!((model.tree_.threshold()[0] - 1234.5).abs() <= 8.0, "{:?}", model.tree_.threshold());
+        assert!(
+            (model.tree_.threshold()[0] - 1234.5).abs() <= 8.0,
+            "{:?}",
+            model.tree_.threshold()
+        );
         assert!(model.score(&ds, "y") > 0.98);
         // A full tree narrows it down to the bucket, never further.
         let mut full: DecisionTreeRegressor = DecisionTreeRegressor::new();
@@ -2444,7 +3062,11 @@ pub(crate) mod tests {
             Err(ModelError::NotFitted { .. })
         ));
         // A regressor's target is a number.
-        assert!(DecisionTreeRegressor::new().try_train(&with_missing(), "a").is_err());
+        assert!(
+            DecisionTreeRegressor::new()
+                .try_train(&with_missing(), "a")
+                .is_err_and(|e| format!("{e:?}").starts_with(r#"TargetNulls { column: "a""#))
+        );
     }
 
     #[test]
@@ -2460,9 +3082,14 @@ pub(crate) mod tests {
         let trained = classifier(DecisionTreeClassifier::new().max_depth(4), &ds);
         let mut weights: Vec<u8> = Vec::new();
         trained.write_weights(&mut weights).unwrap();
-        assert_eq!(weights.len(), 16 + trained.tree_.node_count() * (16 + 3 * 8 + 4));
+        assert_eq!(
+            weights.len(),
+            16 + trained.tree_.node_count() * (16 + 3 * 8 + 4)
+        );
         let mut loaded: DecisionTreeClassifier = DecisionTreeClassifier::new();
-        loaded.try_load(trained.learned(), &weights, "class").unwrap();
+        loaded
+            .try_load(trained.learned(), &weights, "class")
+            .unwrap();
         assert_eq!(loaded.tree_, trained.tree_);
         assert_eq!(loaded.predict(&features), trained.predict(&features));
         let mut again: DecisionTreeClassifier = DecisionTreeClassifier::new();
@@ -2502,7 +3129,14 @@ pub(crate) mod tests {
     fn max_features_draws_per_node_and_the_seed_decides() {
         let ds: Dataset = table();
         let features: Dataset = ds.drop(&["y"]);
-        let one = |seed: u64| classifier(DecisionTreeClassifier::new().max_features(1).random_state(seed), &ds);
+        let one = |seed: u64| {
+            classifier(
+                DecisionTreeClassifier::new()
+                    .max_features(1)
+                    .random_state(seed),
+                &ds,
+            )
+        };
         let (a, again, b) = (one(1), one(1), one(2));
         assert_eq!(a.tree_, again.tree_, "the same seed, the same tree");
         assert_ne!(a.tree_, b.tree_, "another seed, other draws");
@@ -2511,7 +3145,11 @@ pub(crate) mod tests {
         let full = classifier(DecisionTreeClassifier::new(), &ds);
         assert!(a.tree_.node_count() > full.tree_.node_count());
         // Every way to say "all the features" is the tree without a draw.
-        for all in [MaxFeatures::Count(3), MaxFeatures::Share(1.0), MaxFeatures::Count(9)] {
+        for all in [
+            MaxFeatures::Count(3),
+            MaxFeatures::Share(1.0),
+            MaxFeatures::Count(9),
+        ] {
             let model = classifier(DecisionTreeClassifier::new().max_features(all), &ds);
             assert_eq!(model.tree_, full.tree_);
         }
@@ -2521,7 +3159,10 @@ pub(crate) mod tests {
         assert_eq!(counts(0.5.into()), [1, 6, 50]);
         assert_eq!(counts(4.into()), [1, 4, 4]);
         let params: Value = one(1).params();
-        assert_eq!((&params["max_features"], &params["random_state"]), (&Value::from(1), &Value::from(1)));
+        assert_eq!(
+            (&params["max_features"], &params["random_state"]),
+            (&Value::from(1), &Value::from(1))
+        );
     }
 
     /// (rows, feature, threshold) of every node, sorted: a tree grown leaf by leaf has its
@@ -2545,9 +3186,21 @@ pub(crate) mod tests {
         assert_eq!(
             nodes(&model.tree_),
             [
-                leaf(23), leaf(29), leaf(36), leaf(45), leaf(47), leaf(53), leaf(74),
-                split(81, 0, 78.0), leaf(93), split(100, 1, 8.5), split(103, 1, 4.5),
-                split(116, 0, 90.5), split(197, 1, 6.5), split(203, 0, 24.5), split(400, 0, 50.5),
+                leaf(23),
+                leaf(29),
+                leaf(36),
+                leaf(45),
+                leaf(47),
+                leaf(53),
+                leaf(74),
+                split(81, 0, 78.0),
+                leaf(93),
+                split(100, 1, 8.5),
+                split(103, 1, 4.5),
+                split(116, 0, 90.5),
+                split(197, 1, 6.5),
+                split(203, 0, 24.5),
+                split(400, 0, 50.5),
             ]
         );
         assert_eq!(model.score(&ds.drop(&["y"]), "class"), 0.755);
@@ -2556,17 +3209,38 @@ pub(crate) mod tests {
         assert_eq!(
             nodes(&model.tree_),
             [
-                leaf(19), leaf(22), leaf(28), leaf(30), leaf(47), leaf(47), split(47, 2, 3.5),
-                leaf(49), leaf(52), split(52, 2, 3.5), leaf(53), leaf(53), split(96, 0, 75.5),
-                split(99, 1, 7.5), split(100, 1, 8.5), split(105, 0, 74.5), split(199, 0, 24.5),
-                split(201, 1, 8.5), split(400, 0, 49.5),
+                leaf(19),
+                leaf(22),
+                leaf(28),
+                leaf(30),
+                leaf(47),
+                leaf(47),
+                split(47, 2, 3.5),
+                leaf(49),
+                leaf(52),
+                split(52, 2, 3.5),
+                leaf(53),
+                leaf(53),
+                split(96, 0, 75.5),
+                split(99, 1, 7.5),
+                split(100, 1, 8.5),
+                split(105, 0, 74.5),
+                split(199, 0, 24.5),
+                split(201, 1, 8.5),
+                split(400, 0, 49.5),
             ]
         );
         assert!((model.score(&ds.drop(&["class"]), "y") - 0.8443496343183833).abs() < 1e-12);
         // Its nodes are in the usual order: a walk from the root ends in a leaf.
         model.tree_.check(3, 1).unwrap();
         // The second fit takes the buckets that the first one made.
-        assert!(ds.try_column_info("a").unwrap().bins.get(255, 400).is_some());
+        assert!(
+            ds.try_column_info("a")
+                .unwrap()
+                .bins
+                .get(255, 400)
+                .is_some()
+        );
     }
 
     #[test]
@@ -2574,7 +3248,9 @@ pub(crate) mod tests {
         let ds: Dataset = table();
         let features: Dataset = ds.drop(&["y"]);
         let balanced = classifier(
-            DecisionTreeClassifier::new().class_weight("balanced").max_depth(3),
+            DecisionTreeClassifier::new()
+                .class_weight("balanced")
+                .max_depth(3),
             &ds,
         );
         assert_eq!(
@@ -2583,36 +3259,57 @@ pub(crate) mod tests {
         );
         assert_eq!(
             balanced.tree_.threshold(),
-            [49.5, 7.5, 39.0, 0.0, 0.0, 15.5, 0.0, 0.0, 77.5, 7.5, 0.0, 0.0, 8.5, 0.0, 0.0]
+            [
+                49.5, 7.5, 39.0, 0.0, 0.0, 15.5, 0.0, 0.0, 77.5, 7.5, 0.0, 0.0, 8.5, 0.0, 0.0
+            ]
         );
         // Each class weighs 400 / 3 in all.
         for weight in &balanced.tree_.value()[..3] {
-            assert!((weight - 400.0 / 3.0).abs() < 1e-3, "{:?}", balanced.tree_.value());
+            assert!(
+                (weight - 400.0 / 3.0).abs() < 1e-3,
+                "{:?}",
+                balanced.tree_.value()
+            );
         }
         assert_eq!(balanced.score(&features, "class"), 0.75);
         let first: Dataset = Dataset::new(features.dataframe().slice(0, 1), "");
         let proba: Dataset = balanced.predict_proba(&first);
-        let shares: Vec<f64> = ["0", "1", "2"].iter().map(|c| proba.to_list(c)[0]).collect();
+        let shares: Vec<f64> = ["0", "1", "2"]
+            .iter()
+            .map(|c| proba.to_list(c)[0])
+            .collect();
         let want: [f64; 3] = [0.8117192568073315, 0.10034265373675542, 0.08793808945591242];
         for (got, want) in shares.iter().zip(want) {
             assert!((got - want).abs() < 1e-6, "{shares:?}");
         }
 
         let weights = [("0", 1.0), ("1", 3.0), ("2", 0.5)];
-        let weighted = classifier(DecisionTreeClassifier::new().class_weight(weights).max_depth(3), &ds);
+        let weighted = classifier(
+            DecisionTreeClassifier::new()
+                .class_weight(weights)
+                .max_depth(3),
+            &ds,
+        );
         assert_eq!(
             weighted.tree_.feature(),
             [0, 0, 1, -1, -1, 0, -1, -1, 1, 2, -1, -1, 2, -1, -1]
         );
         assert_eq!(
             weighted.tree_.threshold(),
-            [79.5, 24.5, 8.5, 0.0, 0.0, 65.5, 0.0, 0.0, 7.5, 4.5, 0.0, 0.0, 3.5, 0.0, 0.0]
+            [
+                79.5, 24.5, 8.5, 0.0, 0.0, 65.5, 0.0, 0.0, 7.5, 4.5, 0.0, 0.0, 3.5, 0.0, 0.0
+            ]
         );
         assert_eq!(weighted.tree_.value()[..3], [114.0, 477.0, 63.5]);
         assert_eq!(weighted.score(&features, "class"), 0.6575);
         // The weights are settings, so the cache tells the runs apart.
         assert_eq!(weighted.params()["class_weight"]["1"], 3.0);
-        assert!(DecisionTreeClassifier::new().params().get("class_weight").is_none());
+        assert!(
+            DecisionTreeClassifier::new()
+                .params()
+                .get("class_weight")
+                .is_none()
+        );
 
         let unknown = DecisionTreeClassifier::new().class_weight([("7", 2.0)]);
         let err: String = classifier_err(unknown, &features);
@@ -2629,5 +3326,4 @@ pub(crate) mod tests {
     fn a_tree_draws_no_rows_so_it_takes_no_balanced_subsample() {
         let _ = DecisionTreeClassifier::new().class_weight("balanced_subsample");
     }
-
 }

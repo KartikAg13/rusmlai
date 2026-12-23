@@ -2,97 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Loading data | rusmlai</title>
   <meta name="description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/data.html">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Loading data | rusmlai">
   <meta property="og:description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/data.html">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/data.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/data.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Loading data, a chapter of the rusmlai guide">
+  <meta property="og:image:alt" content="Loading data, a page of the rusmlai guide">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Loading data | rusmlai">
-  <meta name="twitter:description" content="Every way to load data into rusmlai: CSV, TSV, Parquet, Excel, SQLite, PostgreSQL, MySQL and Polars, next to pandas.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/data.png">
-  <meta name="twitter:image:alt" content="Loading data, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="../style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../dots.js" defer></script>
   <script src="../site.js" defer></script>
 </head>
-<body style="--chapter: var(--c6)">
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="doc">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="../index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="index.html">Guide</a></li>
-            <li><a href="notebooks.html">Notebooks</a></li>
-            <li><a href="data.html" aria-current="page">Data</a></li>
-            <li><a href="charts.html">Charts</a></li>
-            <li><a href="preprocessing.html">Preprocessing</a></li>
-            <li><a href="models.html">Models</a></li>
-            <li><a href="selection.html">Model selection</a></li>
-            <li><a href="names.html">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <div class="docs">
-    <nav class="rail" aria-label="Guide chapters">
-      <h2>Guide</h2>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
       <ul>
         <li><a href="index.html">Getting started</a></li>
         <li><a href="notebooks.html">Jupyter notebooks</a></li>
-        <li><a href="data.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Loading data</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html" aria-current="page">Loading data</a></li>
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
         <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
         <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
         <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html" aria-current="page">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 03 · Data &amp; metadata</p>
-      <h1>Loading data</h1>
-      <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">Every way to load a table: CSV, TSV, Parquet, Excel, SQL databases and Polars tables built in code, each next to its pandas call. Then the methods that look at, clean and reshape it.</p>
+      <header class="chapter">
+        <h1>Loading data</h1>
+        <p id="chapter-lead" class="intro">Every way to load a table: CSV, TSV, Parquet, Excel, SQL databases and Polars tables built in code, each next to its pandas call. Then the methods that look at, clean and reshape it.</p>
+        <canvas class="glyph" data-shape="columns" aria-hidden="true"></canvas>
+      </header>
 
 <section class="doc-section" aria-labelledby="read">
 <h2 id="read">Read a file</h2>
@@ -136,9 +162,9 @@ print(df.columns.tolist())</code></pre>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
 <h3 id="read-csv-background">What <code>read_csv</code> does in the background</h3>
 <ol class="flow">
-<li>Polars reads the file on every core. Blank lines are skipped, and pandas' missing-value words (<code>NA</code>, <code>NULL</code>, ...) become null.</li>
+<li>Polars reads the file on every core. Blank lines are skipped, and pandas' missing-value words (<code>NA</code>, <code>NULL</code>, ...) become null. <code>inf</code> and <code>Infinity</code>, in any case, are numbers.</li>
 <li>One pass computes the stats of every column: mean, std, quartiles, min, max, category counts, missing values.</li>
-<li>Each column gets a role: a feature, an identifier (like <code>id</code>) or a constant.</li>
+<li>Each column gets a <a href="#stats-roles">role</a>: feature, identifier (like <code>id</code>), constant, free text or datetime.</li>
 <li>All of it is saved to <code>metadata/train.json</code>, next to the CSV, with the file's size and change time.</li>
 <li>The next <code>read_csv</code> of the same file loads that JSON instead of computing again.</li>
 </ol>
@@ -372,6 +398,21 @@ renamed.to_csv("renamed.csv", index=False)</code></pre>
 <tr><td><code>ds.to_list("age")</code></td><td>a number column as <code>Vec&lt;f64&gt;</code>, with <code>NaN</code> for nulls</td></tr>
 <tr><td><code>ds.dataframe()</code> / <code>ds.into_dataframe()</code></td><td>the Polars <code>DataFrame</code>, borrowed read-only or owned</td></tr>
 </tbody></table></div>
+<pre><code class="rust">ds.tail(3);
+println!("{} rows, {} columns", ds.height(), ds.width());
+for (name, kind) in ds.columns().iter().zip(ds.dtypes()) {
+    println!("{name}: {kind}");
+}
+
+// Anything Polars can do that rusmlai has no name for: take the table out, and put the result back
+let frame = ds.into_dataframe();
+let ds = Dataset::new(frame.head(Some(1000)), "");</code></pre>
+<pre class="py"><code class="python">print(df.tail(3))
+print(f"{df.shape[0]} rows, {df.shape[1]} columns")
+for name, kind in df.dtypes.items():
+    print(f"{name}: {kind}")
+
+df = df.head(1000)</code></pre>
 </section>
 
 <section class="doc-section" aria-labelledby="columns">
@@ -450,6 +491,49 @@ engineered = df.assign(
 )
 numeric = engineered.select_dtypes("number").columns
 engineered[numeric] = engineered[numeric].clip(0.0, 100.0).round(4)</code></pre>
+<h3 id="columns-more">Fill, compare and sum up</h3>
+<pre><code class="rust">let numbers = ["study_hours", "sleep_hours", "exam_score"];
+let scores: Dataset = ds.select(&amp;numbers);
+
+// One row, a value per column. Also median, std, var,
+// min, max, sum, count, nunique
+let averages = scores.mean();
+let ninetieth = scores.quantile(0.9);
+let together = scores.corr();
+
+// 1 is the highest value
+let ranks = scores.rank("average", false, false);
+// Each row less the row above. shift(1) only moves the rows down
+let change = scores.diff(1);
+
+// An empty cell takes the value above it, or else the one below
+let filled = ds.ffill().bfill();
+// true where a cell is empty; notna is the opposite
+let empty = ds.isna();
+// One row per id and column
+let long = ds.melt(&amp;["id"], &amp;["study_hours", "sleep_hours"]);
+let courses = ds.unique("course");
+let youngest = ds.nsmallest(5, "age");</code></pre>
+<pre class="py"><code class="python">scores = df[["study_hours", "sleep_hours", "exam_score"]]
+
+# Also median, std, var, min, max, sum, count, nunique
+averages = scores.mean()
+ninetieth = scores.quantile(0.9)
+together = scores.corr()
+
+# 1 is the highest value
+ranks = scores.rank(method="average", ascending=False)
+# Each row less the row above. shift(1) only moves the rows down
+change = scores.diff(1)
+
+# An empty cell takes the value above it, or else the one below
+filled = df.ffill().bfill()
+# True where a cell is empty; notna is the opposite
+empty = df.isna()
+# One row per id and column
+long = df.melt(id_vars=["id"], value_vars=["study_hours", "sleep_hours"])
+courses = df["course"].unique()
+youngest = df.nsmallest(5, "age")</code></pre>
 </section>
 
 <section class="doc-section" aria-labelledby="stats">
@@ -467,7 +551,16 @@ print(f"median {score.median()}, IQR {score.quantile(0.75) - score.quantile(0.25
 course = df["course"]
 print(f"{course.nunique()} courses, most often {course.mode()[0]}")</code></pre>
 <h3 id="stats-roles">Column roles</h3>
-<p><code>fit</code> leaves out identifier and constant columns, with one warning. Set a role to change that.</p>
+<p><code>read_csv</code> gives each column a role from its name, type and stats, and <code>ds.info()</code> shows it. <code>fit</code> leaves out identifiers and constants, with one warning. Set a role to change that.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Role</th><th scope="col">Given to</th></tr></thead>
+<tbody>
+<tr><td>feature</td><td>every other column</td></tr>
+<tr><td>identifier</td><td>whole numbers or text with a value of its own in nearly every row, or a name such as <code>id</code>, <code>user_id</code> or <code>index</code></td></tr>
+<tr><td>constant</td><td>one value in every row, or no values at all</td></tr>
+<tr><td>free text</td><td>long text that hardly repeats, such as a comment</td></tr>
+<tr><td>datetime</td><td>dates and times, or text that reads as dates (<code>2024-05-31</code>)</td></tr>
+</tbody></table></div>
 <pre><code class="rust">let mut ds: Dataset = read_csv("train.csv");
 assert_eq!(ds.role("id"), ColumnRole::Identifier);
 ds.set_role("id", ColumnRole::Feature); // override if you intentionally want it</code></pre>
@@ -499,7 +592,8 @@ for name, gain in zip(X.columns, gains):
 <tr><td><code>metadata/train.plots.jsonl</code></td><td>the numbers behind cached charts, one JSON line per chart</td></tr>
 <tr><td><code>metadata/train.models.jsonl</code></td><td>an index of trained runs and their scores</td></tr>
 <tr><td><code>metadata/models/{id}.json</code> and <code>.bin</code></td><td>what each run learned: coefficients, tree nodes</td></tr>
-<tr><td><code>metadata/train.journal.html</code></td><td>the training journal, one card per run</td></tr>
+<tr><td><code>metadata/models/{id}.prep.json</code></td><td>the fitted preprocessing of a <code>Pipeline</code>, so that <code>load_run</code> can check it</td></tr>
+<tr><td><code>metadata/train.journal.html</code></td><td>the <a href="models.html#journal">training journal</a>, one card per model you trained</td></tr>
 <tr><td><code>metadata/plots/</code></td><td>PNG charts that programs save</td></tr>
 </tbody></table></div>
 <p>When the data file changes, its size or change time changes and the stale files are computed again. A broken cache file counts as a miss. You can delete <code>metadata/</code> at any time; add it to <code>.gitignore</code>.</p>
@@ -515,16 +609,21 @@ for name, gain in zip(X.columns, gains):
     </main>
   </div>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="index.html">Guide</a>
-      <a href="data.html">Data</a>
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
       <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
       <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
       <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="versions.html">Versions</a>
     </nav>
   </footer>
 </body>

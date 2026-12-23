@@ -1,25 +1,34 @@
-"""Timing and chart helpers shared by the scripts that mirror examples/*.rs.
+"""What the Python scripts share: paths, S6E1's columns and design matrices, timed stages and
+charts.
 
-Each script does what its Rust example does, the way a Python user would write it with pandas,
-scikit-learn, seaborn and matplotlib. Import this module first: its clock starts before pandas
-and the other libraries load, so the report shows their import time too.
+Import this module first: it picks matplotlib's file-only backend before anything draws.
 """
 
+import os
+import statistics
+import sys
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
-START: float = time.perf_counter()
-
-import sys  # noqa: E402
-from contextlib import contextmanager  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-import matplotlib  # noqa: E402
+import matplotlib
 
 matplotlib.use("Agg")  # files only, like a Rust program: no window
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent.parent
+# S6E1's feature columns, for the model scripts.
+NUMERIC: list[str] = ["age", "study_hours", "class_attendance", "sleep_hours"]
+TEXT: list[str] = [
+    "gender",
+    "course",
+    "internet_access",
+    "sleep_quality",
+    "study_method",
+    "facility_rating",
+    "exam_difficulty",
+]
 # Our charts are 720 x 469 px and save as PNG at 2x: 1440 x 938 px.
 SIZE: tuple[float, float] = (7.2, 4.69)
 DPI: int = 200
@@ -28,11 +37,51 @@ DPI: int = 200
 TIMES: list[tuple[str, str, float, float]] = []
 
 
-def out_dir(name: str) -> Path:
-    """target/bench-python/{name}/plots, so the runs never touch the fixtures."""
-    path: Path = ROOT / "target" / "bench-python" / name / "plots"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+# BENCH_ONLY="NAME NAME ..." times only those benches (criterion's names): benches/run.sh repeats
+# the rows that varied too much this way.
+ONLY: list[str] = os.environ.get("BENCH_ONLY", "").split()
+
+
+def wanted(name: str) -> bool:
+    return not ONLY or any(only == name or only.endswith(f"/{name}") for only in ONLY)
+
+
+def median_ms(work, repeats: int, warm_up: bool = True) -> float:
+    """The median of `repeats` runs after a warm-up. Prints the lowest, the median
+    and the highest on a line above the bench's own, for benches/summary.py."""
+    if warm_up:
+        work()
+    times: list[float] = []
+    for _ in range(repeats):
+        t: float = time.perf_counter()
+        work()
+        times.append((time.perf_counter() - t) * 1000)
+    median: float = statistics.median(times)
+    print(f"    range {min(times):.6f} {median:.6f} {max(times):.6f}", file=sys.stderr)
+    return median
+
+
+def load() -> dict:
+    """The design matrices of S6E1 and S6E2, the way `benches/models.rs` makes them."""
+    import numpy as np
+    from sklearn.compose import ColumnTransformer
+    from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
+
+    s6e1: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
+    prep = ColumnTransformer(
+        [("num", StandardScaler(), NUMERIC), ("cat", OneHotEncoder(sparse_output=False), TEXT)]
+    )
+    codes = OrdinalEncoder().fit_transform(s6e1[TEXT])
+    raw = np.hstack([s6e1[NUMERIC].to_numpy(dtype=np.float64), codes])
+    s6e2: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e2/train.csv")
+    features: pd.DataFrame = s6e2.drop(columns=["id", "Heart Disease"])
+    return {
+        "s6e1_x": np.ascontiguousarray(prep.fit_transform(s6e1)),
+        "s6e1_y": s6e1["exam_score"].to_numpy(dtype=np.float64),
+        "s6e1_raw": np.ascontiguousarray(raw),
+        "s6e2_x": np.ascontiguousarray(StandardScaler().fit_transform(features)),
+        "s6e2_y": (s6e2["Heart Disease"] == "Presence").to_numpy(dtype=np.float64),
+    }
 
 
 @contextmanager
@@ -68,25 +117,6 @@ def top_with_other(counts: pd.Series, top: int) -> pd.Series:
     if len(counts) <= top:
         return counts
     return pd.concat([counts.iloc[:top], pd.Series({"Other": counts.iloc[top:].sum()})])
-
-
-def report(name: str) -> None:
-    """Prints every stage, then the totals per group, to stderr."""
-    end: float = time.perf_counter()
-    imports: float = TIMES[0][2] - START if TIMES else 0.0
-    out = sys.stderr
-    print(f"\n== {name}: Python {sys.version.split()[0]}, pandas {pd.__version__}", file=out)
-    print(f"{'imports':<60} {imports * 1000:>10.1f} ms", file=out)
-    for group, stage_name, _, seconds in TIMES:
-        print(f"{group + ' / ' + stage_name:<60.60} {seconds * 1000:>10.1f} ms", file=out)
-    print(file=out)
-    groups: dict[str, float] = {}
-    for group, _, _, seconds in TIMES:
-        groups[group] = groups.get(group, 0.0) + seconds
-    for group, seconds in groups.items():
-        print(f"{'total ' + group:<60} {seconds * 1000:>10.1f} ms", file=out)
-    print(f"{'total without imports':<60} {(end - TIMES[0][2]) * 1000:>10.1f} ms", file=out)
-    print(f"{'total with imports':<60} {(end - START) * 1000:>10.1f} ms", file=out)
 
 
 def thin_line(x, y, limit: int = 2000):

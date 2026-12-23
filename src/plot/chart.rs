@@ -1,7 +1,7 @@
 //! What a `Figure` draws: the chart's name, its default texts, and its numbers.
 
 use crate::plot::{
-    bar, density, dist, error::PlotError, heat, pair, result::PlotResult, style::Style, xy,
+    bar, density, dist, error::PlotError, heat, pair, result::PlotResult, style::Style, swarm, xy,
 };
 
 /// Default texts of a chart. `.title()`, `.subtitle()`, `.xlabel()` and `.ylabel()` replace them.
@@ -36,6 +36,27 @@ impl Texts {
             style.ylabel.as_deref().unwrap_or(&self.y),
         )
     }
+}
+
+/// What an `Xy` chart draws under its lines and dots.
+#[derive(Default)]
+pub enum Under {
+    #[default]
+    Nothing,
+    /// `LearningCurveDisplay`: (x, low, high, hue index), a band around each line.
+    Bands(Vec<(f64, f64, f64, usize)>),
+    /// `DecisionBoundaryDisplay`.
+    Regions(Regions),
+}
+
+/// A model's answer on a grid of `size` × `size` points over the ranges `x` and `y`.
+pub struct Regions {
+    pub x: (f64, f64),
+    pub y: (f64, f64),
+    pub size: usize,
+    /// The class at each point and how sure the model is of it, 0 to 1: row after row, from the
+    /// lowest y.
+    pub cells: Vec<(usize, f64)>,
 }
 
 /// A chart without its options: what `Figure` draws.
@@ -81,6 +102,7 @@ pub enum Body {
         /// The fit line through (x0, y0) with its slope: y = y0 + slope·(x − x0). An
         /// intercept alone lost the line near x = 1e16, where x̄ itself rounds by one.
         fit: Option<(f64, f64, f64)>,
+        under: Under,
     },
     /// `kdeplot`: the fine bins of `hist`, smoothed at render.
     /// The fine bins, and the range each group's bins cover.
@@ -112,6 +134,11 @@ pub enum Body {
         nulls: Vec<usize>,
         rows: usize,
     },
+    /// `beeswarm`: the features, the largest first, each with up to `MAX_SAMPLE` of the `rows`.
+    Beeswarm {
+        swarms: Vec<swarm::Swarm>,
+        rows: usize,
+    },
 }
 
 impl Chart {
@@ -137,7 +164,10 @@ impl Chart {
                 points,
                 rows,
                 fit,
-            } => xy::render_xy(self.name, texts, hue_labels, points, *rows, *fit, style),
+                under,
+            } => xy::render_xy(
+                self.name, texts, hue_labels, points, *rows, *fit, under, style,
+            ),
             Body::Kde(result, ranges) => density::render_kde(texts, result, ranges, style),
             Body::Violin {
                 result,
@@ -160,6 +190,7 @@ impl Chart {
                 nulls,
                 rows,
             } => heat::render_missing(texts, result, nulls, *rows, style),
+            Body::Beeswarm { swarms, rows } => swarm::render(texts, swarms, *rows, style),
         }
     }
 
@@ -277,6 +308,19 @@ impl Chart {
                     | ".hue_order"
                     | ".sample"
                     | ".legend"
+            ),
+            Body::Beeswarm { .. } => matches!(
+                option,
+                ".title"
+                    | ".subtitle"
+                    | ".theme"
+                    | ".size"
+                    | ".xlabel"
+                    | ".ylabel"
+                    | ".cmap"
+                    | ".xlim"
+                    | ".top"
+                    | ".sample"
             ),
             Body::Missing { .. } => matches!(
                 option,

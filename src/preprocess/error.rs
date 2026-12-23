@@ -14,7 +14,7 @@ pub enum PreprocessError {
     Dataset(#[from] DatasetError),
 
     /// A Polars query failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 
     /// `transform` saw a column that `fit` never learned.
@@ -65,7 +65,9 @@ pub enum PreprocessError {
 
     /// A transformer fit or applied on a column that holds infinity (scikit-learn: "Input X
     /// contains infinity").
-    #[error("{transformer} can't use column '{column}': it holds infinity. Clip it or make those values null first")]
+    #[error(
+        "{transformer} can't use column '{column}': it holds infinity. Clip it or make those values null first"
+    )]
     Infinite {
         /// The transformer's name.
         transformer: &'static str,
@@ -85,6 +87,18 @@ pub enum PreprocessError {
         column: String,
     },
 
+    /// A step that reads no missing values ([`PCA`](crate::preprocess::PCA)) got a column with
+    /// nulls or NaN (scikit-learn: "Input X contains NaN").
+    #[error(
+        "{transformer} can't use column '{column}': it has missing values. Put a SimpleImputer before it"
+    )]
+    Missing {
+        /// The transformer's name.
+        transformer: &'static str,
+        /// The column.
+        column: String,
+    },
+
     /// `fit` got no rows (scikit-learn: "Found array with 0 sample(s)").
     #[error("{transformer} can't fit on a dataset with no rows")]
     Empty {
@@ -92,7 +106,8 @@ pub enum PreprocessError {
         transformer: &'static str,
     },
 
-    /// A step that learns from the target failed (its own error, as text).
+    /// A step failed for a reason of its own, as text (the target of a `TargetEncoder`, values
+    /// too large for a `PCA`).
     #[error("{0}")]
     Step(String),
 

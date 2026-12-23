@@ -143,11 +143,52 @@ fn pandas_missing_values_and_repeated_names_read_as_in_pandas() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let csv: PathBuf = dir.join("na.csv");
-    fs::write(&csv, "x,a,a\n1.0,1,2\nNA,1,2\nNULL,1,2\nN/A,1,2\nNone,1,2\nnan,1,2\nNaN,1,2\n2.0,1,2\n").unwrap();
+    fs::write(
+        &csv,
+        "x,a,a\n1.0,1,2\nNA,1,2\nNULL,1,2\nN/A,1,2\nNone,1,2\nnan,1,2\nNaN,1,2\n2.0,1,2\n",
+    )
+    .unwrap();
     let ds: Dataset = read_csv(&csv);
     assert_eq!(ds.columns(), ["x", "a", "a.1"]);
     assert_eq!(ds.try_column_info("x").unwrap().null_count, 6);
     assert_eq!(ds.try_numeric_stats("x").unwrap().mean, 1.5);
+}
+
+#[test]
+fn a_missing_value_far_down_a_column_is_missing_in_every_kind_of_column() {
+    // The first 100 rows are clean, so a read without the missing values would take x as
+    // integers, f as floats and t as text; each has one, in the last row, that pandas reads as missing.
+    let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("read_pandas_na_late");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut text: String = "x,f,t,b\n".to_string();
+    for i in 0..150 {
+        text += &format!("{i},{i}.5,word{},{}\n", i % 7, i % 2 == 0);
+    }
+    for (name, last) in [
+        ("x", "NA,1.5,w,true"),
+        ("f", "1,nan,w,true"),
+        ("t", "1,1.5,None,true"),
+        ("b", "1,1.5,w,null"),
+        ("none", "1,1.5,w,true"),
+    ] {
+        let csv: PathBuf = dir.join(format!("{name}.csv"));
+        fs::write(&csv, format!("{text}{last}\n")).unwrap();
+        let ds: Dataset = read_csv(&csv);
+        let nulls: Vec<usize> = ["x", "f", "t", "b"]
+            .iter()
+            .map(|c| ds.try_column_info(c).unwrap().null_count)
+            .collect();
+        let want: Vec<usize> = ["x", "f", "t", "b"]
+            .iter()
+            .map(|c| usize::from(*c == name))
+            .collect();
+        assert_eq!(nulls, want, "{name}");
+        assert_eq!(ds.shape(), (151, 4), "{name}");
+        // Whatever the missing value, the types Polars infers with it set aside.
+        let want_types: [&str; 4] = ["i64", "f64", "str", "bool"];
+        assert_eq!(ds.dtypes(), want_types, "{name}");
+    }
 }
 
 #[test]
@@ -161,7 +202,11 @@ fn a_csv_with_blank_lines_caches_the_rows_it_reads() {
     fs::write(&csv, "x,y\n1,a\n\n   \n2,b\n\n").unwrap();
     for read in ["cold", "warm"] {
         let ds: Dataset = read_csv(&csv);
-        assert_eq!((ds.shape(), ds.dtypes()), ((2, 2), vec!["i64".to_string(), "str".to_string()]), "{read}");
+        assert_eq!(
+            (ds.shape(), ds.dtypes()),
+            ((2, 2), vec!["i64".to_string(), "str".to_string()]),
+            "{read}"
+        );
         assert_eq!(ds.try_column_info("x").unwrap().missing_count, 0, "{read}");
         assert_eq!(ds.try_numeric_stats("x").unwrap().mean, 1.5, "{read}");
     }

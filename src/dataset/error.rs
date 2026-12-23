@@ -97,6 +97,6 @@ pub enum DatasetError {
     Metadata(#[from] MetadataError),
 
     /// Polars failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 }

@@ -1,7 +1,7 @@
 """pandas' side of `benches/dataset.rs` and `benches/metadata.rs`:
 
     python3 bench-python/dataset.py prep        # S6E1 as TSV, Parquet, Excel and SQLite in target/bench-io/, once
-    python3 bench-python/dataset.py [repeats]   # the timings, median of `repeats` runs (7) after a warm-up
+    python3 bench-python/dataset.py [repeats]   # the timings, median of `repeats` runs (10) after a warm-up
 
 The same file (S6E1, 630,000 rows) and the same work, each named as its criterion bench. pandas
 keeps no stats, so its side does what rusmlai's does by hand: a cold read parses, computes every
@@ -27,8 +27,7 @@ import pandas as pd
 from sklearn.metrics import mutual_info_score
 from sklearn.model_selection import train_test_split
 
-from models import ROOT
-from trees import median_ms
+from common import ROOT, median_ms, wanted
 
 CSV = ROOT / "tests/fixtures/s6e1/train.csv"
 IO = ROOT / "target/bench-io"
@@ -103,7 +102,7 @@ def read_sqlite() -> pd.DataFrame:
 
 
 def main() -> None:
-    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 7
+    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     ds = pd.read_csv(CSV)
     score = ds["exam_score"]
     csv = IO / "train.csv"
@@ -160,13 +159,16 @@ def main() -> None:
     for rows in [10_000, 100_000, len(ds)]:
         part = ds.head(rows)
         works[f"metadata/new/{rows}"] = lambda part=part: table(part)
-    print(f"median of {repeats} runs (read_excel: 1)", file=sys.stderr)
+    print(f"median of {repeats} runs", file=sys.stderr)
     for name, work in works.items():
+        if not wanted(name):
+            continue
         print(f"{name:<52} {median_ms(work, repeats):>10.2f}ms", file=sys.stderr)
-    excel = median_ms(lambda: table(pd.read_excel(IO / "train.xlsx")), 1)
-    print(f"{'dataset/io/read_excel':<52} {excel:>10.2f}ms", file=sys.stderr)
-    excel = median_ms(lambda: table(pd.read_excel(IO / "train.xlsx", sheet_name="Sheet1")), 1)
-    print(f"{'dataset/io/read_excel/named_sheet':<52} {excel:>10.2f}ms", file=sys.stderr)
+    # Over a minute each: no warm-up.
+    for name, options in {"dataset/io/read_excel": {}, "dataset/io/read_excel/named_sheet": {"sheet_name": "Sheet1"}}.items():
+        if wanted(name):
+            excel = median_ms(lambda: table(pd.read_excel(IO / "train.xlsx", **options)), repeats, warm_up=False)
+            print(f"{name:<52} {excel:>10.2f}ms", file=sys.stderr)
 
 
 if __name__ == "__main__":

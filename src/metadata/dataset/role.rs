@@ -78,8 +78,18 @@ impl ColumnRole {
 /// named `rolling_mean` or `phone_type` stays a feature.
 fn id_like(name: &str) -> bool {
     let name: String = name.trim().to_lowercase();
-    matches!(name.as_str(), "id" | "idx" | "index" | "row" | "rowid" | "uuid" | "guid" | "roll_no" | "rollno" | "roll_number")
-        || name.ends_with("_id")
+    matches!(
+        name.as_str(),
+        "id" | "idx"
+            | "index"
+            | "row"
+            | "rowid"
+            | "uuid"
+            | "guid"
+            | "roll_no"
+            | "rollno"
+            | "roll_number"
+    ) || name.ends_with("_id")
         || name.ends_with(" id")
         || name.starts_with("id_")
         || name.starts_with("unnamed:")
@@ -88,19 +98,32 @@ fn id_like(name: &str) -> bool {
 /// Whether `text` starts like a date: `2024-05-31`, `2024/05/31` or `31/05/2024`.
 fn date_like(text: &str) -> bool {
     let b: &[u8] = text.as_bytes();
-    let digits = |range: std::ops::Range<usize>| range.clone().all(|i| b.get(i).is_some_and(u8::is_ascii_digit));
+    let digits = |range: std::ops::Range<usize>| {
+        range
+            .clone()
+            .all(|i| b.get(i).is_some_and(u8::is_ascii_digit))
+    };
     let sep = |i: usize| matches!(b.get(i), Some(b'-' | b'/' | b'.'));
     (digits(0..4) && sep(4) && digits(5..7) && sep(7) && digits(8..10))
         || (digits(0..2) && sep(2) && digits(3..5) && sep(5) && digits(6..10))
 }
 
 /// The role of a column from its name, dtype, nulls, row count and stats.
-pub(crate) fn detect(name: &str, dtype: &DataType, null_count: usize, rows: usize, stats: &ColumnStats) -> ColumnRole {
+pub(crate) fn detect(
+    name: &str,
+    dtype: &DataType,
+    null_count: usize,
+    rows: usize,
+    stats: &ColumnStats,
+) -> ColumnRole {
     let values: usize = rows.saturating_sub(null_count);
     let (unique, range): (Option<usize>, Option<f64>) = match stats {
         ColumnStats::Numeric(n) => {
             let one: bool = n.min == n.max && !n.min.is_nan();
-            (n.unique_count.or(one.then_some(1)), Some(n.max - n.min + 1.0))
+            (
+                n.unique_count.or(one.then_some(1)),
+                Some(n.max - n.min + 1.0),
+            )
         }
         ColumnStats::Categorical(c) => (Some(c.unique_count), None),
     };
@@ -110,19 +133,29 @@ pub(crate) fn detect(name: &str, dtype: &DataType, null_count: usize, rows: usiz
     if dtype.is_temporal() {
         return ColumnRole::Datetime;
     }
-    let text: bool = matches!(dtype, DataType::String | DataType::Categorical(..) | DataType::Enum(..));
+    let text: bool = matches!(
+        dtype,
+        DataType::String | DataType::Categorical(..) | DataType::Enum(..)
+    );
     let (Some(unique), true) = (unique, text || dtype.is_integer()) else {
         return ColumnRole::Feature;
     };
     let share: f64 = unique as f64 / values as f64;
     if let ColumnStats::Categorical(c) = stats {
-        let top: Vec<&str> = c.categories.iter().take(5).map(|(v, _)| v.as_str()).collect();
+        let top: Vec<&str> = c
+            .categories
+            .iter()
+            .take(5)
+            .map(|(v, _)| v.as_str())
+            .collect();
         if text && !top.is_empty() && top.iter().all(|v| date_like(v)) {
             return ColumnRole::Datetime;
         }
         let long: bool = text && {
             let sample = c.categories.iter().take(1000);
-            let (chars, count) = sample.fold((0usize, 0usize), |(n, k), (v, _)| (n + v.chars().count(), k + 1));
+            let (chars, count) = sample.fold((0usize, 0usize), |(n, k), (v, _)| {
+                (n + v.chars().count(), k + 1)
+            });
             count > 0 && chars as f64 / count as f64 >= LONG_TEXT
         };
         if long && unique >= MIN_UNIQUE && share >= 0.5 {
@@ -144,7 +177,12 @@ mod tests {
     use crate::metadata::dataset::stats::{CategoricalStats, NumericStats};
 
     fn ints(unique: usize, min: f64, max: f64) -> ColumnStats {
-        ColumnStats::Numeric(NumericStats { unique_count: Some(unique), min, max, ..Default::default() })
+        ColumnStats::Numeric(NumericStats {
+            unique_count: Some(unique),
+            min,
+            max,
+            ..Default::default()
+        })
     }
 
     fn text(values: &[&str], rows_each: u64) -> ColumnStats {
@@ -160,35 +198,98 @@ mod tests {
         let int: &DataType = &DataType::Int64;
         let str_: &DataType = &DataType::String;
         // A row number of 1,000 rows, under any name.
-        assert_eq!(detect("n", int, 0, 1000, &ints(1000, 0.0, 999.0)), ColumnRole::Identifier);
+        assert_eq!(
+            detect("n", int, 0, 1000, &ints(1000, 0.0, 999.0)),
+            ColumnRole::Identifier
+        );
         // Distinct integers spread far wider than the rows: a measure.
-        assert_eq!(detect("cents", int, 0, 1000, &ints(1000, 0.0, 1e7)), ColumnRole::Feature);
+        assert_eq!(
+            detect("cents", int, 0, 1000, &ints(1000, 0.0, 1e7)),
+            ColumnRole::Feature
+        );
         // Small tables: only the name decides.
-        assert_eq!(detect("hours", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Feature);
-        assert_eq!(detect("student_id", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Identifier);
-        assert_eq!(detect("Unnamed: 0", int, 0, 8, &ints(8, 0.0, 7.0)), ColumnRole::Identifier);
-        assert_eq!(detect("roll_no", int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Identifier);
+        assert_eq!(
+            detect("hours", int, 0, 8, &ints(8, 1.0, 8.0)),
+            ColumnRole::Feature
+        );
+        assert_eq!(
+            detect("student_id", int, 0, 8, &ints(8, 1.0, 8.0)),
+            ColumnRole::Identifier
+        );
+        assert_eq!(
+            detect("Unnamed: 0", int, 0, 8, &ints(8, 0.0, 7.0)),
+            ColumnRole::Identifier
+        );
+        assert_eq!(
+            detect("roll_no", int, 0, 8, &ints(8, 1.0, 8.0)),
+            ColumnRole::Identifier
+        );
         // Only id-like names: these are features however distinct.
-        for name in ["rolling_mean_7", "phone_type", "email_opens", "video_id_count"] {
-            assert_eq!(detect(name, int, 0, 8, &ints(8, 1.0, 8.0)), ColumnRole::Feature, "{name}");
+        for name in [
+            "rolling_mean_7",
+            "phone_type",
+            "email_opens",
+            "video_id_count",
+        ] {
+            assert_eq!(
+                detect(name, int, 0, 8, &ints(8, 1.0, 8.0)),
+                ColumnRole::Feature,
+                "{name}"
+            );
         }
         // A repeated code is a feature even with an id-like name.
-        assert_eq!(detect("zone_id", int, 0, 1000, &ints(40, 1.0, 40.0)), ColumnRole::Feature);
+        assert_eq!(
+            detect("zone_id", int, 0, 1000, &ints(40, 1.0, 40.0)),
+            ColumnRole::Feature
+        );
         // One value; one value with nulls is not constant (the nulls say something).
-        assert_eq!(detect("k", int, 0, 10, &ints(1, 3.0, 3.0)), ColumnRole::Constant);
-        assert_eq!(detect("k", int, 2, 10, &ints(1, 3.0, 3.0)), ColumnRole::Feature);
-        let floats = ColumnStats::Numeric(NumericStats { min: 2.5, max: 2.5, ..Default::default() });
-        assert_eq!(detect("f", &DataType::Float64, 0, 10, &floats), ColumnRole::Constant);
-        assert_eq!(detect("empty", &DataType::Float64, 10, 10, &floats), ColumnRole::Constant);
-        assert_eq!(detect("d", &DataType::Date, 0, 10, &ints(10, 0.0, 9.0)), ColumnRole::Datetime);
+        assert_eq!(
+            detect("k", int, 0, 10, &ints(1, 3.0, 3.0)),
+            ColumnRole::Constant
+        );
+        assert_eq!(
+            detect("k", int, 2, 10, &ints(1, 3.0, 3.0)),
+            ColumnRole::Feature
+        );
+        let floats = ColumnStats::Numeric(NumericStats {
+            min: 2.5,
+            max: 2.5,
+            ..Default::default()
+        });
+        assert_eq!(
+            detect("f", &DataType::Float64, 0, 10, &floats),
+            ColumnRole::Constant
+        );
+        assert_eq!(
+            detect("empty", &DataType::Float64, 10, 10, &floats),
+            ColumnRole::Constant
+        );
+        assert_eq!(
+            detect("d", &DataType::Date, 0, 10, &ints(10, 0.0, 9.0)),
+            ColumnRole::Datetime
+        );
 
         let names: Vec<String> = (0..60).map(|i| format!("person {i}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        assert_eq!(detect("name", str_, 0, 60, &text(&names, 1)), ColumnRole::Identifier);
-        let notes: Vec<String> = (0..60).map(|i| format!("a long comment about the visit, number {i}")).collect();
+        assert_eq!(
+            detect("name", str_, 0, 60, &text(&names, 1)),
+            ColumnRole::Identifier
+        );
+        let notes: Vec<String> = (0..60)
+            .map(|i| format!("a long comment about the visit, number {i}"))
+            .collect();
         let notes: Vec<&str> = notes.iter().map(String::as_str).collect();
-        assert_eq!(detect("notes", str_, 0, 60, &text(&notes, 1)), ColumnRole::FreeText);
-        assert_eq!(detect("day", str_, 0, 60, &text(&["2024-05-31", "2024-06-01"], 30)), ColumnRole::Datetime);
-        assert_eq!(detect("city", str_, 0, 60, &text(&["Pune", "Delhi"], 30)), ColumnRole::Feature);
+        assert_eq!(
+            detect("notes", str_, 0, 60, &text(&notes, 1)),
+            ColumnRole::FreeText
+        );
+        assert_eq!(
+            detect("day", str_, 0, 60, &text(&["2024-05-31", "2024-06-01"], 30)),
+            ColumnRole::Datetime
+        );
+        assert_eq!(
+            detect("city", str_, 0, 60, &text(&["Pune", "Delhi"], 30)),
+            ColumnRole::Feature
+        );
     }
 }

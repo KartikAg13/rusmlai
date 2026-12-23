@@ -11,10 +11,9 @@ use crate::{
     display::{Figure, escape},
     error::OrFatal,
     plot::{
-        xy::clipped_path,
         MAX_SAMPLE,
         chart::{Body, Texts},
-        dist::{BoxGroups, MAX_BINS, box_groups, box_hover, boxes, fine_bins, spread_texts},
+        dist::{BoxGroups, MAX_BINS, box_groups, boxes, each_box, fine_bins, spread_texts},
         error::PlotError,
         f64s,
         result::PlotResult,
@@ -24,6 +23,7 @@ use crate::{
             self, Layout, Tick, XScale, YScale, extent, finish, hlines, layout, ordered, range,
             tick_mode,
         },
+        xy::clipped_path,
     },
 };
 
@@ -253,7 +253,13 @@ impl Dataset {
     pub fn try_kdeplot(&self, column: &str, hue: &str) -> Result<Figure, PlotError> {
         let hue_column: Option<&str> = (!hue.is_empty()).then_some(hue);
         let mut result: PlotResult = fine_bins(self, column, hue_column, MAX_BINS)?;
-        let PlotResult::Hist { lo, hi, names, counts } = &mut result else {
+        let PlotResult::Hist {
+            lo,
+            hi,
+            names,
+            counts,
+        } = &mut result
+        else {
             unreachable!("histograms hold Hist results");
         };
         // The shared bins of the cache, unless a group fits inside one of them (a = [0, 1]
@@ -263,15 +269,22 @@ impl Dataset {
         if let Some(hue) = hue_column
             && counts.iter().any(|c| scott(c, (*lo, *hi)).is_none())
         {
-            let (own_names, own_counts, own_ranges) = crate::plot::dist::own_range_hist(self, column, hue, MAX_BINS)?;
-            let squashed: Vec<usize> = (0..counts.len()).filter(|j| scott(&counts[*j], (*lo, *hi)).is_none()).collect();
+            let (own_names, own_counts, own_ranges) =
+                crate::plot::dist::own_range_hist(self, column, hue, MAX_BINS)?;
+            let squashed: Vec<usize> = (0..counts.len())
+                .filter(|j| scott(&counts[*j], (*lo, *hi)).is_none())
+                .collect();
             for j in squashed {
                 if let Some(k) = own_names.iter().position(|name| *name == names[j]) {
                     (counts[j], ranges[j]) = (own_counts[k].clone(), own_ranges[k]);
                 }
             }
         }
-        if !counts.iter().zip(&ranges).any(|(c, range)| scott(c, *range).is_some()) {
+        if !counts
+            .iter()
+            .zip(&ranges)
+            .any(|(c, range)| scott(c, *range).is_some())
+        {
             return Err(PlotError::NoSpread(column.to_string()));
         }
         let texts: Texts = Texts {
@@ -557,11 +570,15 @@ impl Dataset {
         // The line through the finite values: the cached mean is NaN when the column holds NaN.
         let moments = |values: &[f64]| -> (f64, f64) {
             let mean: f64 = values.iter().sum::<f64>() / n as f64;
-            (mean, (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt())
+            (
+                mean,
+                (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt(),
+            )
         };
         let (mut mean, mut std): (f64, f64) = moments(&values);
         let top: f64 = values.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
-        if top > 0.0 && (!(mean.is_finite() && std.is_finite()) || !(1e-100..1e100).contains(&top)) {
+        if top > 0.0 && (!(mean.is_finite() && std.is_finite()) || !(1e-100..1e100).contains(&top))
+        {
             // The squares overflow (1e200) or underflow (1e-200, a std of 0) before the std
             // does: work in units of the largest value.
             let units: Vec<f64> = values.iter().map(|v| v / top).collect();
@@ -569,7 +586,12 @@ impl Dataset {
             (mean, std) = (m * top, s * top);
         }
         let points: Vec<(f64, f64)> = spread(n, MAX_SAMPLE)
-            .map(|i| (crate::preprocess::scaler::normal_ppf(filliben(i, n)), values[i]))
+            .map(|i| {
+                (
+                    crate::preprocess::scaler::normal_ppf(filliben(i, n)),
+                    values[i],
+                )
+            })
             .collect();
         let texts: Texts = Texts {
             title: format!("Q-Q plot: {column}"),
@@ -594,13 +616,13 @@ fn spread(n: usize, k: usize) -> impl Iterator<Item = usize> {
 }
 
 /// Density curves (lines), one per hue group, over the data range or `.xlim`.
-pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, ranges: &[(f64, f64)], style: &Style) -> String {
-    let PlotResult::Hist {
-        names,
-        counts,
-        ..
-    } = result
-    else {
+pub(crate) fn render_kde(
+    texts: &Texts,
+    result: &PlotResult,
+    ranges: &[(f64, f64)],
+    style: &Style,
+) -> String {
+    let PlotResult::Hist { names, counts, .. } = result else {
         unreachable!("density charts hold Hist results");
     };
     let theme: Theme = style.theme();
@@ -662,7 +684,9 @@ pub(crate) fn render_kde(texts: &Texts, result: &PlotResult, ranges: &[(f64, f64
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
     xscale.draw(&mut out, &theme, scale.bottom() + 22.0);
     for (s, j, points) in &curves {
-        let d: String = clipped_path(points, (x_lo, x_hi, y_lo, y_hi), |(x, y)| (xscale.x(x), scale.y(y)));
+        let d: String = clipped_path(points, (x_lo, x_hi, y_lo, y_hi), |(x, y)| {
+            (xscale.x(x), scale.y(y))
+        });
         let mut hover: String = format!("density of {}", texts.x);
         if grouped {
             hover += &format!("\n{} = {}", texts.hue, names[*j]);
@@ -736,48 +760,46 @@ pub(crate) fn render_violin(
     };
     // The widest shown violin fills its slot: a hidden one never shrinks the rest.
     let peak: f64 = (rows.iter())
-        .flat_map(|&i| cols.iter().flat_map(move |&j| shapes[i][j].iter().map(|p| p.1)))
+        .flat_map(|&i| {
+            cols.iter()
+                .flat_map(move |&j| shapes[i][j].iter().map(|p| p.1))
+        })
         .fold(0.0, f64::max)
         .max(1e-300);
 
     let mut out: String = svg::card(&theme, &texts.title(style), &subtitle, l.width, l.height);
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
-    for (n, &i) in rows.iter().enumerate() {
-        let slot_x: f64 = l.left + n as f64 * slot;
-        let start: f64 = slot_x + (slot - width * k as f64) / 2.0;
-        for (s, &j) in cols.iter().enumerate() {
+    each_box(
+        &mut out,
+        (style, texts, &theme),
+        (x_labels, hue_labels, boxes),
+        (&rows, &cols),
+        (l.left, slot, width),
+        (scale.bottom() + 22.0, tick),
+        |out, (i, j), cx, color, hover| {
             let five: [f64; 5] = boxes[i][j];
-            if !five[2].is_finite() {
-                continue; // a missing group stays empty
-            }
-            let color: String = if grouped {
-                style.group_color(s, &hue_labels[j])
-            } else {
-                style.category_color(n, &x_labels[i])
-            };
-            let hover: String = box_hover(
-                texts,
-                &x_labels[i],
-                grouped.then(|| hue_labels[j].as_str()),
-                five,
-            );
-            let cx: f64 = start + (s as f64 + 0.5) * width;
             let half = |d: f64| d / peak * width * 0.48;
             let shape: &[(f64, f64)] = &shapes[i][j];
             // Wholly outside `.ylim`: nothing to draw ("<path d=" Z">" was invalid SVG).
-            if scale.misses(five[0].min(shape.first().map_or(f64::INFINITY, |p| p.0)), five[4].max(shape.last().map_or(f64::NEG_INFINITY, |p| p.0))) {
-                continue;
+            if scale.misses(
+                five[0].min(shape.first().map_or(f64::INFINITY, |p| p.0)),
+                five[4].max(shape.last().map_or(f64::NEG_INFINITY, |p| p.0)),
+            ) {
+                return;
             }
             // The part inside `.ylim`, cut at its edges (clamped, the shape ran flat along the
             // edge; its vertices alone left nothing where the window lies between two).
             let inside: Vec<(f64, f64)> = clip_shape(shape, scale.window());
             if !inside.is_empty() {
                 let left = inside.iter().map(|&(y, d)| (cx - half(d), scale.y(y)));
-                let right = inside.iter().rev().map(|&(y, d)| (cx + half(d), scale.y(y)));
+                let right = inside
+                    .iter()
+                    .rev()
+                    .map(|&(y, d)| (cx + half(d), scale.y(y)));
                 out.push_str(&format!(
                     r##"<path d="{} Z" fill="{color}" fill-opacity="0.7" stroke="{color}" stroke-width="1.2"><title>{}</title></path>"##,
                     svg::polyline(left.chain(right)),
-                    escape(&hover)
+                    escape(hover)
                 ));
             }
             // The inner box: whiskers to the fences, a thick bar from q25 to q75, the median dot.
@@ -793,23 +815,19 @@ pub(crate) fn render_violin(
                 inner.push_str(&format!(r##"<line x1="{cx:.2}" y1="{q25:.2}" x2="{cx:.2}" y2="{q75:.2}" stroke="{ink}" stroke-width="5"/>"##));
             }
             if scale.holds(five[2]) {
-                inner.push_str(&format!(r##"<circle cx="{cx:.2}" cy="{median:.2}" r="2.6" fill="{}"/>"##, theme.background));
+                inner.push_str(&format!(
+                    r##"<circle cx="{cx:.2}" cy="{median:.2}" r="2.6" fill="{}"/>"##,
+                    theme.background
+                ));
             }
             if !inner.is_empty() {
-                out.push_str(&format!(r##"<g><title>{}</title>{inner}</g>"##, escape(&hover)));
+                out.push_str(&format!(
+                    r##"<g><title>{}</title>{inner}</g>"##,
+                    escape(hover)
+                ));
             }
-        }
-        let cx: f64 = slot_x + slot / 2.0;
-        svg::x_tick(
-            &mut out,
-            &theme,
-            &x_labels[i],
-            cx,
-            scale.bottom() + 22.0,
-            slot,
-            tick,
-        );
-    }
+        },
+    );
     hlines(&mut out, &theme, style, &scale, &l);
     finish(&mut out, &theme, style, texts.names(style), &items, &l);
     out
@@ -868,7 +886,10 @@ pub(crate) fn render_qq(
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
     xscale.draw(&mut out, &theme, scale.bottom() + 22.0);
     // A point outside `.xlim` / `.ylim` is not drawn, as in matplotlib (not stuck to the edge).
-    for &(z, v) in drawn.iter().filter(|(z, v)| (x_lo..=x_hi).contains(z) && (y_lo..=y_hi).contains(v)) {
+    for &(z, v) in drawn
+        .iter()
+        .filter(|(z, v)| (x_lo..=x_hi).contains(z) && (y_lo..=y_hi).contains(v))
+    {
         out.push_str(&format!(
             r##"<circle cx="{:.2}" cy="{:.2}" r="2.6" fill="{color}" fill-opacity="0.75"><title>{}</title></circle>"##,
             xscale.x(z),
@@ -891,7 +912,8 @@ pub(crate) fn render_qq(
     }
     // When the limits miss the line, a > b: drawing it would run backwards outside them.
     // A constant column's flat line at a mean outside `.ylim` sat on the edge.
-    if mean.is_finite() && std.is_finite() && a <= b && (std > 0.0 || (y_lo..=y_hi).contains(&mean)) {
+    if mean.is_finite() && std.is_finite() && a <= b && (std > 0.0 || (y_lo..=y_hi).contains(&mean))
+    {
         out.push_str(&format!(
         r##"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-width="2"><title>{}</title></line>"##,
         xscale.x(a),

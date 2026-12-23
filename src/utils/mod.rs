@@ -7,7 +7,9 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use polars::prelude::{ChunkApply, DataType, Expr, IntoSeries, NamedFrom, PlSmallStr, PolarsResult, Series};
+use polars::prelude::{
+    ChunkApply, DataType, Expr, IntoSeries, NamedFrom, PlSmallStr, PolarsResult, Series,
+};
 
 use crate::display::in_notebook;
 
@@ -25,14 +27,22 @@ pub(crate) fn set_setting(var: &'static str, value: &str) {
         let mut kept: Vec<(String, String)> = notebook_settings();
         kept.retain(|(name, _)| name != var);
         kept.push((var.into(), value.into()));
-        let text: String = kept.iter().map(|(name, value)| format!("{name}={value}\n")).collect();
+        let text: String = kept
+            .iter()
+            .map(|(name, value)| format!("{name}={value}\n"))
+            .collect();
         match keep(&notebook_file(), &text) {
             Ok(()) => {
                 // An earlier failed write of this cell left the value here, and it would win.
-                SETTINGS.lock().unwrap_or_else(PoisonError::into_inner).retain(|(name, _)| *name != var);
+                SETTINGS
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|(name, _)| *name != var);
                 return;
             }
-            Err(error) => crate::error::warn(format!("{var} = {value} holds in this cell only: {error}")),
+            Err(error) => {
+                crate::error::warn(format!("{var} = {value} holds in this cell only: {error}"))
+            }
         }
     }
     let mut settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -46,11 +56,20 @@ pub(crate) fn set_setting(var: &'static str, value: &str) {
 pub(crate) fn setting(var: &str) -> Option<String> {
     let mine: Option<String> = {
         let settings = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
-        settings.iter().find(|(name, _)| *name == var).map(|(_, value)| value.clone())
+        settings
+            .iter()
+            .find(|(name, _)| *name == var)
+            .map(|(_, value)| value.clone())
     };
     mine.or_else(|| {
-        let kept: Vec<(String, String)> = if in_notebook() { notebook_settings() } else { Vec::new() };
-        kept.into_iter().find(|(name, _)| name == var).map(|(_, value)| value)
+        let kept: Vec<(String, String)> = if in_notebook() {
+            notebook_settings()
+        } else {
+            Vec::new()
+        };
+        kept.into_iter()
+            .find(|(name, _)| name == var)
+            .map(|(_, value)| value)
     })
     .or_else(|| std::env::var(var).ok())
 }
@@ -61,7 +80,8 @@ pub(crate) fn setting(var: &str) -> Option<String> {
 // reboot), starts with the old kernel's settings; add the process start time to the name if
 // that happens.
 fn notebook_file() -> PathBuf {
-    let dir: PathBuf = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let dir: PathBuf =
+        std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     dir.join(format!("rusmlai-{}.settings", std::process::id()))
 }
 
@@ -70,7 +90,11 @@ fn notebook_file() -> PathBuf {
 fn keep(path: &Path, text: &str) -> std::io::Result<()> {
     let spare: PathBuf = path.with_extension("settings.new");
     let _ = std::fs::remove_file(&spare);
-    OpenOptions::new().write(true).create_new(true).open(&spare)?.write_all(text.as_bytes())?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&spare)?
+        .write_all(text.as_bytes())?;
     std::fs::rename(&spare, path)
 }
 
@@ -78,12 +102,14 @@ fn keep(path: &Path, text: &str) -> std::io::Result<()> {
 /// file another user owns.
 fn notebook_settings() -> Vec<(String, String)> {
     let mut text: String = String::new();
-    if let Ok(mut file) = crate::metadata::utils::no_symlink(OpenOptions::new().read(true)).open(notebook_file()) {
+    if let Ok(mut file) =
+        crate::metadata::utils::no_symlink(OpenOptions::new().read(true)).open(notebook_file())
+    {
         #[cfg(unix)]
         // SAFETY: geteuid has no preconditions and can't fail.
-        let mine: bool = file
-            .metadata()
-            .is_ok_and(|meta| std::os::unix::fs::MetadataExt::uid(&meta) == unsafe { libc::geteuid() });
+        let mine: bool = file.metadata().is_ok_and(|meta| {
+            std::os::unix::fs::MetadataExt::uid(&meta) == unsafe { libc::geteuid() }
+        });
         #[cfg(not(unix))]
         let mine: bool = true;
         if mine {
@@ -109,13 +135,21 @@ pub(crate) fn as_text(column: &polars::prelude::Column) -> PolarsResult<polars::
     // A time zone's local time needs Polars' `timezones` (a zone database): the UTC instant it
     // holds, as the stats' counts have it (their cast back from integers drops the zone).
     if let DataType::Datetime(unit, Some(_)) = column.dtype() {
-        return column.cast(&DataType::Datetime(*unit, None))?.cast(&DataType::String);
+        return column
+            .cast(&DataType::Datetime(*unit, None))?
+            .cast(&DataType::String);
     }
     if !matches!(column.dtype(), DataType::Duration(_)) {
         return column.cast(&DataType::String);
     }
     let texts: Vec<Option<String>> = (0..column.len())
-        .map(|i| column.get(i).ok().filter(|v| !v.is_null()).map(|v| v.to_string()))
+        .map(|i| {
+            column
+                .get(i)
+                .ok()
+                .filter(|v| !v.is_null())
+                .map(|v| v.to_string())
+        })
         .collect();
     Ok(Series::new(column.name().clone(), texts).into())
 }
@@ -146,7 +180,9 @@ pub(crate) fn duration_from_text(text: &str, unit: polars::prelude::TimeUnit) ->
         TimeUnit::Milliseconds => 1_000_000,
     };
     // Whole units only: 1500µs is no millisecond.
-    (nanos % per_unit == 0).then(|| i64::try_from(nanos / per_unit).ok()).flatten()
+    (nanos % per_unit == 0)
+        .then(|| i64::try_from(nanos / per_unit).ok())
+        .flatten()
 }
 
 /// [`as_text`] of a series.
@@ -161,7 +197,11 @@ pub(crate) fn exact_in_f64(series: &Series) -> bool {
     match series.dtype() {
         DataType::Boolean => true,
         dtype if dtype.is_integer() => (series.strict_cast(&DataType::Int64).ok())
-            .and_then(|ints| ints.i64().ok().map(|c| c.iter().flatten().all(|v| (-limit..=limit).contains(&v))))
+            .and_then(|ints| {
+                ints.i64()
+                    .ok()
+                    .map(|c| c.iter().flatten().all(|v| (-limit..=limit).contains(&v)))
+            })
             .unwrap_or(false),
         _ => false,
     }
@@ -169,7 +209,11 @@ pub(crate) fn exact_in_f64(series: &Series) -> bool {
 
 /// The name of a group_by's row count beside key column `key`: never the key's own name.
 pub(crate) fn count_name(key: &str) -> &'static str {
-    if key == "\0count" { "\0count\0" } else { "\0count" }
+    if key == "\0count" {
+        "\0count\0"
+    } else {
+        "\0count"
+    }
 }
 
 /// `s` with every -0.0 as 0.0, in a float series: pandas, numpy's `unique` and scikit-learn take
@@ -178,27 +222,50 @@ pub(crate) fn plus_zero(s: &Series) -> PolarsResult<Series> {
     if !s.dtype().is_float() {
         return Ok(s.clone());
     }
-    let zeroed: Series = s.cast(&DataType::Float64)?.f64()?.apply_values(|v| if v == 0.0 { 0.0 } else { v }).into_series();
+    let zeroed: Series = s
+        .cast(&DataType::Float64)?
+        .f64()?
+        .apply_values(|v| if v == 0.0 { 0.0 } else { v })
+        .into_series();
     zeroed.with_name(s.name().clone()).cast(s.dtype())
 }
 
 /// The edit distance between two names (insert, delete or change one character, or swap
 /// two neighbours: the optimal string alignment distance), ignoring case.
 fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
+    let (a, b): (Vec<char>, Vec<char>) = (
+        a.to_lowercase().chars().collect(),
+        b.to_lowercase().chars().collect(),
+    );
     let mut d: Vec<Vec<usize>> = vec![vec![0; b.len() + 1]; a.len() + 1];
     (0..=a.len()).for_each(|i| d[i][0] = i);
     (0..=b.len()).for_each(|j| d[0][j] = j);
     for i in 1..=a.len() {
         for j in 1..=b.len() {
             let change: usize = usize::from(a[i - 1] != b[j - 1]);
-            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + change);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + change);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
             }
         }
     }
     d[a.len()][b.len()]
+}
+
+/// A Polars error without the query plan Polars appends (it shows internal steps), and with the
+/// next step for join keys of two types.
+pub(crate) fn polars_message(error: &polars::error::PolarsError) -> String {
+    let text: String = error.to_string();
+    let message: &str = text
+        .split("\n\nResolved plan until failure")
+        .next()
+        .unwrap_or(&text);
+    match message.contains("join keys") {
+        true => format!("{message}: cast one side with Dataset::astype"),
+        false => message.to_string(),
+    }
 }
 
 /// " Did you mean 'x'?" for the name of `available` (a comma-separated list) closest to
@@ -212,7 +279,9 @@ pub(crate) fn did_you_mean(wanted: &str, available: &str) -> String {
         .map(|name| (distance(wanted, name), name))
         .min_by_key(|(d, _)| *d);
     match best {
-        Some((d, name)) if d <= (wanted.chars().count() / 3).max(1) => format!(" Did you mean '{name}'?"),
+        Some((d, name)) if d <= (wanted.chars().count() / 3).max(1) => {
+            format!(" Did you mean '{name}'?")
+        }
         _ => String::new(),
     }
 }
@@ -225,7 +294,10 @@ mod did_you_mean_tests {
     fn a_close_name_is_suggested_and_a_far_one_is_not() {
         assert_eq!(did_you_mean("nmae", "id,name,age"), " Did you mean 'name'?");
         assert_eq!(did_you_mean("CGPA", "id,cgpa"), " Did you mean 'cgpa'?");
-        assert_eq!(did_you_mean("study_hour", "study_hours,age"), " Did you mean 'study_hours'?");
+        assert_eq!(
+            did_you_mean("study_hour", "study_hours,age"),
+            " Did you mean 'study_hours'?"
+        );
         assert_eq!(did_you_mean("grade", "id,name,age"), "");
         assert_eq!(did_you_mean("x", ""), "");
     }
@@ -249,16 +321,28 @@ mod notebook_tests {
 
     #[test]
     fn a_notebook_setting_goes_to_a_file_not_the_environment() {
-        let dir: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/tmp/notebook-settings"));
+        let dir: PathBuf = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/tmp/notebook-settings"
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "utils::notebook_tests::notebook_child", "--ignored", "--quiet"])
+            .args([
+                "--exact",
+                "utils::notebook_tests::notebook_child",
+                "--ignored",
+                "--quiet",
+            ])
             .env("EVCXR_IS_RUNTIME", "1")
             .env("XDG_RUNTIME_DIR", &dir)
             .env_remove("RUSMLAI_THEME")
             .output()
             .unwrap();
-        assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
         let file: PathBuf = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().path())

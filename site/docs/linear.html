@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Linear models | rusmlai</title>
+  <meta name="description" content="Linear models and naive Bayes in rusmlai: LinearRegression, Ridge, Lasso, ElasticNet, LogisticRegression, GaussianNB, with the scikit-learn version of each example.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/linear.html">
+  <meta name="theme-color" content="#15171C">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Linear models | rusmlai">
+  <meta property="og:description" content="Linear models and naive Bayes in rusmlai: LinearRegression, Ridge, Lasso, ElasticNet, LogisticRegression, GaussianNB, with the scikit-learn version of each example.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/linear.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/linear.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Linear models, a page of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../style.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
+  </script>
+  <script src="../dots.js" defer></script>
+  <script src="../site.js" defer></script>
+</head>
+<body class="doc">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
+      </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
+    </div>
+  </header>
+
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html" aria-current="page">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html" aria-current="page">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="article">
+      <header class="chapter">
+        <h1>Linear models</h1>
+        <p id="chapter-lead" class="intro">Least squares, Ridge, Lasso, ElasticNet and logistic regression, with their cross-validated forms, then naive Bayes. Each has a simple and a nerdy example next to its scikit-learn version.</p>
+        <canvas class="glyph" data-shape="line" aria-hidden="true"></canvas>
+      </header>
+
+<p>The examples start from <a href="models.html#setup">the setup on the Models page</a>: <code>train</code> and <code>test</code> for numbers, <code>train_c</code> and <code>test_c</code> for classes.</p>
+
+<section class="doc-section" aria-labelledby="linear">
+<h2 id="linear">Least squares to logistic regression</h2>
+<h3 id="linear-regression"><code>LinearRegression</code></h3>
+<p class="item-lede">Least squares: one weight per feature plus an intercept. Python: <code>sklearn.linear_model.LinearRegression</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LinearRegression examples">
+    <button type="button" role="tab" id="linear-regression-simple-tab" aria-controls="linear-regression-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="linear-regression-nerdy-tab" aria-controls="linear-regression-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="linear-regression-simple" aria-labelledby="linear-regression-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LinearRegression::new();
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));
+println!("{:?} {:.3}", model.coef_, model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LinearRegression
+
+model = LinearRegression().fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")
+print(model.coef_, model.intercept_)</code></pre><ul><li>One parallel pass builds XᵀX; faer solves it, and a feature that adds nothing new gets weight 0 (the rank is in <code>rank_</code>).</li>
+<li>The weights match scikit-learn's to about 1e-12.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="linear-regression-nerdy" aria-labelledby="linear-regression-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+// Impute missing numeric values, standardize scales, and one-hot encode categories
+let prep = ColumnTransformer::new()
+    .add(
+        "num",
+        &amp;["age", "study_hours", "class_attendance", "sleep_hours"],
+        steps![SimpleImputer::new().strategy("median"), StandardScaler::new()],
+    )
+    .add(
+        "cat",
+        &amp;["gender", "course", "internet_access", "sleep_quality", "study_method", "facility_rating", "exam_difficulty"],
+        steps![OneHotEncoder::new().handle_unknown("ignore")],
+    );
+
+let mut pipe = Pipeline::new(prep, LinearRegression::new());
+pipe.fit(&amp;train, "exam_score");
+
+let preds = pipe.predict(&amp;test);
+let test_r2: f64 = pipe.score(&amp;test, "exam_score");
+println!("Test R² = {test_r2:.4}, intercept = {:.3}", pipe.model.intercept_);
+
+for (name, weight) in pipe.model.feature_names_in_.iter().zip(&amp;pipe.model.coef_) {
+    println!("{name:&lt;32} {weight:&gt;+.4}");
+}
+println!("Matrix rank: {:?}, singular values: {:?}", pipe.model.rank_, pipe.model.singular_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+# Impute missing numeric values, standardize scales, and one-hot encode categories
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
+     ["age", "study_hours", "class_attendance", "sleep_hours"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"),
+     ["gender", "course", "internet_access", "sleep_quality",
+      "study_method", "facility_rating", "exam_difficulty"]),
+])
+
+pipe = Pipeline([("prep", prep), ("model", LinearRegression())])
+pipe.fit(X_train, y_train)
+
+preds = pipe.predict(X_test)
+test_r2 = pipe.score(X_test, y_test)
+model = pipe.named_steps["model"]
+print(f"Test R² = {test_r2:.4f}, intercept = {model.intercept_:.3f}")
+
+for name, weight in zip(pipe.named_steps["prep"].get_feature_names_out(), model.coef_):
+    print(f"{name:&lt;32} {weight:&gt;+.4f}")
+print(f"Matrix rank: {model.rank_}, singular values: {model.singular_}")</code></pre><p>A statsmodels-style table: <code>summary</code> on the number columns gives standard errors, t, p, confidence intervals, AIC and the condition number.</p><pre><code class="rust">let ds: Dataset = read_csv("train.csv");
+let clean = ds.select(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"]).dropna(&amp;[]);
+let mut ols = LinearRegression::new();
+ols.fit(&amp;clean, "exam_score");
+println!("coef: {:?}, intercept: {:.4}", ols.coef_, ols.intercept_);
+
+let mut non_neg = LinearRegression::new().positive(true);
+non_neg.fit(&amp;clean, "exam_score");
+assert!(non_neg.coef_.iter().all(|&amp;w| w &gt;= 0.0));
+
+let summary: OlsSummary = ols.summary(&amp;clean, "exam_score"); // prints 3 formatted tables &amp; returns struct
+println!(
+    "Adj R² = {:.4}, AIC = {:.1}, Cond No = {:.1}",
+    summary.rsquared_adj, summary.aic, summary.condition_number
+);
+for i in 0..summary.names.len() {
+    println!(
+        "{:&lt;18} coef={:&gt;8.4} se={:&gt;7.4} t={:&gt;7.2} p={:.4} CI=[{:.3}, {:.3}]",
+        summary.names[i], summary.params[i], summary.bse[i],
+        summary.tvalues[i], summary.pvalues[i], summary.conf_int[i].0, summary.conf_int[i].1
+    );
+}</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+import statsmodels.api as sm
+from sklearn.linear_model import LinearRegression
+
+df = pd.read_csv("train.csv")
+clean = df[["study_hours", "class_attendance", "sleep_hours", "exam_score"]].dropna()
+X, y = clean.drop(columns="exam_score"), clean["exam_score"]
+ols = LinearRegression().fit(X, y)
+print(f"coef: {ols.coef_}, intercept: {ols.intercept_:.4f}")
+
+non_neg = LinearRegression(positive=True).fit(X, y)
+assert (non_neg.coef_ &gt;= 0).all()
+
+fit = sm.OLS(y, sm.add_constant(X)).fit()
+print(fit.summary())   # three formatted tables
+print(f"Adj R² = {fit.rsquared_adj:.4f}, AIC = {fit.aic:.1f}, Cond No = {fit.condition_number:.1f}")
+ci = fit.conf_int()
+for name in fit.params.index:
+    print(f"{name:&lt;18} coef={fit.params[name]:&gt;8.4f} se={fit.bse[name]:&gt;7.4f} "
+          f"t={fit.tvalues[name]:&gt;7.2f} p={fit.pvalues[name]:.4f} "
+          f"CI=[{ci.loc[name, 0]:.3f}, {ci.loc[name, 1]:.3f}]")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 3 settings</summary><dl>
+<div><dt><code>tol</code></dt><dd>The rank cutoff: a direction of the centered features whose singular value is at most <code>tol</code> times the largest counts as zero, so its coefficient is 0, as in scikit-learn 1.9’s <code>lstsq(X, y, cond=tol)</code>. 0 or more. Default 1e-6. <code>positive(true)</code> ignores it.</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> fits through the origin. The intercept is never penalized.</dd></div>
+<div><dt><code>positive</code></dt><dd><code>true</code> keeps every coefficient at 0 or more. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>coef_<wbr></code></dt><dd>One coefficient per feature, in the order of <code>feature_names_in_</code>, learned by <code>fit</code>.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term, learned by <code>fit</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>Rounds of coordinate descent; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>dual_<wbr>gap_<wbr></code></dt><dd>The duality gap at the end of coordinate descent, on ElasticNet’s scale; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>rank_<wbr></code></dt><dd>The rank of the centered features; only for a solve with no penalty.</dd></div>
+<div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
+<div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge"><code>Ridge</code></h3>
+<p class="item-lede">Least squares with an L2 penalty: <code>alpha</code> pulls every weight toward 0. Python: <code>sklearn.linear_model.Ridge</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Ridge examples">
+    <button type="button" role="tab" id="ridge-simple-tab" aria-controls="ridge-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-nerdy-tab" aria-controls="ridge-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-simple" aria-labelledby="ridge-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Ridge::new(); // alpha = 1
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Ridge
+
+model = Ridge().fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-nerdy" aria-labelledby="ridge-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+    .remainder("passthrough");
+let mut pipe = Pipeline::new(prep, Ridge::new().alpha(50.0).fit_intercept(true));
+pipe.fit(&amp;train, "exam_score");
+println!("R² {:.4}, weights {:?}", pipe.score(&amp;test, "exam_score"), pipe.model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+prep = ColumnTransformer([("num", StandardScaler(), ["age", "study_hours", "class_attendance", "sleep_hours"])],
+                         remainder="passthrough")
+pipe = Pipeline([("prep", prep), ("model", Ridge(alpha=50.0, fit_intercept=True))]).fit(X_train, y_train)
+print(f"R² {pipe.score(X_test, y_test):.4f}, weights {pipe.named_steps['model'].coef_}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 5 settings</summary><dl>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most rounds of coordinate descent with <code>positive(true)</code>. Default: until converged (at most 1,000).</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> fits through the origin. The intercept is never penalized.</dd></div>
+<div><dt><code>positive</code></dt><dd><code>true</code> keeps every coefficient at 0 or more. Default <code>false</code>.</dd></div>
+<div><dt><code>alpha</code></dt><dd>The strength of the penalty, 0 or more. Default 1.0. On Ridge’s scale: the squared error is summed, not averaged, over the rows.</dd></div>
+<div><dt><code>tol</code></dt><dd>Coordinate descent stops when the duality gap is below <code>tol</code> times ‖y − ȳ‖². Default 1e-4.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>coef_<wbr></code></dt><dd>One coefficient per feature, in the order of <code>feature_names_in_</code>, learned by <code>fit</code>.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term, learned by <code>fit</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>Rounds of coordinate descent; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>dual_<wbr>gap_<wbr></code></dt><dd>The duality gap at the end of coordinate descent, on ElasticNet’s scale; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>rank_<wbr></code></dt><dd>The rank of the centered features; only for a solve with no penalty.</dd></div>
+<div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
+<div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="lasso"><code>Lasso</code></h3>
+<p class="item-lede">Least squares with an L1 penalty: weak features get a weight of exactly 0. Python: <code>sklearn.linear_model.Lasso</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="Lasso examples">
+    <button type="button" role="tab" id="lasso-simple-tab" aria-controls="lasso-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="lasso-nerdy-tab" aria-controls="lasso-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="lasso-simple" aria-labelledby="lasso-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Lasso::new().alpha(0.1);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}, weights {:?}", model.score(&amp;test, "exam_score"), model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Lasso
+
+model = Lasso(alpha=0.1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}, weights {model.coef_}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="lasso-nerdy" aria-labelledby="lasso-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = Lasso::new()
+    .alpha(1.0)
+    .max_iter(5_000)
+    .tol(1e-6)
+    .selection("random")
+    .random_state(7);
+model.fit(&amp;train, "exam_score");
+let dropped = model.coef_.iter().filter(|w| **w == 0.0).count();
+println!("{dropped} features at 0 after {:?} rounds", model.n_iter_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import Lasso
+
+model = Lasso(alpha=1.0, max_iter=5_000, tol=1e-6, selection="random", random_state=7)
+model.fit(X_train, y_train)
+dropped = (model.coef_ == 0).sum()
+print(f"{dropped} features at 0 after {model.n_iter_} rounds")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 8 settings</summary><dl>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> fits through the origin. The intercept is never penalized.</dd></div>
+<div><dt><code>positive</code></dt><dd><code>true</code> keeps every coefficient at 0 or more. Default <code>false</code>.</dd></div>
+<div><dt><code>alpha</code></dt><dd>The strength of the L1 penalty, 0 or more. Default 1.0. With 0 the model is least squares, which <code>LinearRegression</code> solves better.</dd></div>
+<div><dt><code>tol</code></dt><dd>Coordinate descent stops when the duality gap is below <code>tol</code> times ‖y − ȳ‖². Default 1e-4.</dd></div>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most rounds of coordinate descent. Default 1000.</dd></div>
+<div><dt><code>selection</code></dt><dd><code>"cyclic"</code> (the default) updates the coefficients in order; <code>"random"</code> picks one at random each step, seeded by <code>random_state</code>, which can converge faster when <code>tol</code> is above 1e-4.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of <code>selection("random")</code>. Default 42.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> starts coordinate descent from the coefficients of the last <code>fit</code> when it saw the same features. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>coef_<wbr></code></dt><dd>One coefficient per feature, in the order of <code>feature_names_in_</code>, learned by <code>fit</code>.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term, learned by <code>fit</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>Rounds of coordinate descent; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>dual_<wbr>gap_<wbr></code></dt><dd>The duality gap at the end of coordinate descent, on ElasticNet’s scale; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>rank_<wbr></code></dt><dd>The rank of the centered features; only for a solve with no penalty.</dd></div>
+<div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
+<div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="elastic-net"><code>ElasticNet</code></h3>
+<p class="item-lede">A mix of the L1 and L2 penalties; <code>l1_ratio</code> sets the share of L1. Python: <code>sklearn.linear_model.ElasticNet</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ElasticNet examples">
+    <button type="button" role="tab" id="elastic-net-simple-tab" aria-controls="elastic-net-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="elastic-net-nerdy-tab" aria-controls="elastic-net-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="elastic-net-simple" aria-labelledby="elastic-net-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ElasticNet::new().alpha(0.1); // l1_ratio = 0.5
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import ElasticNet
+
+model = ElasticNet(alpha=0.1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="elastic-net-nerdy" aria-labelledby="elastic-net-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ElasticNet::new()
+    .alpha(0.5)
+    .l1_ratio(0.8)
+    .positive(true)
+    .max_iter(2_000);
+model.fit(&amp;train, "exam_score");
+println!("{:?}", model.coef_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import ElasticNet
+
+model = ElasticNet(alpha=0.5, l1_ratio=0.8, positive=True, max_iter=2_000).fit(X_train, y_train)
+print(model.coef_)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 9 settings</summary><dl>
+<div><dt><code>l1_<wbr>ratio</code></dt><dd>The L1 share of the penalty, from 0 (all L2) to 1 (all L1: <code>Lasso</code>). Default 0.5.</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> fits through the origin. The intercept is never penalized.</dd></div>
+<div><dt><code>positive</code></dt><dd><code>true</code> keeps every coefficient at 0 or more. Default <code>false</code>.</dd></div>
+<div><dt><code>alpha</code></dt><dd>The strength of the penalty, 0 or more. Default 1.0.</dd></div>
+<div><dt><code>tol</code></dt><dd>Coordinate descent stops when the duality gap is below <code>tol</code> times ‖y − ȳ‖². Default 1e-4.</dd></div>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most rounds of coordinate descent. Default 1000.</dd></div>
+<div><dt><code>selection</code></dt><dd><code>"cyclic"</code> (the default) updates the coefficients in order; <code>"random"</code> picks one at random each step, seeded by <code>random_state</code>, which can converge faster when <code>tol</code> is above 1e-4.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of <code>selection("random")</code>. Default 42.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> starts coordinate descent from the coefficients of the last <code>fit</code> when it saw the same features. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>coef_<wbr></code></dt><dd>One coefficient per feature, in the order of <code>feature_names_in_</code>, learned by <code>fit</code>.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term, learned by <code>fit</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>Rounds of coordinate descent; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>dual_<wbr>gap_<wbr></code></dt><dd>The duality gap at the end of coordinate descent, on ElasticNet’s scale; <code>None</code> when the exact solve ran.</dd></div>
+<div><dt><code>rank_<wbr></code></dt><dd>The rank of the centered features; only for a solve with no penalty.</dd></div>
+<div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
+<div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge-cv"><code>RidgeCV</code></h3>
+<p class="item-lede">Ridge that picks its own <code>alpha</code> by leave-one-out, from one eigendecomposition. Python: <code>sklearn.linear_model.RidgeCV</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RidgeCV examples">
+    <button type="button" role="tab" id="ridge-cv-simple-tab" aria-controls="ridge-cv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-cv-nerdy-tab" aria-controls="ridge-cv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-cv-simple" aria-labelledby="ridge-cv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeCV::new(); // alphas 0.1, 1 and 10
+model.fit(&amp;train, "exam_score");
+println!("best alpha {}", model.alpha_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeCV
+
+model = RidgeCV().fit(X_train, y_train)
+print(f"best alpha {model.alpha_}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-cv-nerdy" aria-labelledby="ridge-cv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeCV::new().alphas([0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]);
+model.fit(&amp;train, "exam_score");
+println!("alpha {}, score {:.4}, weights {:?}", model.alpha_, model.best_score_, model.coef_());</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeCV
+
+model = RidgeCV(alphas=[0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]).fit(X_train, y_train)
+print(f"alpha {model.alpha_}, score {model.best_score_:.4f}, weights {model.coef_}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>Both settings</summary><dl>
+<div><dt><code>alphas</code></dt><dd>The alphas to try, each above 0. Default <code>[0.1, 1.0, 10.0]</code>.</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term, never penalized.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>alpha_<wbr></code></dt><dd>The alpha that scored best, learned by <code>fit</code>.</dd></div>
+<div><dt><code>best_<wbr>score_<wbr></code></dt><dd>Minus the mean squared leave-one-out error at <code>alpha_</code> (higher is better), learned by <code>fit</code>.</dd></div>
+<div><dt><code>coef_<wbr></code></dt><dd>The coefficients of the ridge at <code>alpha_</code>, in the order of <code>feature_names_in_()</code>.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term of the ridge at <code>alpha_</code>.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="logistic-regression"><code>LogisticRegression</code></h3>
+<p class="item-lede">Probabilities of each class from a weighted sum, for two classes or more. Python: <code>sklearn.linear_model.LogisticRegression</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LogisticRegression examples">
+    <button type="button" role="tab" id="logistic-regression-simple-tab" aria-controls="logistic-regression-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="logistic-regression-nerdy-tab" aria-controls="logistic-regression-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="logistic-regression-simple" aria-labelledby="logistic-regression-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegression::new();
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));
+let proba: Dataset = model.predict_proba(&amp;test_c); // one column per class</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegression
+
+model = LogisticRegression().fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")
+proba = model.predict_proba(Xc_test)  # one column per class</code></pre><ul><li>Newton steps on the weighted Gram matrix, the same steps as scikit-learn's <code>newton-cholesky</code> solver.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="logistic-regression-nerdy" aria-labelledby="logistic-regression-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let prep = ColumnTransformer::new()
+    .add("num", &amp;["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+    .add("cat", &amp;text, steps![OneHotEncoder::new().handle_unknown("ignore")]);
+let mut model = Pipeline::new(prep, LogisticRegression::new().C(0.1).max_iter(200).tol(1e-6));
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));
+println!("{:?} {:?}", model.model.classes_, model.model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+prep = ColumnTransformer([("num", StandardScaler(), ["age", "study_hours", "class_attendance", "sleep_hours"]),
+                          ("cat", OneHotEncoder(handle_unknown="ignore"), text)])
+model = Pipeline([("prep", prep), ("model", LogisticRegression(C=0.1, max_iter=200, tol=1e-6))])
+model.fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")
+print(model.named_steps["model"].classes_, model.named_steps["model"].intercept_)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 5 settings</summary><dl>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> has none.</dd></div>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most Newton steps. Default 100.</dd></div>
+<div><dt><code>tol</code></dt><dd>Newton stops when the largest gradient entry and half the Newton decrement are both at most <code>tol</code>. Default 1e-4.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> starts Newton from the coefficients of the last <code>fit</code> when it saw the same features and classes. Default <code>false</code>.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd>How much each class counts (<code>ClassWeight</code>): <code>"balanced"</code>, or pairs such as <code>[("yes", 5.0), ("no", 1.0)]</code>. Default: every row counts once.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+<div><dt><code>coef_<wbr></code></dt><dd>The coefficients, in the order of <code>feature_names_in_</code>: one row for <code>classes_[1]</code> with two classes, one row per class with more.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term of each row of <code>coef_</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The Newton steps <code>fit</code> took.</dd></div>
+<div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>The objective after each Newton step: the mean log loss of the training rows plus the penalty. The journal draws it.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="logistic-regression-cv"><code>LogisticRegressionCV</code></h3>
+<p class="item-lede">Logistic regression that tries 10 values of <code>C</code> over folds and keeps the best. Python: <code>sklearn.linear_model.LogisticRegressionCV</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LogisticRegressionCV examples">
+    <button type="button" role="tab" id="logistic-regression-cv-simple-tab" aria-controls="logistic-regression-cv-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="logistic-regression-cv-nerdy-tab" aria-controls="logistic-regression-cv-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="logistic-regression-cv-simple" aria-labelledby="logistic-regression-cv-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegressionCV::new();
+model.fit(&amp;train_c, "passed");
+println!("best C {}", model.C_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegressionCV
+
+model = LogisticRegressionCV().fit(Xc_train, yc_train)
+print(f"best C {model.C_[0]}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="logistic-regression-cv-nerdy" aria-labelledby="logistic-regression-cv-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LogisticRegressionCV::new()
+    .Cs(20)
+    .cv(StratifiedKFold::new().n_splits(5).shuffle(true))
+    .scoring("roc_auc")
+    .max_iter(300);
+model.fit(&amp;train_c, "passed");
+println!("C {} of {:?}", model.C_, model.Cs_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import LogisticRegressionCV
+from sklearn.model_selection import StratifiedKFold
+
+model = LogisticRegressionCV(Cs=20, cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+                             scoring="roc_auc", max_iter=300).fit(Xc_train, yc_train)
+print(f"C {model.C_[0]} of {model.Cs_}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 7 settings</summary><dl>
+<div><dt><code>cv</code></dt><dd>The folds (<code>Cv</code>): a count such as <code>5</code> (stratified, not shuffled) or a splitter such as <code>StratifiedKFold::new().shuffle(true)</code>. Default 5.</dd></div>
+<div><dt><code>scoring</code></dt><dd>The scikit-learn scorer that ranks the values of <code>C</code> on the held-out rows, such as <code>"roc_auc"</code> or <code>"neg_log_loss"</code> (the classifier scorers of <code>Model::try_evaluate</code>). Default <code>""</code>: the accuracy, scikit-learn 1.9’s default.</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term; <code>false</code> has none.</dd></div>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most Newton steps of each fit. Default 100.</dd></div>
+<div><dt><code>tol</code></dt><dd>Newton’s stopping tolerance in each fit (<code>LogisticRegression::tol</code>). Default 1e-4.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd>How much each class counts in every fit (<code>LogisticRegression::class_weight</code>). <code>"balanced"</code> weighs the classes by all the rows, once for every fold, as scikit-learn does. The scores of the folds are not weighted.</dd></div>
+<div><dt><code>refit</code></dt><dd><code>true</code> (the default) fits every row at the best <code>C</code>; <code>false</code> averages the coefficients of each fold at its own best <code>C</code>, and <code>C_</code> is the mean of those.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>scores_<wbr></code></dt><dd>The score of each fold (rows) at each <code>C</code> (columns).</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The Newton steps of each fold at each <code>C</code>.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
+<div><dt><code>coef_<wbr></code></dt><dd>The coefficients of the final model (<code>LogisticRegression::coef_</code>).</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant terms of the final model.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="ridge-classifier"><code>RidgeClassifier</code></h3>
+<p class="item-lede">Ridge on ±1 targets: a fast linear classifier with no probabilities (it has <code>decision_function</code>). Python: <code>sklearn.linear_model.RidgeClassifier</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RidgeClassifier examples">
+    <button type="button" role="tab" id="ridge-classifier-simple-tab" aria-controls="ridge-classifier-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="ridge-classifier-nerdy-tab" aria-controls="ridge-classifier-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="ridge-classifier-simple" aria-labelledby="ridge-classifier-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeClassifier::new();
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeClassifier
+
+model = RidgeClassifier().fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="ridge-classifier-nerdy" aria-labelledby="ridge-classifier-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = RidgeClassifier::new().alpha(10.0).class_weight("balanced");
+model.fit(&amp;train_c, "passed");
+let margins: Dataset = model.decision_function(&amp;test_c);
+println!("{:?} {:?}", model.classes_, model.intercept_);</code></pre>
+<pre class="py"><code class="python">from sklearn.linear_model import RidgeClassifier
+
+model = RidgeClassifier(alpha=10.0, class_weight="balanced").fit(Xc_train, yc_train)
+margins = model.decision_function(Xc_test)
+print(model.classes_, model.intercept_)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 3 settings</summary><dl>
+<div><dt><code>alpha</code></dt><dd>The strength of the L2 penalty, on <code>Ridge</code>’s scale: 0 or more, larger is stronger. Default 1.</dd></div>
+<div><dt><code>fit_<wbr>intercept</code></dt><dd><code>true</code> (the default) learns a constant term, never penalized.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd>How much each class counts (<code>ClassWeight</code>): <code>"balanced"</code>, or pairs such as <code>[("yes", 5.0)]</code>. Default: every class the same.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
+<div><dt><code>coef_<wbr></code></dt><dd>The coefficients, in the order of <code>feature_names_in_</code>: one row for <code>classes_[1]</code> with two classes, one row per class with more.</dd></div>
+<div><dt><code>intercept_<wbr></code></dt><dd>The constant term of each row of <code>coef_</code> (0 with <code>fit_intercept(false)</code>).</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="bayes">
+<h2 id="bayes">Naive Bayes</h2>
+<h3 id="gaussian-nb"><code>GaussianNB</code></h3>
+<p class="item-lede">Gives every class a mean and a variance per column. It is among the fastest classifiers to fit, and a fair baseline. Python: <code>sklearn.naive_bayes.GaussianNB</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="GaussianNB examples">
+    <button type="button" role="tab" id="gaussian-nb-simple-tab" aria-controls="gaussian-nb-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="gaussian-nb-nerdy-tab" aria-controls="gaussian-nb-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="gaussian-nb-simple" aria-labelledby="gaussian-nb-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = GaussianNB::new();
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.naive_bayes import GaussianNB
+
+model = GaussianNB().fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="gaussian-nb-nerdy" aria-labelledby="gaussian-nb-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Class shares that differ from the training rows', and wider bells
+let mut model = GaussianNB::new().priors([0.4, 0.6]).var_smoothing(1e-6);
+model.fit(&amp;train_c, "passed");
+println!("{:?} {:?}", model.classes_, model.theta_[0]); // the means in the first class
+let proba: Dataset = model.predict_proba(&amp;test_c);</code></pre>
+<pre class="py"><code class="python">from sklearn.naive_bayes import GaussianNB
+
+# Class shares that differ from the training rows', and wider bells
+model = GaussianNB(priors=[0.4, 0.6], var_smoothing=1e-6).fit(Xc_train, yc_train)
+print(model.classes_, model.theta_[0])  # the means in the first class
+proba = model.predict_proba(Xc_test)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>Both settings</summary><dl>
+<div><dt><code>priors</code></dt><dd>The prior probability of each class, in sorted order; they add up to 1. Default: each class’s share of the training rows.</dd></div>
+<div><dt><code>var_<wbr>smoothing</code></dt><dd>The share of the largest feature variance that is added to every variance, so that a feature with one value in a class does not decide alone. Default 1e-9.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
+<div><dt><code>class_<wbr>count_<wbr></code></dt><dd>The rows of each class.</dd></div>
+<div><dt><code>class_<wbr>prior_<wbr></code></dt><dd>The prior probability of each class: <code>priors</code>, or its share of the rows.</dd></div>
+<div><dt><code>theta_<wbr></code></dt><dd>The mean of each feature (column) in each class (row).</dd></div>
+<div><dt><code>var_<wbr></code></dt><dd>The variance of each feature (column) in each class (row), <code>epsilon_</code> included.</dd></div>
+<div><dt><code>epsilon_<wbr></code></dt><dd>What was added to every variance: <code>var_smoothing</code> times the largest feature variance.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="categorical-nb"><code>CategoricalNB</code></h3>
+<p class="item-lede">Counts how often each category comes with each class. Text columns go in as they are; scikit-learn needs codes. Python: <code>sklearn.naive_bayes.CategoricalNB</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="CategoricalNB examples">
+    <button type="button" role="tab" id="categorical-nb-simple-tab" aria-controls="categorical-nb-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="categorical-nb-nerdy-tab" aria-controls="categorical-nb-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="categorical-nb-simple" aria-labelledby="categorical-nb-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let ds = Dataset::new(
+    df!(
+        "sky" =&gt; ["sun", "sun", "rain", "rain", "cloud", "rain"],
+        "wind" =&gt; ["low", "mid", "high", "high", "mid", "low"],
+        "play" =&gt; ["yes", "yes", "no", "no", "yes", "no"],
+    )
+    .unwrap(),
+    "",
+);
+let mut model = CategoricalNB::new();
+model.fit(&amp;ds, "play");
+println!("{:.3?}", model.predict_proba(&amp;ds).to_list("yes"));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.naive_bayes import CategoricalNB
+from sklearn.preprocessing import OrdinalEncoder
+
+ds = pd.DataFrame({
+    "sky": ["sun", "sun", "rain", "rain", "cloud", "rain"],
+    "wind": ["low", "mid", "high", "high", "mid", "low"],
+    "play": ["yes", "yes", "no", "no", "yes", "no"],
+})
+x = OrdinalEncoder().fit_transform(ds[["sky", "wind"]])
+model = CategoricalNB().fit(x, ds["play"])
+print(model.predict_proba(x)[:, 1])</code></pre>
+  </div></div>
+  <div role="tabpanel" id="categorical-nb-nerdy" aria-labelledby="categorical-nb-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Bin the numbers, then count: at least 10 categories per column
+let prep = ColumnTransformer::new()
+    .add("bins", &amp;["study_hours", "sleep_hours"], steps![KBinsDiscretizer::new().n_bins(10).encode("ordinal")]);
+let mut pipe = Pipeline::new(prep, CategoricalNB::new().alpha(0.5).min_categories(10));
+pipe.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", pipe.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.compose import ColumnTransformer
+from sklearn.naive_bayes import CategoricalNB
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import KBinsDiscretizer
+
+# Bin the numbers, then count: at least 10 categories per column
+bins = KBinsDiscretizer(n_bins=10, encode="ordinal", quantile_method="averaged_inverted_cdf")
+prep = ColumnTransformer([("bins", bins, ["study_hours", "sleep_hours"])])
+pipe = Pipeline([("prep", prep), ("model", CategoricalNB(alpha=0.5, min_categories=10))])
+pipe.fit(Xc_train, yc_train)
+print(f"accuracy {pipe.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 5 settings</summary><dl>
+<div><dt><code>alpha</code></dt><dd>What is added to every count (Laplace smoothing), so that a category a class never had does not rule the class out. 0 adds nothing. Default 1.</dd></div>
+<div><dt><code>force_<wbr>alpha</code></dt><dd><code>false</code> raises an <code>alpha</code> below 1e-10 to 1e-10. Default <code>true</code>: <code>alpha</code> as it is.</dd></div>
+<div><dt><code>fit_<wbr>prior</code></dt><dd><code>false</code> gives every class the same prior probability. Default <code>true</code>: its share of the training rows.</dd></div>
+<div><dt><code>class_<wbr>prior</code></dt><dd>The prior probability of each class, in sorted order, in place of the rows’.</dd></div>
+<div><dt><code>min_<wbr>categories</code></dt><dd>The least number of categories of every feature (<code>4</code>), or of some, by name (<code>[("sky", 4)]</code>): room for categories that the training rows lack. An unseen text category takes the first free place.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
+<div><dt><code>class_<wbr>count_<wbr></code></dt><dd>The rows of each class.</dd></div>
+<div><dt><code>class_<wbr>log_<wbr>prior_<wbr></code></dt><dd>The log of each class’s prior probability.</dd></div>
+<div><dt><code>category_<wbr>count_<wbr></code></dt><dd>For each feature, the rows of each class (row) with each category (column).</dd></div>
+<div><dt><code>feature_<wbr>log_<wbr>prob_<wbr></code></dt><dd>For each feature, the log of the smoothed share of each category in each class.</dd></div>
+<div><dt><code>n_<wbr>categories_<wbr></code></dt><dd>How many categories each feature has.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="models.html"><small>Previous</small><span>Models</span></a><a class="next" href="trees.html"><small>Next</small><span>Trees</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
+    <nav aria-label="Footer">
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
+      <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
+      <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
+      <a href="selection.html">Model selection</a>
+      <a href="names.html">Python names</a>
+      <a href="versions.html">Versions</a>
+    </nav>
+  </footer>
+</body>
+</html>

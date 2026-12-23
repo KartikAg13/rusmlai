@@ -1,0 +1,1184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ensembles | rusmlai</title>
+  <meta name="description" content="Forests, bagging, boosting, XGBoost, LightGBM, CatBoost, stacking and blending in rusmlai, with the Python version of each example.">
+  <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/ensembles.html">
+  <meta name="theme-color" content="#15171C">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rusmlai">
+  <meta property="og:title" content="Ensembles | rusmlai">
+  <meta property="og:description" content="Forests, bagging, boosting, XGBoost, LightGBM, CatBoost, stacking and blending in rusmlai, with the Python version of each example.">
+  <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/ensembles.html">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/ensembles.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Ensembles, a page of the rusmlai guide">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../style.css">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
+  </script>
+  <script src="../dots.js" defer></script>
+  <script src="../site.js" defer></script>
+</head>
+<body class="doc">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
+      </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
+    </div>
+  </header>
+
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html" aria-current="page">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html" aria-current="page">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="article">
+      <header class="chapter">
+        <h1>Ensembles</h1>
+        <p id="chapter-lead" class="intro">Forests, bagging, histogram boosting, XGBoost, LightGBM and CatBoost, then stacking and blending. Each has a simple and a nerdy example next to its Python version.</p>
+        <canvas class="glyph" data-shape="forest" aria-hidden="true"></canvas>
+      </header>
+
+<p>The examples start from <a href="models.html#setup">the setup on the Models page</a>: <code>train</code> and <code>test</code> for numbers, <code>train_c</code> and <code>test_c</code> for classes.</p>
+
+<section class="doc-section" aria-labelledby="forests">
+<h2 id="forests">Forests and bagging</h2>
+<h3 id="random-forest"><code>RandomForestRegressor</code> / <code>RandomForestClassifier</code></h3>
+<p class="item-lede">Many trees, each on a bootstrap sample of the rows; the forest averages them. Python: <code>sklearn.ensemble.RandomForestRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="RandomForestRegressor examples">
+    <button type="button" role="tab" id="random-forest-simple-tab" aria-controls="random-forest-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="random-forest-nerdy-tab" aria-controls="random-forest-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="random-forest-simple" aria-labelledby="random-forest-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut forest = RandomForestRegressor::new().n_estimators(100);
+forest.fit(&amp;train, "exam_score");
+println!("R² {:.4}", forest.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor
+
+forest = RandomForestRegressor(n_estimators=100, random_state=42).fit(X_train, y_train)
+print(f"R² {forest.score(X_test, y_test):.4f}")</code></pre><ul><li>The buckets are made once for all trees; a bootstrap sample is a count per row, not a copy.</li><li>Trees grow as tasks on all cores, and the forest is the same on one core and on all.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="random-forest-nerdy" aria-labelledby="random-forest-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut forest = RandomForestClassifier::new()
+    .n_estimators(300)
+    .criterion("entropy")
+    .max_depth(12)
+    .min_samples_leaf(5)
+    .max_features("sqrt")
+    .max_samples(0.5)
+    .class_weight("balanced")
+    .oob_score(true)
+    .random_state(7);
+forest.fit(&amp;train_c, "passed");
+println!("out-of-bag accuracy {:?}", forest.oob_score_);
+for (name, importance) in forest.feature_names_in_.iter().zip(&amp;forest.feature_importances_) {
+    println!("{name:&lt;20} {importance:.3}");
+}</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestClassifier
+
+forest = RandomForestClassifier(n_estimators=300, criterion="entropy", max_depth=12, min_samples_leaf=5,
+                                max_features="sqrt", max_samples=0.5, class_weight="balanced",
+                                oob_score=True, random_state=7).fit(Xc_train, yc_train)
+print(f"out-of-bag accuracy {forest.oob_score_}")
+for name, importance in zip(forest.feature_names_in_, forest.feature_importances_):
+    print(f"{name:&lt;20} {importance:.3f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 16 settings</summary><dl>
+<div><dt><code>criterion</code></dt><dd><b>RandomForestRegressor</b>: What a split makes smaller: <code>"squared_error"</code>, the only one so far. <b>RandomForestClassifier</b>: What a split makes smaller: <code>"gini"</code> (the default), or <code>"entropy"</code> / <code>"log_loss"</code>, two names of the same measure.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The number of trees. Default 100.</dd></div>
+<div><dt><code>bootstrap</code></dt><dd><code>true</code> (the default) grows each tree on its own sample of the rows, drawn with repeats; <code>false</code> gives every tree every row, so the trees differ only by the features their nodes draw.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> makes the next <code>fit</code> keep the trees the model has and grow only those that <code>n_estimators</code> adds: <code>model = model.n_estimators(200)</code>, then <code>fit</code>. On the same rows and settings that is the forest a cold fit of 200 trees gives. Default <code>false</code>: each fit starts over.</dd></div>
+<div><dt><code>oob_<wbr>score</code></dt><dd><code>true</code> scores each training row with the trees that did not draw it, into <code>oob_score_</code>: a test score without a test set. Default <code>false</code>. It needs <code>bootstrap(true)</code>.</dd></div>
+<div><dt><code>max_<wbr>samples</code></dt><dd>The rows each tree draws, as a share of the rows above 0 and at most 1. Default: as many as there are rows. A count (scikit-learn’s int) is not taken.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf. Default: no limit, so a tree grows until every leaf is pure or can’t be split.</dd></div>
+<div><dt><code>monotonic_<wbr>cst</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free. For a classifier it is the probability of the second class, and the target has two classes: <code>.monotonic_cst(&amp;[("area", 1), ("age", -1)])</code>. (scikit-learn: <code>monotonic_cst</code>, a list by the place of each column.)</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>split</code></dt><dd>The fewest rows a node needs to be split. Default 2. A count of rows: scikit-learn’s share of the rows (a float) is not taken.</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>leaf</code></dt><dd>The fewest rows on each side of a split. Default 1. A count of rows, like <code>min_samples_split</code>.</dd></div>
+<div><dt><code>max_<wbr>features</code></dt><dd>How many features each node may split on, drawn anew for each node: a count (<code>3</code>), a share of the features (<code>0.5</code>; <code>1.0</code> is all of them), <code>"sqrt"</code> or <code>"log2"</code>. Like scikit-learn, a node looks at more features while every one it drew has a single value among its rows.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of every draw: the features of each node, and in a forest the rows of each tree. Default 42, so every run gives the same model.</dd></div>
+<div><dt><code>min_<wbr>impurity_<wbr>decrease</code></dt><dd>A node is split only when that takes at least this much off the impurity, weighted by the node’s share of the rows. Default 0.</dd></div>
+<div><dt><code>max_<wbr>leaf_<wbr>nodes</code></dt><dd>The most leaves, 2 or more. The tree then grows leaf by leaf: the leaf whose split takes most off the impurity is split first, like scikit-learn’s. Default: no limit.</dd></div>
+<div><dt><code>max_<wbr>bins</code></dt><dd>The most buckets per feature, 2 to 65,535. Default 255. A feature with at most this many distinct values is split exactly, like scikit-learn’s tree; one with more is split between quantile buckets, like <code>HistGradientBoosting*</code> (<code>max_bins</code>). scikit-learn’s trees and forests have no such setting: set it to at least a feature’s distinct values to split that feature as they do, at the cost of larger histograms. A text feature has at most 255 categories.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd><code>RandomForestClassifier</code> only. How much each class counts: <code>"balanced"</code>, so that a rare class counts as much as a frequent one, <code>"balanced_subsample"</code>, the same from the rows each tree drew, or your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>. Default: every row counts once. With a bootstrap, <code>"balanced"</code> and your own weights set how often each row is drawn, as in scikit-learn; <code>"balanced_subsample"</code> weighs the rows each tree drew.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>The mean of the trees’ importances, as shares that sum to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The fitted trees.</dd></div>
+<div><dt><code>oob_<wbr>score_<wbr></code></dt><dd><b>RandomForestRegressor</b>: With <code>oob_score(true)</code>: R² on the training rows, each one predicted by the trees that did not draw it. <b>RandomForestClassifier</b>: With <code>oob_score(true)</code>: the accuracy on the training rows, each one predicted by the trees that did not draw it.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd><code>RandomForestClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="extra-trees"><code>ExtraTreesRegressor</code> / <code>ExtraTreesClassifier</code></h3>
+<p class="item-lede">A forest whose trees cut at random thresholds, on every row: faster, and often as good. Python: <code>sklearn.ensemble.ExtraTreesRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="ExtraTreesRegressor examples">
+    <button type="button" role="tab" id="extra-trees-simple-tab" aria-controls="extra-trees-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="extra-trees-nerdy-tab" aria-controls="extra-trees-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="extra-trees-simple" aria-labelledby="extra-trees-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ExtraTreesRegressor::new().n_estimators(100);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import ExtraTreesRegressor
+
+model = ExtraTreesRegressor(n_estimators=100, random_state=42).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="extra-trees-nerdy" aria-labelledby="extra-trees-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = ExtraTreesClassifier::new()
+    .n_estimators(400)
+    .max_features(0.5)
+    .min_samples_leaf(3)
+    .bootstrap(true)
+    .oob_score(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("out-of-bag accuracy {:?}", model.oob_score_);</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import ExtraTreesClassifier
+
+model = ExtraTreesClassifier(n_estimators=400, max_features=0.5, min_samples_leaf=3, bootstrap=True,
+                             oob_score=True, random_state=7).fit(Xc_train, yc_train)
+print(f"out-of-bag accuracy {model.oob_score_}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 16 settings</summary><dl>
+<div><dt><code>criterion</code></dt><dd><b>ExtraTreesRegressor</b>: What a split makes smaller: <code>"squared_error"</code>, the only one so far. <b>ExtraTreesClassifier</b>: What a split makes smaller: <code>"gini"</code> (the default), or <code>"entropy"</code> / <code>"log_loss"</code>, two names of the same measure.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The number of trees. Default 100.</dd></div>
+<div><dt><code>bootstrap</code></dt><dd><code>true</code> (the default) grows each tree on its own sample of the rows, drawn with repeats; <code>false</code> gives every tree every row, so the trees differ only by the features their nodes draw.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> makes the next <code>fit</code> keep the trees the model has and grow only those that <code>n_estimators</code> adds: <code>model = model.n_estimators(200)</code>, then <code>fit</code>. On the same rows and settings that is the forest a cold fit of 200 trees gives. Default <code>false</code>: each fit starts over.</dd></div>
+<div><dt><code>oob_<wbr>score</code></dt><dd><code>true</code> scores each training row with the trees that did not draw it, into <code>oob_score_</code>: a test score without a test set. Default <code>false</code>. It needs <code>bootstrap(true)</code>.</dd></div>
+<div><dt><code>max_<wbr>samples</code></dt><dd>The rows each tree draws, as a share of the rows above 0 and at most 1. Default: as many as there are rows. A count (scikit-learn’s int) is not taken.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf. Default: no limit, so a tree grows until every leaf is pure or can’t be split.</dd></div>
+<div><dt><code>monotonic_<wbr>cst</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free. For a classifier it is the probability of the second class, and the target has two classes: <code>.monotonic_cst(&amp;[("area", 1), ("age", -1)])</code>. (scikit-learn: <code>monotonic_cst</code>, a list by the place of each column.)</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>split</code></dt><dd>The fewest rows a node needs to be split. Default 2. A count of rows: scikit-learn’s share of the rows (a float) is not taken.</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>leaf</code></dt><dd>The fewest rows on each side of a split. Default 1. A count of rows, like <code>min_samples_split</code>.</dd></div>
+<div><dt><code>max_<wbr>features</code></dt><dd>How many features each node may split on, drawn anew for each node: a count (<code>3</code>), a share of the features (<code>0.5</code>; <code>1.0</code> is all of them), <code>"sqrt"</code> or <code>"log2"</code>. Like scikit-learn, a node looks at more features while every one it drew has a single value among its rows.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of every draw: the features of each node, and in a forest the rows of each tree. Default 42, so every run gives the same model.</dd></div>
+<div><dt><code>min_<wbr>impurity_<wbr>decrease</code></dt><dd>A node is split only when that takes at least this much off the impurity, weighted by the node’s share of the rows. Default 0.</dd></div>
+<div><dt><code>max_<wbr>leaf_<wbr>nodes</code></dt><dd>The most leaves, 2 or more. The tree then grows leaf by leaf: the leaf whose split takes most off the impurity is split first, like scikit-learn’s. Default: no limit.</dd></div>
+<div><dt><code>max_<wbr>bins</code></dt><dd>The most buckets per feature, 2 to 65,535. Default 255. A feature with at most this many distinct values is split exactly, like scikit-learn’s tree; one with more is split between quantile buckets, like <code>HistGradientBoosting*</code> (<code>max_bins</code>). scikit-learn’s trees and forests have no such setting: set it to at least a feature’s distinct values to split that feature as they do, at the cost of larger histograms. A text feature has at most 255 categories.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd><code>ExtraTreesClassifier</code> only. How much each class counts: <code>"balanced"</code>, so that a rare class counts as much as a frequent one, <code>"balanced_subsample"</code>, the same from the rows each tree drew, or your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>. Default: every row counts once. With a bootstrap, <code>"balanced"</code> and your own weights set how often each row is drawn, as in scikit-learn; <code>"balanced_subsample"</code> weighs the rows each tree drew.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>The mean of the trees’ importances, as shares that sum to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The fitted trees.</dd></div>
+<div><dt><code>oob_<wbr>score_<wbr></code></dt><dd><b>ExtraTreesRegressor</b>: With <code>oob_score(true)</code>: R² on the training rows, each one predicted by the trees that did not draw it. <b>ExtraTreesClassifier</b>: With <code>oob_score(true)</code>: the accuracy on the training rows, each one predicted by the trees that did not draw it.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd><code>ExtraTreesClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="bagging"><code>BaggingRegressor</code> / <code>BaggingClassifier</code></h3>
+<p class="item-lede">Copies of any model, each on its own sample of rows (and of features); their mean or vote. Python: <code>sklearn.ensemble.BaggingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="BaggingRegressor examples">
+    <button type="button" role="tab" id="bagging-simple-tab" aria-controls="bagging-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="bagging-nerdy-tab" aria-controls="bagging-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="bagging-simple" aria-labelledby="bagging-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = BaggingRegressor::new(DecisionTreeRegressor::new());
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import BaggingRegressor
+from sklearn.tree import DecisionTreeRegressor
+
+model = BaggingRegressor(DecisionTreeRegressor(), random_state=42).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="bagging-nerdy" aria-labelledby="bagging-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = BaggingClassifier::new(LogisticRegression::new())
+    .n_estimators(20)
+    .max_samples(0.5)
+    .max_features(0.8)
+    .bootstrap(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("{} models, accuracy {:.4}", model.estimators_.len(), model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import BaggingClassifier
+from sklearn.linear_model import LogisticRegression
+
+model = BaggingClassifier(LogisticRegression(), n_estimators=20, max_samples=0.5, max_features=0.8,
+                          bootstrap=True, random_state=7).fit(Xc_train, yc_train)
+print(f"{len(model.estimators_)} models, accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The number of copies of the base model. Default 10.</dd></div>
+<div><dt><code>max_<wbr>samples</code></dt><dd>The rows each copy trains on, as a share of the rows above 0 and at most 1. Default 1.0. A count (scikit-learn’s int) is not taken.</dd></div>
+<div><dt><code>max_<wbr>features</code></dt><dd>The features each copy trains on, as a share of the features above 0 and at most 1, drawn once per copy. Default 1.0. A count is not taken.</dd></div>
+<div><dt><code>bootstrap</code></dt><dd><code>true</code> (the default) draws each copy’s rows with repeats; <code>false</code> draws them without, so <code>max_samples(1.0)</code> then gives every copy every row.</dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> makes the next <code>fit</code> keep the copies the bag has and train only those that <code>n_estimators</code> adds; on the same rows that is the bag a cold fit gives. Default <code>false</code>: each fit starts over.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of every draw. Default 42, so every run gives the same bag. A base model with a <code>random_state</code> of its own keeps it in every copy.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>estimators_<wbr></code></dt><dd>The fitted copies of the base model.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd><code>BaggingClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="boosting">
+<h2 id="boosting">Boosting</h2>
+<h3 id="hist-gradient-boosting"><code>HistGradientBoostingRegressor</code> / <code>HistGradientBoostingClassifier</code></h3>
+<p class="item-lede">Trees grown one after another, each on the errors of the ones before. It reads text columns as categories. Python: <code>sklearn.ensemble.HistGradientBoostingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="HistGradientBoostingRegressor examples">
+    <button type="button" role="tab" id="hist-gradient-boosting-simple-tab" aria-controls="hist-gradient-boosting-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="hist-gradient-boosting-nerdy-tab" aria-controls="hist-gradient-boosting-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="hist-gradient-boosting-simple" aria-labelledby="hist-gradient-boosting-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+let mut model = HistGradientBoostingRegressor::new().max_leaf_nodes(63);
+model.fit(&amp;train, "exam_score");
+let predictions = model.predict(&amp;test);
+let r2: f64 = model.score(&amp;test, "exam_score");</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.model_selection import train_test_split
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+model = HistGradientBoostingRegressor(max_leaf_nodes=63, categorical_features="from_dtype")
+model.fit(X_train, y_train)
+predictions = model.predict(X_test)
+r2 = model.score(X_test, y_test)</code></pre><ul><li>Leaf-wise trees of <code>max_leaf_nodes</code>; the split search is scikit-learn's, operation for operation, so the scores match to 5 or 6 digits.</li><li>Early stopping holds rows out and writes the validation curve to the <a href="models.html#journal">training journal</a>.</li></ul>
+  </div></div>
+  <div role="tabpanel" id="hist-gradient-boosting-nerdy" aria-labelledby="hist-gradient-boosting-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = HistGradientBoostingClassifier::new()
+    .learning_rate(0.05)
+    .max_iter(500)
+    .max_leaf_nodes(31)
+    .min_samples_leaf(40)
+    .l2_regularization(1.0)
+    .early_stopping(true)
+    .validation_fraction(0.1)
+    .n_iter_no_change(20)
+    .class_weight("balanced")
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("stopped after {} rounds, accuracy {:.4}", model.n_iter_, model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import HistGradientBoostingClassifier
+
+model = HistGradientBoostingClassifier(learning_rate=0.05, max_iter=500, max_leaf_nodes=31,
+                                       min_samples_leaf=40, l2_regularization=1.0, early_stopping=True,
+                                       validation_fraction=0.1, n_iter_no_change=20,
+                                       class_weight="balanced", random_state=7).fit(Xc_train, yc_train)
+print(f"stopped after {model.n_iter_} rounds, accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 23 settings</summary><dl>
+<div><dt><code>loss</code></dt><dd><code>HistGradientBoostingRegressor</code> only. What the trees lower, scikit-learn’s names: <code>"squared_error"</code> (the default, the mean), <code>"absolute_error"</code> (the median), <code>"quantile"</code> (the quantile of <code>quantile</code>), <code>"poisson"</code> (counts: a target of 0 or more) or <code>"gamma"</code> (a target above 0). The last two predict through a log link, so a prediction is never below 0.</dd></div>
+<div><dt><code>quantile</code></dt><dd><code>HistGradientBoostingRegressor</code> only. The quantile the <code>"quantile"</code> loss predicts, 0 to 1: 0.5 is the median, 0.9 a value that 90% of the targets are below.</dd></div>
+<div><dt><code>learning_<wbr>rate</code></dt><dd>How much of each tree’s step is taken, above 0. Default 0.1. A smaller rate needs more rounds and often scores better.</dd></div>
+<div><dt><code>max_<wbr>iter</code></dt><dd>The most rounds. Default 100. With early stopping the model may take fewer (<code>n_iter_</code>).</dd></div>
+<div><dt><code>max_<wbr>leaf_<wbr>nodes</code></dt><dd>The most leaves of each tree. Default 31. 0 is no limit, scikit-learn’s <code>None</code>.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf of each tree. Default: no limit.</dd></div>
+<div><dt><code>min_<wbr>samples_<wbr>leaf</code></dt><dd>The fewest rows in a leaf. Default 20. On fewer than a few hundred rows, a smaller number lets the trees split at all.</dd></div>
+<div><dt><code>l2_<wbr>regularization</code></dt><dd>The L2 penalty on the values of the leaves, 0 or more. Default 0.</dd></div>
+<div><dt><code>l1_<wbr>regularization</code></dt><dd>The L1 penalty on the values of the leaves, 0 or more. Default 0: a leaf’s Σg moves this much towards 0 first, so small leaves predict 0. LightGBM’s and XGBoost’s <code>reg_alpha</code>; scikit-learn has none.</dd></div>
+<div><dt><code>min_<wbr>split_<wbr>gain</code></dt><dd>The least a split must take off the loss to be made, 0 or more. Default 0. LightGBM’s <code>min_split_gain</code>, XGBoost’s <code>gamma</code> (the same threshold on the same gain). scikit-learn has none.</dd></div>
+<div><dt><code>max_<wbr>features</code></dt><dd>The share of the features each node finds its split among, drawn anew for each node (rounded up, at least one). Default 1.0: every feature. scikit-learn’s <code>max_features</code>, LightGBM’s and XGBoost’s <code>colsample_bynode</code>.</dd></div>
+<div><dt><code>subsample</code></dt><dd>The share of the training rows each round’s trees grow on, drawn anew each round. Default 1.0: every row. The other rows still get the round’s trees, so the gradients stay exact. LightGBM’s and XGBoost’s <code>subsample</code>; scikit-learn’s histogram boosting has none.</dd></div>
+<div><dt><code>categorical_<wbr>features</code></dt><dd>The features to split as categories: a split then sends a set of categories left, not the values below a threshold. Default: every text column (scikit-learn’s <code>"from_dtype"</code>); <code>&amp;[]</code> none. A categorical feature has at most <code>max_bins</code> categories, numbers or text.</dd></div>
+<div><dt><code>monotonic_<wbr>cst</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free. For a classifier it is the probability of the second class, and the target has two classes: <code>.monotonic_cst(&amp;[("area", 1), ("age", -1)])</code>. The losses <code>"absolute_error"</code> and <code>"quantile"</code> set each leaf after its tree grows, so there the prediction can break the constraint, as in scikit-learn.</dd></div>
+<div><dt><code>interaction_<wbr>cst</code></dt><dd>Which features may act together: a branch splits only on features of one group. Groups of names, <code>vec![vec!["age", "income"], vec!["city"]]</code> (the features no group names are one more group), <code>"no_interactions"</code> (each feature alone) or <code>"pairwise"</code> (two at most). Default: any features. <code>Interactions</code></dd></div>
+<div><dt><code>warm_<wbr>start</code></dt><dd><code>true</code> makes the next <code>fit</code> keep the trees the model has and add the rounds up to <code>max_iter</code>: <code>model = model.max_iter(200)</code>, then <code>fit</code>. On the same rows and settings that is the model a cold fit of 200 rounds gives, for the price of the new ones. Default <code>false</code>: each fit starts over.</dd></div>
+<div><dt><code>max_<wbr>bins</code></dt><dd>The most buckets per feature, 2 to 255. Default 255, like scikit-learn.</dd></div>
+<div><dt><code>early_<wbr>stopping</code></dt><dd><code>true</code> holds <code>validation_fraction</code> of the rows out of training and stops when the loss on them has not got better for <code>n_iter_no_change</code> rounds; <code>false</code> runs every round on every row. Default: <code>true</code> above 10,000 rows, scikit-learn’s <code>"auto"</code>.</dd></div>
+<div><dt><code>validation_<wbr>fraction</code></dt><dd>The share of the rows held out for early stopping, above 0 and below 1. Default 0.1. A count (scikit-learn’s int) is not taken.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr>no_<wbr>change</code></dt><dd>Early stopping waits this many rounds for a better loss. Default 10.</dd></div>
+<div><dt><code>tol</code></dt><dd>A loss counts as better when it is lower by more than this. Default 1e-7.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the rows held out for early stopping, of the rows each round draws (<code>subsample</code>) and of the features each node draws (<code>max_features</code>). Default 42.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd><code>HistGradientBoostingClassifier</code> only. How much each class counts: <code>"balanced"</code>, so that a rare class counts as much as a frequent one, or your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>. A class weight multiplies each row’s gradient and hessian, as in scikit-learn. Default: every row counts once.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took: all of them, or fewer with early stopping.</dd></div>
+<div><dt><code>train_<wbr>score_<wbr></code></dt><dd>With early stopping: minus the loss of the training rows before the first round and after each one, like scikit-learn’s.</dd></div>
+<div><dt><code>validation_<wbr>score_<wbr></code></dt><dd>The same for the rows held out.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>Each feature’s importance, as the model’s library computes it by default: XGBoost’s mean gain of the feature’s splits, as shares that sum to 1; LightGBM’s number of its splits; CatBoost’s PredictionValuesChange, which sums to 100. scikit-learn’s histogram boosting has none: rusmlai’s is the mean over the trees of the share of the loss each feature’s splits took off, summing to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The trees: one per round, or one per class and round, round after round.</dd></div>
+<div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="adaboost"><code>AdaBoostClassifier</code></h3>
+<p class="item-lede">SAMME boosting: each small tree weighs the rows the last ones got wrong more. Python: <code>sklearn.ensemble.AdaBoostClassifier</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="AdaBoostClassifier examples">
+    <button type="button" role="tab" id="adaboost-simple-tab" aria-controls="adaboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="adaboost-nerdy-tab" aria-controls="adaboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="adaboost-simple" aria-labelledby="adaboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = AdaBoostClassifier::new(); // 50 stumps
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import AdaBoostClassifier
+
+model = AdaBoostClassifier(random_state=42).fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="adaboost-nerdy" aria-labelledby="adaboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = AdaBoostClassifier::new()
+    .estimator(DecisionTreeClassifier::new().max_depth(3))
+    .n_estimators(200)
+    .learning_rate(0.5)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import AdaBoostClassifier
+from sklearn.tree import DecisionTreeClassifier
+
+model = AdaBoostClassifier(DecisionTreeClassifier(max_depth=3), n_estimators=200, learning_rate=0.5,
+                           random_state=7).fit(Xc_train, yc_train)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 4 settings</summary><dl>
+<div><dt><code>estimator</code></dt><dd>The tree each round grows, with its settings. Default: a stump, <code>DecisionTreeClassifier::new().max_depth(1)</code>.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The most rounds. Default 50.</dd></div>
+<div><dt><code>learning_<wbr>rate</code></dt><dd>What each tree’s vote is multiplied by, above 0. Default 1.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the trees’ feature draws (with <code>max_features</code> on the estimator). Default 42. A tree with every feature draws nothing.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>The trees’ importances, weighted by their votes, as shares that sum to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The trees, in the order they were grown.</dd></div>
+<div><dt><code>estimator_<wbr>weights_<wbr></code></dt><dd>The vote of each tree.</dd></div>
+<div><dt><code>estimator_<wbr>errors_<wbr></code></dt><dd>The weighted error of each tree on the rows it was grown on.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="warm-start">Add trees to a fitted model</h3>
+<p class="item-lede">With <code>warm_start(true)</code> the next <code>fit</code> keeps the trees the model has and grows only the new ones. For forests, bags and histogram boosting. Python: <code>warm_start=True</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="warm-start examples">
+    <button type="button" role="tab" id="warm-start-simple-tab" aria-controls="warm-start-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="warm-start-nerdy-tab" aria-controls="warm-start-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="warm-start-simple" aria-labelledby="warm-start-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut forest = RandomForestRegressor::new().n_estimators(50).warm_start(true);
+forest.fit(&amp;train, "exam_score");
+
+// Keeps the 50 trees and grows 50 more
+let mut forest = forest.n_estimators(100);
+forest.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor
+
+forest = RandomForestRegressor(n_estimators=50, warm_start=True)
+forest.fit(X_train, y_train)
+
+# Keeps the 50 trees and grows 50 more
+forest.set_params(n_estimators=100)
+forest.fit(X_train, y_train)</code></pre>
+  </div></div>
+  <div role="tabpanel" id="warm-start-nerdy" aria-labelledby="warm-start-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Stop when 50 more rounds gain less than 0.0005 of R²
+let mut model = HistGradientBoostingRegressor::new().max_iter(50).warm_start(true);
+model.fit(&amp;train, "exam_score");
+let mut best: f64 = model.score(&amp;test, "exam_score");
+for rounds in [100, 150, 200] {
+    model = model.max_iter(rounds);
+    model.fit(&amp;train, "exam_score");
+    let score: f64 = model.score(&amp;test, "exam_score");
+    println!("{rounds} rounds: R² {score:.4}");
+    if score - best &lt; 0.0005 {
+        break;
+    }
+    best = score;
+}</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import HistGradientBoostingRegressor
+
+model = HistGradientBoostingRegressor(max_iter=50, warm_start=True)
+model.fit(X_train, y_train)
+best = model.score(X_test, y_test)
+for rounds in [100, 150, 200]:
+    model.set_params(max_iter=rounds)
+    model.fit(X_train, y_train)
+    score = model.score(X_test, y_test)
+    print(f"{rounds} rounds: R² {score:.4f}")
+    if score - best &lt; 0.0005:
+        break
+    best = score</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+
+</section>
+
+<section class="doc-section" aria-labelledby="libraries">
+<h2 id="libraries">XGBoost, LightGBM and CatBoost</h2>
+<h3 id="xgboost"><code>XGBRegressor</code> / <code>XGBClassifier</code></h3>
+<p class="item-lede">XGBoost's names, defaults and split rules on rusmlai's tree engine. Its trees match XGBoost's node for node on fixed data. <code>rate_drop(0.1)</code> turns on dropout (DART). Python: <code>xgboost.XGBRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="XGBRegressor examples">
+    <button type="button" role="tab" id="xgboost-simple-tab" aria-controls="xgboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="xgboost-nerdy-tab" aria-controls="xgboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="xgboost-simple" aria-labelledby="xgboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
+
+// Default settings: n_estimators=100, max_depth=6, learning_rate=0.3, reg_lambda=1.0
+let mut xgb = XGBRegressor::new();
+xgb.fit(&amp;train, "exam_score");
+
+let preds = xgb.predict(&amp;test);
+let r2: f64 = xgb.score(&amp;test, "exam_score");
+println!("XGBRegressor R² = {r2:.4} ({} trees)", xgb.n_iter_);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+X, y = df.drop(columns="exam_score"), df["exam_score"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42)
+
+# Default settings: n_estimators=100, max_depth=6, learning_rate=0.3, reg_lambda=1.0
+xgb = XGBRegressor(enable_categorical=True)
+xgb.fit(X_train, y_train)
+
+preds = xgb.predict(X_test)
+r2 = xgb.score(X_test, y_test)
+print(f"XGBRegressor R² = {r2:.4f} ({xgb.get_booster().num_boosted_rounds()} trees)")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="xgboost-nerdy" aria-labelledby="xgboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut tuned = XGBRegressor::new()
+    .n_estimators(600)
+    .max_depth(5)
+    .learning_rate(0.05)
+    .min_child_weight(10.0)
+    .gamma(0.1)
+    .subsample(0.8)
+    .colsample_bytree(0.8)
+    .colsample_bylevel(0.9)
+    .reg_alpha(0.5)
+    .reg_lambda(2.0)
+    .random_state(42);
+
+// Predict the 90th percentile of exam scores
+let mut p90 = XGBRegressor::new()
+    .objective("reg:quantileerror")
+    .quantile_alpha(0.9)
+    .n_estimators(200)
+    .learning_rate(0.1);
+p90.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from xgboost import XGBRegressor
+
+tuned = XGBRegressor(
+    n_estimators=600,
+    max_depth=5,
+    learning_rate=0.05,
+    min_child_weight=10.0,
+    gamma=0.1,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    colsample_bylevel=0.9,
+    reg_alpha=0.5,
+    reg_lambda=2.0,
+    random_state=42,
+    enable_categorical=True,
+)
+
+# Predict the 90th percentile of exam scores
+p90 = XGBRegressor(
+    objective="reg:quantileerror",
+    quantile_alpha=0.9,
+    n_estimators=200,
+    learning_rate=0.1,
+    enable_categorical=True,
+)
+p90.fit(X_train, y_train)</code></pre><p>Early stopping on an evaluation set, then the importances:</p><pre><code class="rust">let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
+let (train_rows, rest) = train_test_split(&amp;ds, 0.3, 42, "");
+let (eval_rows, test_rows) = train_test_split(&amp;rest, 0.5, 42, "");
+
+let mut xgb = XGBRegressor::new()
+    .n_estimators(1000)
+    .learning_rate(0.05)
+    .max_depth(6)
+    .early_stopping_rounds(25);
+
+xgb.fit_eval_set(&amp;train_rows, "exam_score", &amp;eval_rows);
+
+println!("Best round: {} of 1000", xgb.n_iter_);
+println!("Last eval score (-loss): {:?}", xgb.validation_score_.last());
+
+// Feature importances sum to 1.0 in feature_names_in_ order
+for (feat, imp) in xgb.feature_names_in_.iter().zip(&amp;xgb.feature_importances_) {
+    println!("{feat:&lt;20} {:.3}", imp);
+}
+println!("Holdout R²: {:.4}", xgb.score(&amp;test_rows, "exam_score"));</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
+
+df = pd.read_csv("train.csv").drop(columns=["id"])
+df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
+train_rows, rest = train_test_split(df, test_size=0.3, random_state=42)
+eval_rows, test_rows = train_test_split(rest, test_size=0.5, random_state=42)
+
+def xy(rows):
+    return rows.drop(columns="exam_score"), rows["exam_score"]
+
+(X_tr, y_tr), (X_ev, y_ev), (X_te, y_te) = xy(train_rows), xy(eval_rows), xy(test_rows)
+
+xgb = XGBRegressor(
+    n_estimators=1000,
+    learning_rate=0.05,
+    max_depth=6,
+    early_stopping_rounds=25,
+    enable_categorical=True,
+)
+xgb.fit(X_tr, y_tr, eval_set=[(X_ev, y_ev)], verbose=False)
+
+print(f"Best round: {xgb.best_iteration + 1} of 1000")
+print(f"Last eval score: {xgb.evals_result()['validation_0']['rmse'][-1]}")
+
+# Feature importances sum to 1.0, in column order
+for feat, imp in zip(X_tr.columns, xgb.feature_importances_):
+    print(f"{feat:&lt;20} {imp:.3f}")
+print(f"Holdout R²: {xgb.score(X_te, y_te):.4f}")</code></pre><p>The classifier takes the same settings, plus the class balance:</p><pre><code class="rust">let mut clf = XGBClassifier::new()
+    .n_estimators(300)
+    .max_depth(4)
+    .learning_rate(0.1)
+    .scale_pos_weight(2.0)
+    .max_delta_step(1.0);
+clf.fit(&amp;train_c, "passed");
+let proba: Dataset = clf.predict_proba(&amp;test_c);</code></pre>
+<pre class="py"><code class="python">from xgboost import XGBClassifier
+
+clf = XGBClassifier(n_estimators=300, max_depth=4, learning_rate=0.1, scale_pos_weight=2.0,
+                    max_delta_step=1.0).fit(Xc_train, yc_train)
+proba = clf.predict_proba(Xc_test)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 30 settings</summary><dl>
+<div><dt><code>objective</code></dt><dd><b>XGBRegressor</b>: What the trees lower, XGBoost’s names: <code>"reg:squarederror"</code> (the default), <code>"reg:absoluteerror"</code>, <code>"reg:quantileerror"</code>, <code>"reg:pseudohubererror"</code>, <code>"count:poisson"</code>, <code>"reg:gamma"</code> or <code>"reg:tweedie"</code>. The last three predict through a log link. <b>XGBClassifier</b>: <code>"binary:logistic"</code> (the default; with more than two classes it is <code>"multi:softprob"</code>, as in XGBoost’s scikit-learn wrapper), <code>"multi:softprob"</code> or <code>"multi:softmax"</code> (the same trees; <code>predict</code> is the same).</dd></div>
+<div><dt><code>huber_<wbr>slope</code></dt><dd><code>XGBRegressor</code> only. The slope δ of <code>"reg:pseudohubererror"</code>, above 0. Default 1.</dd></div>
+<div><dt><code>quantile_<wbr>alpha</code></dt><dd><code>XGBRegressor</code> only. The quantile <code>"reg:quantileerror"</code> predicts, above 0 and below 1. Default 0.5.</dd></div>
+<div><dt><code>tweedie_<wbr>variance_<wbr>power</code></dt><dd><code>XGBRegressor</code> only. The variance power ρ of <code>"reg:tweedie"</code>, from 1 to 2. Default 1.5.</dd></div>
+<div><dt><code>monotone_<wbr>constraints</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free: <code>.monotone_constraints(&amp;[("area", 1), ("age", -1)])</code>.</dd></div>
+<div><dt><code>interaction_<wbr>constraints</code></dt><dd>Which features may act together: a branch splits only on features of one group, <code>vec![vec!["age", "income"], vec!["city"]]</code>. A feature that no group names can only stand alone on a branch, as in XGBoost. Default: any features.</dd></div>
+<div><dt><code>early_<wbr>stopping_<wbr>rounds</code></dt><dd>Stop when the loss on the eval set has not got better for this many rounds, then keep the trees up to the best round, as XGBoost does (predict then uses the best round). Needs <code>fit_eval_set</code>. Default: off, every round trains.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The rounds of trees. Default 100.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf. Default 6; 0 is no limit.</dd></div>
+<div><dt><code>max_<wbr>leaves</code></dt><dd>The most leaves of a tree, 0 for no limit (the default). With a limit, a tree splits its best leaf first.</dd></div>
+<div><dt><code>grow_<wbr>policy</code></dt><dd><code>"depthwise"</code> (the default) or <code>"lossguide"</code>: with <code>max_leaves</code>, split the leaf whose split takes most off first.</dd></div>
+<div><dt><code>learning_<wbr>rate</code></dt><dd>How much of each tree’s step is taken, above 0. Default 0.3 (XGBoost’s <code>eta</code>).</dd></div>
+<div><dt><code>min_<wbr>child_<wbr>weight</code></dt><dd>The least sum of hessians in a child. Default 1: with the squared error, one row; with the log loss, about 4 rows where the model is unsure.</dd></div>
+<div><dt><code>gamma</code></dt><dd>The least a split must take off the loss. Default 0 (XGBoost’s <code>min_split_loss</code>).</dd></div>
+<div><dt><code>reg_<wbr>alpha</code></dt><dd>The L1 penalty on the leaf values. Default 0.</dd></div>
+<div><dt><code>reg_<wbr>lambda</code></dt><dd>The L2 penalty on the leaf values. Default 1.</dd></div>
+<div><dt><code>max_<wbr>delta_<wbr>step</code></dt><dd>The most a leaf value moves before the learning rate, 0 for no limit (the default). With <code>count:poisson</code> it also replaces the 0.7 that XGBoost adds to the log of the hessian.</dd></div>
+<div><dt><code>subsample</code></dt><dd>The share of the rows each tree grows on, drawn anew for each round. Default 1.</dd></div>
+<div><dt><code>colsample_<wbr>bytree</code></dt><dd>The share of the features each tree draws. Default 1.</dd></div>
+<div><dt><code>colsample_<wbr>bylevel</code></dt><dd>The share of the tree’s features each depth draws. Default 1.</dd></div>
+<div><dt><code>colsample_<wbr>bynode</code></dt><dd>The share of the depth’s features each node draws. Default 1.</dd></div>
+<div><dt><code>base_<wbr>score</code></dt><dd>Where every prediction starts. Default: the constant with the lowest loss (the mean, the median, the share of class 1, ...), as XGBoost estimates it.</dd></div>
+<div><dt><code>rate_<wbr>drop</code></dt><dd>Dropout (DART): while a round grows its trees, each earlier tree is left out of the scores with this chance, so the first trees stop carrying the model alone. From 0 (the default: off) to 1. A round takes longer, as every row walks the trees left out. The trees and the draws are XGBoost’s (its former <code>booster="dart"</code>).</dd></div>
+<div><dt><code>skip_<wbr>drop</code></dt><dd>The chance that a round leaves no tree out, 0 (the default) to 1. Read with <code>rate_drop</code> or <code>one_drop</code>.</dd></div>
+<div><dt><code>one_<wbr>drop</code></dt><dd>Leave at least one tree out in every round that is not skipped. Default <code>false</code>.</dd></div>
+<div><dt><code>sample_<wbr>type</code></dt><dd>How the trees left out are drawn: <code>"uniform"</code> (the default), each alike, or <code>"weighted"</code>, by the weight they have by now.</dd></div>
+<div><dt><code>normalize_<wbr>type</code></dt><dd>What the new trees weigh beside the ones left out: <code>"tree"</code> (the default), as much as one of them, or <code>"forest"</code>, as much as all of them.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of <code>subsample</code>, the <code>colsample_*</code> draws and <code>rate_drop</code>. Default 0.</dd></div>
+<div><dt><code>max_<wbr>bin</code></dt><dd>The most buckets of values per feature, 2 to 65,536, as XGBoost’s (missing values have their own). Default 256. Past 65,535, 65,535.</dd></div>
+<div><dt><code>scale_<wbr>pos_<wbr>weight</code></dt><dd><code>XGBClassifier</code> only. How much more a row of the second class counts, above 0: its gradient and hessian are multiplied by this. Default 1. XGBoost suggests (rows of class 0) / (rows of class 1) for unbalanced classes.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took: all of them, or fewer with early stopping.</dd></div>
+<div><dt><code>train_<wbr>score_<wbr></code></dt><dd>With early stopping: minus the loss of the training rows before the first round and after each one, like scikit-learn’s.</dd></div>
+<div><dt><code>validation_<wbr>score_<wbr></code></dt><dd>The same for the rows held out.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>Each feature’s importance, as the model’s library computes it by default: XGBoost’s mean gain of the feature’s splits, as shares that sum to 1; LightGBM’s number of its splits; CatBoost’s PredictionValuesChange, which sums to 100. scikit-learn’s histogram boosting has none: rusmlai’s is the mean over the trees of the share of the loss each feature’s splits took off, summing to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The trees: one per round, or one per class and round, round after round.</dd></div>
+<div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>xgboost</dt><dd>not measured yet</dd></div></dl>
+<h3 id="lightgbm"><code>LGBMRegressor</code> / <code>LGBMClassifier</code></h3>
+<p class="item-lede">LightGBM's names, defaults and leaf-wise trees. Its trees match LightGBM's node for node on fixed data. <code>boosting_type("dart")</code> is dropout, <code>"rf"</code> a random forest, and <code>data_sample_strategy("goss")</code> samples rows by gradient. Python: <code>lightgbm.LGBMRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="LGBMRegressor examples">
+    <button type="button" role="tab" id="lightgbm-simple-tab" aria-controls="lightgbm-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="lightgbm-nerdy-tab" aria-controls="lightgbm-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="lightgbm-simple" aria-labelledby="lightgbm-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LGBMRegressor::new(); // 100 trees of 31 leaves
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMRegressor
+
+model = LGBMRegressor(verbose=-1).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="lightgbm-nerdy" aria-labelledby="lightgbm-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = LGBMClassifier::new()
+    .n_estimators(500)
+    .learning_rate(0.05)
+    .num_leaves(63)
+    .min_child_samples(40)
+    .subsample(0.8)
+    .subsample_freq(1)
+    .colsample_bytree(0.8)
+    .reg_lambda(1.0)
+    .is_unbalance(true)
+    .random_state(7);
+model.fit(&amp;train_c, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMClassifier
+
+model = LGBMClassifier(n_estimators=500, learning_rate=0.05, num_leaves=63, min_child_samples=40,
+                       subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
+                       is_unbalance=True, random_state=7, verbose=-1).fit(Xc_train, yc_train)
+print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 38 settings</summary><dl>
+<div><dt><code>objective</code></dt><dd><b>LGBMRegressor</b>: What the trees lower, LightGBM’s names: <code>"regression"</code> (the default), <code>"regression_l1"</code>, <code>"huber"</code>, <code>"fair"</code>, <code>"quantile"</code>, <code>"mape"</code>, <code>"poisson"</code>, <code>"gamma"</code> or <code>"tweedie"</code>, or an alias of one. The last three predict through a log link. <b>LGBMClassifier</b>: <code>"binary"</code> (two classes) or <code>"multiclass"</code> (<code>"softmax"</code>). Default: by the classes.</dd></div>
+<div><dt><code>alpha</code></dt><dd><code>LGBMRegressor</code> only. The α of <code>"huber"</code> (where the loss turns from squared to absolute) and of <code>"quantile"</code> (the quantile it predicts). Default 0.9.</dd></div>
+<div><dt><code>fair_<wbr>c</code></dt><dd><code>LGBMRegressor</code> only. The <code>c</code> of <code>"fair"</code>, above 0. Default 1.</dd></div>
+<div><dt><code>poisson_<wbr>max_<wbr>delta_<wbr>step</code></dt><dd><code>LGBMRegressor</code> only. What <code>"poisson"</code> adds to the log of its hessian, so that a leaf moves less. Default 0.7.</dd></div>
+<div><dt><code>tweedie_<wbr>variance_<wbr>power</code></dt><dd><code>LGBMRegressor</code> only. The variance power ρ of <code>"tweedie"</code>, from 1 to 2. Default 1.5.</dd></div>
+<div><dt><code>monotone_<wbr>constraints</code></dt><dd>How the prediction must follow a feature: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free: <code>.monotone_constraints(&amp;[("area", 1), ("age", -1)])</code>.</dd></div>
+<div><dt><code>interaction_<wbr>constraints</code></dt><dd>Which features may act together: a branch splits only on features of one group, <code>vec![vec!["age", "income"], vec!["city"]]</code>. A feature that no group names is never split on, as in LightGBM. Default: any features.</dd></div>
+<div><dt><code>early_<wbr>stopping_<wbr>rounds</code></dt><dd>Stop when the loss on the eval set has not got better for this many rounds, then keep the trees up to the best round, as LightGBM does (predict then uses the best round). Needs <code>fit_eval_set</code>. Default: off, every round trains.</dd></div>
+<div><dt><code>boosting_<wbr>type</code></dt><dd><code>"gbdt"</code> (the default), or <code>"dart"</code>: dropout. While a round grows its trees, each earlier round is left out of the scores with chance <code>drop_rate</code>, so the first trees stop carrying the model alone. A round takes longer, as every row walks the trees left out. <code>"rf"</code>: a random forest. Every tree grows on the gradients of the start and on rows of its own, and the model is the mean of the trees, not a sum with a <code>learning_rate</code>. It needs <code>subsample</code> below 1.0 with <code>subsample_freq</code> 1 or more, <code>colsample_bytree</code> below 1.0, or <code>"goss"</code> rows. A tree with no split is one leaf with the value of its rows (LightGBM counts it as 0). <code>"goss"</code> is LightGBM’s older name for <code>data_sample_strategy("goss")</code>. The trees and the draws of the rows are LightGBM’s.</dd></div>
+<div><dt><code>drop_<wbr>rate</code></dt><dd>With <code>"dart"</code>: the chance that a round leaves an earlier one out, 0 to 1. Default 0.1.</dd></div>
+<div><dt><code>skip_<wbr>drop</code></dt><dd>With <code>"dart"</code>: the chance that a round leaves none out, 0 to 1. Default 0.5.</dd></div>
+<div><dt><code>max_<wbr>drop</code></dt><dd>With <code>"dart"</code>: the most rounds left out at once. Default 50; below 0 is no limit (0 is one, as in LightGBM 4.7).</dd></div>
+<div><dt><code>uniform_<wbr>drop</code></dt><dd>With <code>"dart"</code>: draw every earlier round alike, not by its weight. Default <code>false</code>.</dd></div>
+<div><dt><code>xgboost_<wbr>dart_<wbr>mode</code></dt><dd>With <code>"dart"</code>: weigh the trees as XGBoost’s dropout does. Default <code>false</code>.</dd></div>
+<div><dt><code>data_<wbr>sample_<wbr>strategy</code></dt><dd><code>"bagging"</code> (the default: <code>subsample</code> and <code>subsample_freq</code>), or <code>"goss"</code>: after the first 1 / <code>learning_rate</code> rounds, each round grows on the <code>top_rate</code> rows with the largest gradients and on <code>other_rate</code> rows drawn from the rest, which count for all of the rest. The rows are those LightGBM draws with <code>n_jobs=1</code>.</dd></div>
+<div><dt><code>top_<wbr>rate</code></dt><dd>With <code>"goss"</code>: the share of the rows kept for their large gradients. Default 0.2.</dd></div>
+<div><dt><code>other_<wbr>rate</code></dt><dd>With <code>"goss"</code>: the share of the rows drawn from the others. Default 0.1.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd>The rounds of trees. Default 100.</dd></div>
+<div><dt><code>learning_<wbr>rate</code></dt><dd>How much of each tree’s step is taken, above 0. Default 0.1.</dd></div>
+<div><dt><code>num_<wbr>leaves</code></dt><dd>The most leaves of a tree, 2 or more. Default 31. A tree splits its best leaf first.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd>The most splits between the root and a leaf; 0 or less (the default, -1) is no limit.</dd></div>
+<div><dt><code>min_<wbr>child_<wbr>samples</code></dt><dd>The fewest rows in a leaf. Default 20. Like LightGBM, a side’s rows are its share of the hessian times the node’s rows, rounded.</dd></div>
+<div><dt><code>min_<wbr>child_<wbr>weight</code></dt><dd>The least sum of hessians in a leaf. Default 1e-3.</dd></div>
+<div><dt><code>min_<wbr>split_<wbr>gain</code></dt><dd>The least a split must take off the loss. Default 0.</dd></div>
+<div><dt><code>subsample</code></dt><dd>The share of the rows the trees grow on, drawn anew every <code>subsample_freq</code> rounds. Default 1. Like LightGBM, it does nothing while <code>subsample_freq</code> is 0.</dd></div>
+<div><dt><code>subsample_<wbr>freq</code></dt><dd>How many rounds a draw of <code>subsample</code> lasts; 0 (the default) draws none.</dd></div>
+<div><dt><code>colsample_<wbr>bytree</code></dt><dd>The share of the features each tree draws (LightGBM’s <code>feature_fraction</code>), at least 2 of them. Default 1.</dd></div>
+<div><dt><code>feature_<wbr>fraction_<wbr>bynode</code></dt><dd>The share of the tree’s features each node draws. Default 1.</dd></div>
+<div><dt><code>reg_<wbr>alpha</code></dt><dd>The L1 penalty on the leaf values. Default 0.</dd></div>
+<div><dt><code>reg_<wbr>lambda</code></dt><dd>The L2 penalty on the leaf values. Default 0.</dd></div>
+<div><dt><code>max_<wbr>delta_<wbr>step</code></dt><dd>The most a leaf value moves before the learning rate, 0 (the default) for no limit.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of <code>subsample</code> and the feature draws. Default: LightGBM’s fixed seeds.</dd></div>
+<div><dt><code>max_<wbr>bin</code></dt><dd>The most buckets per feature, 2 to 65,535. Default 255. More buckets split a feature of many values more finely, at the cost of larger histograms.</dd></div>
+<div><dt><code>min_<wbr>data_<wbr>in_<wbr>bin</code></dt><dd>The fewest rows of a bucket: a value of fewer rows shares its bucket with the values above it. Default 3. Only a feature with at most <code>max_bin</code> distinct values is bucketed this way; one with more gets quantile buckets.</dd></div>
+<div><dt><code>boost_<wbr>from_<wbr>average</code></dt><dd><code>true</code> (the default) starts every prediction from the constant with the lowest loss (the mean, the median, the log-odds of the second class, ...); <code>false</code> from 0.</dd></div>
+<div><dt><code>class_<wbr>weight</code></dt><dd><code>LGBMClassifier</code> only. How much each class counts: <code>"balanced"</code>, or your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>. A class weight multiplies each row’s weight, so the start moves too. Default: every class counts once.</dd></div>
+<div><dt><code>is_<wbr>unbalance</code></dt><dd><code>LGBMClassifier</code> only. <code>true</code> makes the rarer of two classes count as much as the other in the gradients (not in the start); not with a <code>scale_pos_weight</code> other than 1, as in LightGBM. Default <code>false</code>.</dd></div>
+<div><dt><code>scale_<wbr>pos_<wbr>weight</code></dt><dd><code>LGBMClassifier</code> only. How much more a row of the second class counts in the gradients, above 0. Default 1.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took: all of them, or fewer with early stopping.</dd></div>
+<div><dt><code>train_<wbr>score_<wbr></code></dt><dd>With early stopping: minus the loss of the training rows before the first round and after each one, like scikit-learn’s.</dd></div>
+<div><dt><code>validation_<wbr>score_<wbr></code></dt><dd>The same for the rows held out.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>Each feature’s importance, as the model’s library computes it by default: XGBoost’s mean gain of the feature’s splits, as shares that sum to 1; LightGBM’s number of its splits; CatBoost’s PredictionValuesChange, which sums to 100. scikit-learn’s histogram boosting has none: rusmlai’s is the mean over the trees of the share of the loss each feature’s splits took off, summing to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The trees: one per round, or one per class and round, round after round.</dd></div>
+<div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>lightgbm</dt><dd>not measured yet</dd></div></dl>
+<h3 id="rankers"><code>XGBRanker</code> / <code>LGBMRanker</code></h3>
+<p class="item-lede">For rows whose order matters, not their numbers: search results, or products for one shopper. Name the column that says which rows compete. The predictions match XGBoost's and LightGBM's on fixed data. Python: <code>xgboost.XGBRanker</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="XGBRanker examples">
+    <button type="button" role="tab" id="rankers-simple-tab" aria-controls="rankers-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="rankers-nerdy-tab" aria-controls="rankers-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="rankers-simple" aria-labelledby="rankers-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">// One row per search result: "query" says which search, "fits" how well it fits (0, 1, 2, ...)
+let mut model = XGBRanker::new("query");
+model.fit(&amp;results, "fits");
+println!("NDCG {:.4}", model.score(&amp;results, "fits")); // 1 is the perfect order</code></pre>
+<pre class="py"><code class="python">from xgboost import XGBRanker
+
+# The rows must be sorted by query
+model = XGBRanker().fit(results.drop(columns=["query", "fits"]), results["fits"], qid=results["query"])</code></pre>
+  </div></div>
+  <div role="tabpanel" id="rankers-nerdy" aria-labelledby="rankers-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// Five folds of whole queries, scored on the first 10 results of each
+let model = LGBMRanker::new("query").num_leaves(15).lambdarank_truncation_level(10);
+let mut search = GridSearchCV::new(model).param_grid("n_estimators", [100, 200, 400]).scoring("ndcg@10");
+search.fit(&amp;results, "fits");
+
+// The same score by hand, for predictions from anywhere
+let column = |name: &amp;str| results.dataframe().column(name).unwrap().as_materialized_series().clone();
+let order: Series = search.predict(&amp;results);
+println!("NDCG@10 {:.4}", ndcg_score(&amp;column("fits"), &amp;order, &amp;column("query"), Some(10)));</code></pre>
+<p>The target says how well a row fits its query: a whole number from 0 to 31 for XGBoost, to 30 for LightGBM.</p>
+<p>A number of folds never cuts a query in two. <code>train_test_split</code> would, so hold out whole queries with a fold of <a href="selection.html#group-kfold"><code>GroupKFold::new("query")</code></a>.</p>
+  </div></div>
+</div>
+<details class="settings"><summary>The 8 settings of the rankers</summary><p>They take the settings of <a href="#xgboost"><code>XGBRegressor</code></a> and <a href="#lightgbm"><code>LGBMRegressor</code></a> too, except those of one loss.</p><dl>
+<div><dt><code>objective</code></dt><dd><code>XGBRanker</code>. What the trees raise: <code>"rank:ndcg"</code> (the default) or <code>"rank:pairwise"</code>.</dd></div>
+<div><dt><code>lambdarank_<wbr>num_<wbr>pair_<wbr>per_<wbr>sample</code></dt><dd><code>XGBRanker</code>. Only pairs that hold one of this many best-scored rows of a query count, 1 or more. Default 32. Fewer looks harder at the top of the list.</dd></div>
+<div><dt><code>lambdarank_<wbr>normalization</code></dt><dd><code>XGBRanker</code>. Whether to divide each query’s gradients by their size, so that no query outweighs the others. Default <code>true</code>.</dd></div>
+<div><dt><code>lambdarank_<wbr>score_<wbr>normalization</code></dt><dd><code>XGBRanker</code>. Whether to divide each pair’s gradient by the distance of its two scores. Default <code>true</code>.</dd></div>
+<div><dt><code>ndcg_<wbr>exp_<wbr>gain</code></dt><dd><code>XGBRanker</code>. Whether a label counts as 2^label − 1 in NDCG (<code>true</code>, the default) or as itself, which also takes labels that are not whole.</dd></div>
+<div><dt><code>lambdarank_<wbr>truncation_<wbr>level</code></dt><dd><code>LGBMRanker</code>. Only pairs that hold one of this many best-scored rows of a query count, 1 or more. Default 30. Fewer looks harder at the top of the list.</dd></div>
+<div><dt><code>lambdarank_<wbr>norm</code></dt><dd><code>LGBMRanker</code>. Whether to divide each query’s gradients by their size, and each pair’s by the distance of its two scores. Default <code>true</code>.</dd></div>
+<div><dt><code>sigmoid</code></dt><dd><code>LGBMRanker</code>. How steeply the chance that a row beats another rises with the distance of their scores, above 0. Default 1.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>xgboost</dt><dd>not measured yet</dd></div></dl>
+<h3 id="catboost"><code>CatBoostRegressor</code> / <code>CatBoostClassifier</code></h3>
+<p class="item-lede">CatBoost's symmetric trees, its ordered target statistics for categories and its automatic learning rate. Python: <code>catboost.CatBoostRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="CatBoostRegressor examples">
+    <button type="button" role="tab" id="catboost-simple-tab" aria-controls="catboost-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="catboost-nerdy-tab" aria-controls="catboost-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="catboost-simple" aria-labelledby="catboost-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = CatBoostRegressor::new().iterations(500);
+model.fit(&amp;train, "exam_score");
+println!("R² {:.4}", model.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from catboost import CatBoostRegressor
+
+model = CatBoostRegressor(iterations=500, verbose=0).fit(X_train, y_train)
+print(f"R² {model.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="catboost-nerdy" aria-labelledby="catboost-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">// CatBoost reads text columns itself: start from the raw table
+let raw: Dataset = ds
+    .assign(&amp;[("passed", col("exam_score").gt_eq(lit(60.0)))])
+    .drop(&amp;["exam_score"]);
+let (train_raw, test_raw) = train_test_split(&amp;raw, 0.2, 42, "passed");
+let mut model = CatBoostClassifier::new()
+    .iterations(300)
+    .depth(6)
+    .learning_rate(0.1)
+    .l2_leaf_reg(3.0)
+    .cat_features(&amp;text)
+    .auto_class_weights("Balanced")
+    .random_seed(7);
+model.fit(&amp;train_raw, "passed");
+println!("accuracy {:.4}", model.score(&amp;test_raw, "passed"));</code></pre>
+<pre class="py"><code class="python">from catboost import CatBoostClassifier
+from sklearn.model_selection import train_test_split
+
+# CatBoost reads text columns itself: start from the raw table
+raw = df.drop(columns="exam_score")
+train_raw, test_raw, yr_train, yr_test = train_test_split(raw, passed, test_size=0.2, random_state=42,
+                                                          stratify=passed)
+model = CatBoostClassifier(iterations=300, depth=6, learning_rate=0.1, l2_leaf_reg=3.0, cat_features=text,
+                           auto_class_weights="Balanced", random_seed=7, verbose=0)
+model.fit(train_raw, yr_train)
+print(f"accuracy {model.score(test_raw, yr_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 26 settings</summary><dl>
+<div><dt><code>loss_<wbr>function</code></dt><dd><b>CatBoostRegressor</b>: What the trees lower: <code>"RMSE"</code>, the only loss so far. <b>CatBoostClassifier</b>: <code>"Logloss"</code> (two classes) or <code>"MultiClass"</code>. Default: by the classes.</dd></div>
+<div><dt><code>iterations</code></dt><dd>The rounds of trees. Default 1000. <code>n_estimators</code> is the same.</dd></div>
+<div><dt><code>n_<wbr>estimators</code></dt><dd><code>iterations</code>, by scikit-learn’s name.</dd></div>
+<div><dt><code>learning_<wbr>rate</code></dt><dd>How much of each tree’s step is taken, above 0. Default: CatBoost’s choice from the rows and the rounds (<code>learning_rate_</code> after <code>fit</code>).</dd></div>
+<div><dt><code>depth</code></dt><dd>The splits of every tree, 1 to 16: a tree has 2^depth leaves. Default 6.</dd></div>
+<div><dt><code>max_<wbr>depth</code></dt><dd><code>depth</code>, by scikit-learn’s name.</dd></div>
+<div><dt><code>l2_<wbr>leaf_<wbr>reg</code></dt><dd>The L2 penalty on the leaf values, added to each leaf’s hessian. Default 3.</dd></div>
+<div><dt><code>reg_<wbr>lambda</code></dt><dd><code>l2_leaf_reg</code>, by XGBoost’s name.</dd></div>
+<div><dt><code>border_<wbr>count</code></dt><dd>The most borders of a number, 1 to 65,534. Default 254. A feature with more distinct values gets quantile buckets (CatBoost’s are <code>GreedyLogSum</code>).</dd></div>
+<div><dt><code>random_<wbr>strength</code></dt><dd>How much random noise is added to the split scores, 0 for none. Default 1. The noise follows the gradients’ size and fades as the model grows.</dd></div>
+<div><dt><code>bootstrap_<wbr>type</code></dt><dd>How each tree weighs the rows: <code>"MVS"</code> (the default for a regressor and two classes: rows with larger gradients kept more often), <code>"Bayesian"</code> (the default for more classes: each row weighted (−ln u)^<code>bagging_temperature</code>), <code>"Bernoulli"</code> (each row kept with chance <code>subsample</code>) or <code>"No"</code>.</dd></div>
+<div><dt><code>bagging_<wbr>temperature</code></dt><dd>The power of <code>"Bayesian"</code>’s weights: 0 weighs every row once. Default 1.</dd></div>
+<div><dt><code>subsample</code></dt><dd>The share of the rows <code>"MVS"</code> and <code>"Bernoulli"</code> keep. Default 0.8.</dd></div>
+<div><dt><code>random_<wbr>seed</code></dt><dd>The seed of the bootstrap, the noise and the order of the target statistics. Default 0, CatBoost’s.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd><code>random_seed</code>, by scikit-learn’s name.</dd></div>
+<div><dt><code>one_<wbr>hot_<wbr>max_<wbr>size</code></dt><dd>A text column of at most this many categories is split one category against the rest; one of more becomes target statistics. Default 2.</dd></div>
+<div><dt><code>cat_<wbr>features</code></dt><dd>The columns to treat as categories. Default (and <code>&amp;[]</code>): every text column, as CatBoost would need them listed to read text at all.</dd></div>
+<div><dt><code>monotone_<wbr>constraints</code></dt><dd>How the prediction must follow a number: 1, it never falls as the feature rises; -1, it never rises; a feature left out is free: <code>.monotone_constraints(&amp;[("area", 1), ("age", -1)])</code>. For a number target or two classes. As in CatBoost, the model then also shrinks by 1% of the learning rate before each tree (<code>model_shrink_rate</code>).</dd></div>
+<div><dt><code>boost_<wbr>from_<wbr>average</code></dt><dd><code>true</code> starts every prediction from the constant with the lowest loss, <code>false</code> from 0. Default: <code>true</code> for <code>"RMSE"</code>, <code>false</code> for the classifiers.</dd></div>
+<div><dt><code>rsm</code></dt><dd>The share of the features each level of a tree draws. Default 1.</dd></div>
+<div><dt><code>colsample_<wbr>bylevel</code></dt><dd><code>rsm</code>, by XGBoost’s and LightGBM’s name.</dd></div>
+<div><dt><code>nan_<wbr>mode</code></dt><dd>Where a missing number goes: <code>"Min"</code> (the default: below every value) or <code>"Max"</code> (above every value).</dd></div>
+<div><dt><code>score_<wbr>function</code></dt><dd>How a split is scored: <code>"Cosine"</code> (the default) or <code>"L2"</code>.</dd></div>
+<div><dt><code>class_<wbr>weights</code></dt><dd><code>CatBoostClassifier</code> only. How much each class counts: your own weights, <code>[("yes", 5.0), ("no", 1.0)]</code>.</dd></div>
+<div><dt><code>auto_<wbr>class_<wbr>weights</code></dt><dd><code>CatBoostClassifier</code> only. <code>"Balanced"</code>: every class counts as much in total (scikit-learn’s <code>"balanced"</code>).</dd></div>
+<div><dt><code>scale_<wbr>pos_<wbr>weight</code></dt><dd><code>CatBoostClassifier</code> only. How much more a row of the second of two classes counts, above 0. Default 1.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took: all of them, or fewer with early stopping.</dd></div>
+<div><dt><code>train_<wbr>score_<wbr></code></dt><dd>With early stopping: minus the loss of the training rows before the first round and after each one, like scikit-learn’s.</dd></div>
+<div><dt><code>validation_<wbr>score_<wbr></code></dt><dd>The same for the rows held out.</dd></div>
+<div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>Each feature’s importance, as the model’s library computes it by default: XGBoost’s mean gain of the feature’s splits, as shares that sum to 1; LightGBM’s number of its splits; CatBoost’s PredictionValuesChange, which sums to 100. scikit-learn’s histogram boosting has none: rusmlai’s is the mean over the trees of the share of the loss each feature’s splits took off, summing to 1.</dd></div>
+<div><dt><code>estimators_<wbr></code></dt><dd>The trees: one per round, or one per class and round, round after round.</dd></div>
+<div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
+<div><dt><code>learning_<wbr>rate_<wbr></code></dt><dd>The learning rate of the fit: the one set, or CatBoost’s choice for the rows and rounds <code>fit</code> saw. 0 before <code>fit</code>.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>catboost</dt><dd>not measured yet</dd></div></dl>
+<h3 id="constraints">Monotone and interaction constraints</h3>
+<p class="item-lede">What you know about the data, as a rule the model keeps. <code>monotone_constraints</code>: the prediction never falls (1) or never rises (-1) as a feature grows. <code>interaction_constraints</code>: which features may act together. Every tree, forest and booster takes the first, AdaBoost aside. Histogram boosting, XGBoost and LightGBM take the second. In scikit-learn’s models they are called <code>monotonic_cst</code> and <code>interaction_cst</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="constraints examples">
+    <button type="button" role="tab" id="constraints-simple-tab" aria-controls="constraints-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="constraints-nerdy-tab" aria-controls="constraints-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="constraints-simple" aria-labelledby="constraints-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">// More hours of study never lower the predicted score
+let mut model = LGBMRegressor::new().monotone_constraints(&amp;[("study_hours", 1)]);
+model.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMRegressor
+
+# LightGBM takes one number per column
+signs = [int(name == "study_hours") for name in X_train.columns]
+model = LGBMRegressor(monotone_constraints=signs)
+model.fit(X_train, y_train)</code></pre>
+  </div></div>
+  <div role="tabpanel" id="constraints-nerdy" aria-labelledby="constraints-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut model = XGBRegressor::new()
+    .monotone_constraints(&amp;[("study_hours", 1), ("class_attendance", 1)])
+    .interaction_constraints(vec![
+        vec!["study_hours", "class_attendance"],
+        vec!["sleep_hours", "sleep_quality"],
+    ]);
+model.fit(&amp;train, "exam_score");
+
+let mut forest = RandomForestRegressor::new().monotonic_cst(&amp;[("study_hours", 1)]);
+forest.fit(&amp;train, "exam_score");</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor
+from xgboost import XGBRegressor
+
+model = XGBRegressor(
+    monotone_constraints={"study_hours": 1, "class_attendance": 1},
+    interaction_constraints=[["study_hours", "class_attendance"], ["sleep_hours", "sleep_quality"]],
+)
+model.fit(X_train, y_train)
+
+signs = [int(name == "study_hours") for name in X_train.columns]
+forest = RandomForestRegressor(monotonic_cst=signs)
+forest.fit(X_train, y_train)</code></pre>
+  </div></div>
+</div>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+
+</section>
+
+<section class="doc-section" aria-labelledby="combining">
+<h2 id="combining">Combining models</h2>
+<h3 id="stacking"><code>StackingRegressor</code> / <code>StackingClassifier</code></h3>
+<p class="item-lede">A final model learns from the out-of-fold predictions of several models. Python: <code>sklearn.ensemble.StackingRegressor</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="StackingRegressor examples">
+    <button type="button" role="tab" id="stacking-simple-tab" aria-controls="stacking-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="stacking-nerdy-tab" aria-controls="stacking-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="stacking-simple" aria-labelledby="stacking-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let mut stack = StackingRegressor::new()
+    .add("linear", LinearRegression::new())
+    .add("xgb", XGBRegressor::new().n_estimators(150).learning_rate(0.1))
+    .add("rf", RandomForestRegressor::new().n_estimators(100))
+    .cv(KFold::new().n_splits(5).shuffle(true));
+stack.fit(&amp;train, "exam_score");
+println!("Stacked R² = {:.4}", stack.score(&amp;test, "exam_score"));</code></pre>
+<pre class="py"><code class="python">from sklearn.ensemble import RandomForestRegressor, StackingRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold
+from xgboost import XGBRegressor
+
+stack = StackingRegressor(
+    estimators=[
+        ("linear", LinearRegression()),
+        ("xgb", XGBRegressor(n_estimators=150, learning_rate=0.1)),
+        ("rf", RandomForestRegressor(n_estimators=100)),
+    ],
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+)
+stack.fit(X_train, y_train)
+print(f"Stacked R² = {stack.score(X_test, y_test):.4f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="stacking-nerdy" aria-labelledby="stacking-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let mut stack = StackingClassifier::new()
+    .add("logistic", LogisticRegression::new())
+    .add("forest", RandomForestClassifier::new().n_estimators(200))
+    .add("lgbm", LGBMClassifier::new())
+    .cv(StratifiedKFold::new().n_splits(5).shuffle(true))
+    .passthrough(true);
+stack.fit(&amp;train_c, "passed");
+let level_two: Dataset = stack.transform(&amp;test_c); // the columns the final model reads
+println!("accuracy {:.4}", stack.score(&amp;test_c, "passed"));</code></pre>
+<pre class="py"><code class="python">from lightgbm import LGBMClassifier
+from sklearn.ensemble import RandomForestClassifier, StackingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+
+stack = StackingClassifier(
+    estimators=[("logistic", LogisticRegression()),
+                ("forest", RandomForestClassifier(n_estimators=200)),
+                ("lgbm", LGBMClassifier(verbose=-1))],
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    passthrough=True,
+).fit(Xc_train, yc_train)
+level_two = stack.transform(Xc_test)  # the columns the final model reads
+print(f"accuracy {stack.score(Xc_test, yc_test):.4f}")</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 4 settings</summary><dl>
+<div><dt><code>add</code></dt><dd>Adds a model under <code>name</code>, like an entry of scikit-learn’s <code>estimators</code>. The name labels its columns and its settings (<code>name__max_depth</code> in a search).</dd></div>
+<div><dt><code>final_<wbr>estimator</code></dt><dd><b>StackingRegressor</b>: The model that learns from the other models’ columns, a regressor. Default <code>RidgeCV::new()</code>, as in scikit-learn. <b>StackingClassifier</b>: The model that learns from the other models’ columns, a classifier. Default <code>LogisticRegression::new()</code>, as in scikit-learn.</dd></div>
+<div><dt><code>cv</code></dt><dd>The folds of the out-of-fold predictions: a count (default 5) or a splitter such as <code>KFold::new().shuffle(true)</code>.</dd></div>
+<div><dt><code>passthrough</code></dt><dd><code>true</code> also gives the final model the features themselves. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>estimators_<wbr></code></dt><dd>The models trained on all the rows, in the order they were added; empty before <code>fit</code>.</dd></div>
+<div><dt><code>final_<wbr>estimator_<wbr></code></dt><dd>The final model, trained on the out-of-fold columns; <code>None</code> before <code>fit</code>.</dd></div>
+<div><dt><code>stack_<wbr>method_<wbr></code></dt><dd>The method each model’s columns came from.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd><code>StackingClassifier</code> only. The classes of the target, sorted, learned by <code>fit</code>.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<h3 id="hill-climbing"><code>HillClimbing</code></h3>
+<p class="item-lede">Chris Deotte's blend: start from the best model, then keep adding the model and weight that improve the score most. Python: <code>numpy</code>.</p>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="HillClimbing examples">
+    <button type="button" role="tab" id="hill-climbing-simple-tab" aria-controls="hill-climbing-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="hill-climbing-nerdy-tab" aria-controls="hill-climbing-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="hill-climbing-simple" aria-labelledby="hill-climbing-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">let linear = cross_val_predict(&amp;LinearRegression::new(), &amp;train, "exam_score", 5, "predict");
+let xgb = cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict");
+let oof_predictions = Dataset::new(
+    df!(
+        "linear" =&gt; linear.to_list("exam_score"),
+        "xgb" =&gt; xgb.to_list("exam_score"),
+        "exam_score" =&gt; train.to_list("exam_score"),
+    ).unwrap(),
+    "",
+);
+
+let mut blend = HillClimbing::new()
+    .scoring("neg_root_mean_squared_error")
+    .weights(-0.5, 0.5, 0.01);
+blend.fit(&amp;oof_predictions, "exam_score");
+println!("Weights: {:?}, score: {:.5}", blend.weights_, blend.score_);</code></pre>
+<pre class="py"><code class="python">import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_predict
+from xgboost import XGBRegressor
+
+oof = np.column_stack([cross_val_predict(LinearRegression(), X_train, y_train, cv=5),
+                       cross_val_predict(XGBRegressor(), X_train, y_train, cv=5)])
+score = lambda p: -root_mean_squared_error(y_train, p)
+weights = np.arange(-0.5, 0.5 + 1e-9, 0.01)
+best = max(range(oof.shape[1]), key=lambda k: score(oof[:, k]))
+blend, current = oof[:, best].copy(), score(oof[:, best])
+while True:
+    gain, k, w = max((score(blend * (1 - w) + oof[:, k] * w), k, w)
+                     for k in range(oof.shape[1]) for w in weights)
+    if gain - current &lt; 1e-5:
+        break
+    current, blend = gain, blend * (1 - w) + oof[:, k] * w
+print(f"score: {current:.5f}")</code></pre>
+  </div></div>
+  <div role="tabpanel" id="hill-climbing-nerdy" aria-labelledby="hill-climbing-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">let values = |s: Series| -&gt; Vec&lt;f64&gt; { s.f64().unwrap().into_no_null_iter().collect() };
+let oof = |p: Dataset| p.to_list("exam_score");
+
+// Each model's out-of-fold predictions on the training rows, for the blend
+let oof_predictions = Dataset::new(
+    df!(
+        "xgb" =&gt; oof(cross_val_predict(&amp;XGBRegressor::new(), &amp;train, "exam_score", 5, "predict")),
+        "lgbm" =&gt; oof(cross_val_predict(&amp;LGBMRegressor::new(), &amp;train, "exam_score", 5, "predict")),
+        "ridge" =&gt; oof(cross_val_predict(&amp;Ridge::new(), &amp;train, "exam_score", 5, "predict")),
+        "exam_score" =&gt; train.to_list("exam_score"),
+    ).unwrap(),
+    "",
+);
+
+// Each model trained on all training rows, predicting the test rows
+let (mut xgb, mut lgbm, mut ridge) = (XGBRegressor::new(), LGBMRegressor::new(), Ridge::new());
+xgb.fit(&amp;train, "exam_score");
+lgbm.fit(&amp;train, "exam_score");
+ridge.fit(&amp;train, "exam_score");
+let test_predictions = Dataset::new(
+    df!(
+        "xgb" =&gt; values(xgb.predict(&amp;test)),
+        "lgbm" =&gt; values(lgbm.predict(&amp;test)),
+        "ridge" =&gt; values(ridge.predict(&amp;test)),
+    ).unwrap(),
+    "",
+);
+
+let mut blend = HillClimbing::new()
+    .scoring("neg_root_mean_squared_error")
+    .first("xgb")
+    .tol(1e-7);
+blend.fit(&amp;oof_predictions, "exam_score");
+for (model, weight, score) in &amp;blend.history_ {
+    println!("{model:&lt;6} score {score:.5} weight {weight:+.2}");
+}
+let final_predictions: Series = blend.predict(&amp;test_predictions);</code></pre>
+<pre class="py"><code class="python">import numpy as np
+from lightgbm import LGBMRegressor
+from sklearn.linear_model import Ridge
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_predict
+from xgboost import XGBRegressor
+
+names = ["xgb", "lgbm", "ridge"]
+models = [XGBRegressor(), LGBMRegressor(verbose=-1), Ridge()]
+oof = np.column_stack([cross_val_predict(m, X_train, y_train, cv=5) for m in models])
+test = np.column_stack([m.fit(X_train, y_train).predict(X_test) for m in models])
+
+score = lambda p: -root_mean_squared_error(y_train, p)
+weights = {"xgb": 1.0, "lgbm": 0.0, "ridge": 0.0}  # start from xgb
+blend, current = oof[:, 0].copy(), score(oof[:, 0])
+while True:
+    gain, k, w = max((score(blend * (1 - w) + oof[:, k] * w), k, w)
+                     for k in range(3) for w in np.arange(-0.5, 0.5 + 1e-9, 0.01))
+    if gain - current &lt; 1e-7:
+        break
+    current, blend = gain, blend * (1 - w) + oof[:, k] * w
+    weights = {n: v * (1 - w) for n, v in weights.items()}
+    weights[names[k]] += w
+final_predictions = test @ np.array([weights[n] for n in names])</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>scoring</code></dt><dd>What the blend maximizes, a scikit-learn scorer name: <code>"roc_auc"</code> (a target of two classes, the columns scores of the second class) or <code>"neg_log_loss"</code> (the columns its probabilities, in [0, 1] as scikit-learn’s <code>log_loss</code> wants them; each step weighs 0 to 1, so the blend of probabilities is a probability, never the 1.1 a weight of −0.5 can make), or <code>"neg_root_mean_squared_error"</code> (the default), <code>"neg_mean_squared_error"</code>, <code>"neg_mean_absolute_error"</code> or <code>"r2"</code> (a number target).</dd></div>
+<div><dt><code>weights</code></dt><dd>The grid of step weights: <code>start</code> to <code>stop</code> by <code>step</code>. Default −0.5 to 0.5 by 0.01. A negative weight takes some of a model away (not with <code>"neg_log_loss"</code>, which keeps the weights of the grid from 0 to 1).</dd></div>
+<div><dt><code>tol</code></dt><dd>The least gain of a step; below it the climb stops. Default 1e-5.</dd></div>
+<div><dt><code>max_<wbr>models</code></dt><dd>The most distinct models in the blend. Default 1000.</dd></div>
+<div><dt><code>ranks</code></dt><dd><code>true</code> blends each column’s ranks, scaled to 0 to 1, instead of its values. Default <code>false</code>.</dd></div>
+<div><dt><code>first</code></dt><dd>The model to start from; <code>""</code> (the default) is the best single model.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The model columns <code>fit</code> saw.</dd></div>
+<div><dt><code>weights_<wbr></code></dt><dd>Each model’s weight in the blend, largest first; they sum to 1. Only models the blend took are listed.</dd></div>
+<div><dt><code>score_<wbr></code></dt><dd>The blend’s score on the <code>fit</code> rows.</dd></div>
+<div><dt><code>single_<wbr>scores_<wbr></code></dt><dd>Each model’s own score, in column order.</dd></div>
+<div><dt><code>history_<wbr></code></dt><dd>Each step: the model added, its step weight w and the blend’s score after it. The first entry is the start (w = 1).</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>numpy</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+      <nav class="pager" aria-label="Pages">
+        <a href="trees.html"><small>Previous</small><span>Trees</span></a><a class="next" href="selection.html"><small>Next</small><span>Model selection</span></a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
+    <nav aria-label="Footer">
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
+      <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
+      <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
+      <a href="selection.html">Model selection</a>
+      <a href="names.html">Python names</a>
+      <a href="versions.html">Versions</a>
+    </nav>
+  </footer>
+</body>
+</html>

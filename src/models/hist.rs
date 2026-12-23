@@ -85,14 +85,26 @@ pub(crate) struct Step {
 impl Step {
     /// The rules of scikit-learn's histogram boosting with this L2 penalty and rate.
     pub(crate) fn new(l2: f64, rate: f64) -> Self {
-        Self { l2, l1: 0.0, rate, min_gain: 0.0, min_hessian: 1e-3, max_delta: 0.0, rules: Rules::Sklearn }
+        Self {
+            l2,
+            l1: 0.0,
+            rate,
+            min_gain: 0.0,
+            min_hessian: 1e-3,
+            max_delta: 0.0,
+            rules: Rules::Sklearn,
+        }
     }
 
     /// A leaf's value before the learning rate: the Newton step, at most `max_delta` away
     /// from 0.
     fn weight(&self, g: f64, h: f64) -> f64 {
         let w: f64 = -shrunk(g, self.l1) / (h + self.l2 + 1e-15);
-        if self.max_delta > 0.0 { w.clamp(-self.max_delta, self.max_delta) } else { w }
+        if self.max_delta > 0.0 {
+            w.clamp(-self.max_delta, self.max_delta)
+        } else {
+            w
+        }
     }
 
     /// What a leaf of sums `g`, `h` costs. Without `max_delta`, scikit-learn's
@@ -121,8 +133,17 @@ impl Step {
         }
         g * g / (h + self.l2)
     }
-}
 
+    /// [`Step::cost`] at a value `w` that a constraint may have moved. scikit-learn counts
+    /// Σg·w alone, which is the cost only where `w` is the Newton step; XGBoost and LightGBM
+    /// count the whole loss.
+    fn cost_at(&self, g: f64, h: f64, w: f64) -> f64 {
+        match self.rules {
+            Rules::Sklearn => shrunk(g, self.l1) * w,
+            _ => 2.0 * (g * w + self.l1 * w.abs()) + (h + self.l2) * w * w,
+        }
+    }
+}
 
 /// `name` as `Float64` in one chunk, with NaN for each null: a tree's missing value.
 pub(crate) fn feature(dataset: &Dataset, name: &str) -> Result<Series, ModelError> {
@@ -148,20 +169,33 @@ pub(crate) fn rounded(series: Series, float32: bool) -> Result<Series, ModelErro
     // A value past float32's range takes the largest float32, past every border as CatBoost's
     // inf is. ponytail: XGBoost refuses such a value; refuse it here too if that matters.
     let max: f64 = f64::from(f32::MAX);
-    let round = |v: f64| if v.is_finite() { v.clamp(-max, max) as f32 as f64 } else { v };
+    let round = |v: f64| {
+        if v.is_finite() {
+            v.clamp(-max, max) as f32 as f64
+        } else {
+            v
+        }
+    };
     Ok(series.f64()?.apply_values(round).into_series())
 }
 
 /// scikit-learn's and LightGBM's bucket boundary: the mean of two neighbouring values.
 fn boundary(below: f64, above: f64) -> f64 {
     let mean: f64 = (below + above) / 2.0;
-    if mean.is_finite() { mean } else { below / 2.0 + above / 2.0 }
+    if mean.is_finite() {
+        mean
+    } else {
+        below / 2.0 + above / 2.0
+    }
 }
 
 /// Whether a column holds text (or Polars categories): such a feature can only be
 /// categorical.
 pub(crate) fn is_text(dtype: &DataType) -> bool {
-    matches!(dtype, DataType::String | DataType::Categorical(..) | DataType::Enum(..))
+    matches!(
+        dtype,
+        DataType::String | DataType::Categorical(..) | DataType::Enum(..)
+    )
 }
 
 /// The categories of a categorical feature, sorted (numbers ascending, text by its bytes):
@@ -177,8 +211,13 @@ pub(crate) enum Categories {
 impl Categories {
     /// The code of each row of column `name`: the place of its category, NaN for a missing
     /// value or a category `fit` never saw (scikit-learn takes those as missing too).
-    pub(crate) fn codes(&self, dataset: &Dataset, name: &str, float32: bool) -> Result<Vec<f64>, ModelError> {
-        let dtype: DataType = dataset.column(name)?.dtype().clone();
+    pub(crate) fn codes(
+        &self,
+        dataset: &Dataset,
+        name: &str,
+        float32: bool,
+    ) -> Result<Vec<f64>, ModelError> {
+        let dtype: DataType = crate::models::fitted_column(dataset, name)?.dtype().clone();
         let mistyped = |was: &'static str| ModelError::CategoryType {
             column: name.into(),
             dtype: dtype.to_string(),
@@ -197,7 +236,9 @@ impl Categories {
                 let series: Series = rounded(feature(dataset, name)?, float32)?;
                 let code = |value: &f64| {
                     let value: f64 = value + 0.0; // -0.0 is 0.0
-                    known.binary_search_by(|k| k.total_cmp(&value)).map_or(f64::NAN, |at| at as f64)
+                    known
+                        .binary_search_by(|k| k.total_cmp(&value))
+                        .map_or(f64::NAN, |at| at as f64)
                 };
                 Ok(column(&series).iter().map(code).collect())
             }
@@ -205,11 +246,16 @@ impl Categories {
                 if !is_text(&dtype) {
                     return Err(mistyped("text"));
                 }
-                let places: HashMap<&str, usize> =
-                    known.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
+                let places: HashMap<&str, usize> = known
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| (name.as_str(), i))
+                    .collect();
                 let text: Series = text(dataset, name)?;
                 let code = |value: Option<&str>| {
-                    value.and_then(|v| places.get(v)).map_or(f64::NAN, |at| *at as f64)
+                    value
+                        .and_then(|v| places.get(v))
+                        .map_or(f64::NAN, |at| *at as f64)
                 };
                 Ok(text.str()?.iter().map(code).collect())
             }
@@ -219,7 +265,7 @@ impl Categories {
 
 /// A text or categorical column as Polars `String`.
 fn text(dataset: &Dataset, name: &str) -> Result<Series, ModelError> {
-    let source = dataset.column(name)?;
+    let source = crate::models::fitted_column(dataset, name)?;
     Ok(source.as_materialized_series().cast(&DataType::String)?)
 }
 
@@ -232,10 +278,10 @@ pub(crate) trait Bucket: Copy + Into<usize> + Send + Sync {}
 impl Bucket for u8 {}
 impl Bucket for u16 {}
 
-/// The buckets of a feature's rows. One byte each when `max_bins` is at most 255 (every code,
-/// the missing one too, is then at most 255), else two: a fit reads half the bytes, 4% to 15%
-/// fewer cycles (2026-11-21). Every feature of one [`Bins`] has the same `max_bins`, so the
-/// same width.
+/// The buckets of a feature's rows. One byte each when its largest code (the missing one too) is
+/// at most 255, else two: a fit reads half the bytes, 4% to 15% fewer cycles (2026-11-21). The
+/// width is the feature's own, so one [`Bins`] can mix both (XGBoost's `max_bin` 256 gives bytes
+/// to every feature that has fewer buckets).
 pub(crate) enum Codes {
     Narrow(Vec<u8>),
     Wide(Vec<u16>),
@@ -252,8 +298,9 @@ macro_rules! by_width {
 }
 
 impl Codes {
-    fn new(codes: Vec<Code>, max_bins: usize) -> Self {
-        match max_bins <= 255 {
+    /// `largest` is the largest code the feature can hold.
+    fn new(codes: Vec<Code>, largest: usize) -> Self {
+        match largest <= 255 {
             true => Codes::Narrow(codes.into_iter().map(|code| code as u8).collect()),
             false => Codes::Wide(codes),
         }
@@ -307,7 +354,11 @@ fn bin_text(series: &Series, max_bins: usize) -> Result<Binned, usize> {
             Some(place) => *place,
             None => {
                 if names.len() == most {
-                    let more: usize = values.iter().flatten().collect::<std::collections::HashSet<_>>().len();
+                    let more: usize = values
+                        .iter()
+                        .flatten()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len();
                     return Err(more);
                 }
                 places.insert(value, names.len() as Code);
@@ -324,12 +375,23 @@ fn bin_text(series: &Series, max_bins: usize) -> Result<Binned, usize> {
         rank[*place] = r as Code;
     }
     let last: Code = names.len() as Code;
-    codes.iter_mut().for_each(|code| *code = if *code == Code::MAX { last } else { rank[*code as usize] });
+    codes.iter_mut().for_each(|code| {
+        *code = if *code == Code::MAX {
+            last
+        } else {
+            rank[*code as usize]
+        }
+    });
     Ok(Binned {
-        codes: Codes::new(codes, max_bins),
+        codes: Codes::new(codes, names.len()),
         edges: (0..names.len()).map(|i| (i as f64, i as f64)).collect(),
         missing,
-        categories: Some(order.iter().map(|place| names[*place].to_string()).collect()),
+        categories: Some(
+            order
+                .iter()
+                .map(|place| names[*place].to_string())
+                .collect(),
+        ),
     })
 }
 
@@ -400,11 +462,15 @@ fn bin_weighted(values: &[f64], max_bins: usize, weights: Option<&[f32]>) -> Opt
         let mut missing: bool = false;
         for code in &mut codes {
             missing |= *code == MISSING;
-            *code = if *code == MISSING { distinct.len() as Code } else { rank[*code as usize] };
+            *code = if *code == MISSING {
+                distinct.len() as Code
+            } else {
+                rank[*code as usize]
+            };
         }
         let edges: Vec<(f64, f64)> = order.iter().map(|p| (distinct[*p], distinct[*p])).collect();
         return Some(Binned {
-            codes: Codes::new(codes, max_bins),
+            codes: Codes::new(codes, distinct.len()),
             edges,
             missing,
             categories: None,
@@ -422,12 +488,19 @@ fn bin_weighted(values: &[f64], max_bins: usize, weights: Option<&[f32]>) -> Opt
                 .step_by(step)
                 .collect();
             sample.sort_unstable_by(f64::total_cmp);
-            (1..max_bins).map(|i| sample[i * sample.len() / max_bins]).collect()
+            (1..max_bins)
+                .map(|i| sample[i * sample.len() / max_bins])
+                .collect()
         }
         Some(w) => {
             // The value at the weighted place i / max_bins of the sorted rows: the place a
             // row repeated w times would put it.
-            let mut pairs: Vec<(f64, f64)> = values.iter().zip(w).filter(|(v, w)| !v.is_nan() && **w > 0.0).map(|(v, w)| (*v, f64::from(*w))).collect();
+            let mut pairs: Vec<(f64, f64)> = values
+                .iter()
+                .zip(w)
+                .filter(|(v, w)| !v.is_nan() && **w > 0.0)
+                .map(|(v, w)| (*v, f64::from(*w)))
+                .collect();
             pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             // In units of the least weight: class weights of 0.001 and 0.002 then bucket as 1
             // and 2 do (running sums of 0.001 rounded away from the places), and whole counts
@@ -440,20 +513,29 @@ fn bin_weighted(values: &[f64], max_bins: usize, weights: Option<&[f32]>) -> Opt
                 total += w;
                 cumulative.push(total);
             }
+            // Every finite value weighs 0: nothing to place a top on.
             (1..max_bins)
+                .filter(|_| !pairs.is_empty())
                 .map(|i| {
                     // Not floored, which only weights that add up below 1 (or sums that are
                     // not whole) feel: whole running sums are at most a place exactly when
                     // they are at most its floor, so whole counts give the same buckets.
                     let place: f64 = i as f64 * total / max_bins as f64;
-                    pairs[cumulative.partition_point(|c| *c <= place).min(pairs.len() - 1)].0
+                    pairs[cumulative
+                        .partition_point(|c| *c <= place)
+                        .min(pairs.len() - 1)]
+                    .0
                 })
                 .collect()
         }
     };
     tops.dedup();
     // A top at the largest value would leave the last bucket empty, with no edges.
-    let largest: f64 = values.iter().copied().filter(|v| !v.is_nan()).fold(f64::NEG_INFINITY, f64::max);
+    let largest: f64 = values
+        .iter()
+        .copied()
+        .filter(|v| !v.is_nan())
+        .fold(f64::NEG_INFINITY, f64::max);
     tops.retain(|top| *top < largest);
     let bins: usize = tops.len() + 1;
     let mut edges: Vec<(f64, f64)> = vec![(f64::INFINITY, f64::NEG_INFINITY); bins];
@@ -476,7 +558,7 @@ fn bin_weighted(values: &[f64], max_bins: usize, weights: Option<&[f32]>) -> Opt
         })
         .collect();
     Some(Binned {
-        codes: Codes::new(codes, max_bins),
+        codes: Codes::new(codes, bins),
         edges,
         missing,
         categories: None,
@@ -558,7 +640,11 @@ impl Bins {
                     let cache = &dataset.try_column_info(name)?.bins;
                     // float32 buckets are other buckets: kept under another key.
                     let key: usize = max_bins | usize::from(float32) << (usize::BITS - 1);
-                    let cached = if weights.is_some() && !is_categorical { None } else { cache.get(key, rows) };
+                    let cached = if weights.is_some() && !is_categorical {
+                        None
+                    } else {
+                        cache.get(key, rows)
+                    };
                     let binned: Arc<Binned> = match cached {
                         Some(binned) => binned,
                         // A category split is a set of 256 bits: at most 255 categories.
@@ -570,7 +656,9 @@ impl Bins {
                         None => {
                             let series: Series = rounded(feature(dataset, name)?, float32)?;
                             let binned: Binned = bin_weighted(column(&series), max_bins, weights)
-                                .ok_or_else(|| ModelError::NotFinite { column: name.clone() })?;
+                                .ok_or_else(|| ModelError::NotFinite {
+                                column: name.clone(),
+                            })?;
                             match weights {
                                 Some(_) => Arc::new(binned),
                                 None => cache.set(key, binned),
@@ -587,7 +675,10 @@ impl Bins {
                 })
                 .collect::<Result<_, ModelError>>()
         })?;
-        let categorical: Vec<bool> = names.iter().map(|name| categorical.contains(name)).collect();
+        let categorical: Vec<bool> = names
+            .iter()
+            .map(|name| categorical.contains(name))
+            .collect();
         let mut offsets: Vec<usize> = vec![0];
         for binned in &features {
             let slots: usize = binned.edges.len() + usize::from(binned.missing);
@@ -607,7 +698,9 @@ impl Bins {
     /// Whether every bucket of every feature holds one value: then a row that is in no node
     /// (weight 0) changes no split, as its bucket stays empty.
     pub(crate) fn one_value_each(&self) -> bool {
-        self.features.iter().all(|b| b.edges.iter().all(|(low, high)| low == high))
+        self.features
+            .iter()
+            .all(|b| b.edges.iter().all(|(low, high)| low == high))
     }
 
     /// LightGBM's `min_data_in_bin`: in a feature with a bucket per value, neighbouring values
@@ -624,13 +717,19 @@ impl Bins {
             if self.categorical[f] || n < 2 {
                 continue;
             }
-            let min_rows: usize = if b.edges.iter().all(|(low, high)| low == high) { min_rows } else { 1 };
+            let min_rows: usize = if b.edges.iter().all(|(low, high)| low == high) {
+                min_rows
+            } else {
+                1
+            };
             let apart = |i: usize| boundary(b.edges[i].1, b.edges[i + 1].0) < b.edges[i + 1].0;
             if min_rows <= 1 && (0..n - 1).all(apart) {
                 continue;
             }
             let mut counts: Vec<usize> = vec![0; n + 1];
-            by_width!(&b.codes, |c| c.iter().for_each(|code| counts[usize::from(*code)] += 1));
+            by_width!(&b.codes, |c| c
+                .iter()
+                .for_each(|code| counts[usize::from(*code)] += 1));
             let mut group: Vec<Code> = vec![0; n + 1];
             let mut edges: Vec<(f64, f64)> = Vec::new();
             let (mut low, mut run): (f64, usize) = (b.edges[0].0, 0);
@@ -648,10 +747,21 @@ impl Bins {
             }
             group[n] = edges.len() as Code; // the missing values' code
             let codes: Codes = match &b.codes {
-                Codes::Narrow(c) => Codes::Narrow(c.iter().map(|code| group[usize::from(*code)] as u8).collect()),
-                Codes::Wide(c) => Codes::Wide(c.iter().map(|code| group[usize::from(*code)]).collect()),
+                Codes::Narrow(c) => Codes::Narrow(
+                    c.iter()
+                        .map(|code| group[usize::from(*code)] as u8)
+                        .collect(),
+                ),
+                Codes::Wide(c) => {
+                    Codes::Wide(c.iter().map(|code| group[usize::from(*code)]).collect())
+                }
             };
-            self.features[f] = Arc::new(Binned { codes, edges, missing: b.missing, categories: None });
+            self.features[f] = Arc::new(Binned {
+                codes,
+                edges,
+                missing: b.missing,
+                categories: None,
+            });
         }
         let mut offsets: Vec<usize> = vec![0];
         for binned in &self.features {
@@ -686,7 +796,15 @@ impl Bins {
         let binned: &Binned = &self.features[f];
         let missing: usize = binned.edges.len();
         let wide: std::borrow::Cow<'_, [Code]> = binned.codes.wide();
-        wide.iter().map(|code| if usize::from(*code) == missing { f64::NAN } else { f64::from(*code) }).collect()
+        wide.iter()
+            .map(|code| {
+                if usize::from(*code) == missing {
+                    f64::NAN
+                } else {
+                    f64::from(*code)
+                }
+            })
+            .collect()
     }
 }
 
@@ -716,7 +834,11 @@ pub(crate) enum Target {
 
 /// Σg moved `l1` towards 0, and 0 within `l1` of it: the L1 penalty on a leaf's value.
 fn shrunk(g: f64, l1: f64) -> f64 {
-    if l1 == 0.0 { g } else { g.signum() * (g.abs() - l1).max(0.0) }
+    if l1 == 0.0 {
+        g
+    } else {
+        g.signum() * (g.abs() - l1).max(0.0)
+    }
 }
 
 fn xlnx(x: f64) -> f64 {
@@ -837,7 +959,9 @@ impl Target {
             Target::Gradients { .. } => {
                 let h_l: f64 = self.hessian(left);
                 let h_r: f64 = self.hessian(total) - h_l;
-                let Target::Gradients { step, .. } = self else { unreachable!() };
+                let Target::Gradients { step, .. } = self else {
+                    unreachable!()
+                };
                 if h_l < step.min_hessian || h_r < step.min_hessian {
                     return f64::NEG_INFINITY;
                 }
@@ -854,12 +978,60 @@ impl Target {
         }
     }
 
-    /// Adds a node's value to `out`: the weight of each class, the mean, or the Newton step.
-    fn value(&self, sums: &[f64], out: &mut Vec<f64>) {
+    /// Adds a node's value to `out`: the weight of each class, the mean, or the Newton step;
+    /// where a monotonic constraint holds, the value it leaves ([`Held::value`]).
+    fn value(&self, sums: &[f64], held: f64, out: &mut Vec<f64>) {
         match self {
+            // A share that the bounds moved: the node's weight in the new shares.
+            Target::Classes { .. } if !held.is_nan() && -held != sums[0] / self.weight(sums) => {
+                let weight: f64 = self.weight(sums);
+                out.extend([-held * weight, (1.0 + held) * weight]);
+            }
+            Target::Regression { offset, .. } if !held.is_nan() => out.push(offset + held),
+            Target::Gradients { step, .. } if !held.is_nan() => out.push(step.rate * held),
             Target::Classes { .. } => out.extend_from_slice(sums),
             Target::Regression { offset, .. } => out.push(offset + sums[1] / sums[0]),
-            Target::Gradients { step, .. } => out.push(step.rate * step.weight(sums[1], self.hessian(sums))),
+            Target::Gradients { step, .. } => {
+                out.push(step.rate * step.weight(sums[1], self.hessian(sums)))
+            }
+        }
+    }
+}
+
+/// What the splits of a tree must keep to, by the place of each feature. Both empty: nothing.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Constraints {
+    /// How the prediction must follow each feature: 1 never falls as it rises, -1 never rises,
+    /// 0 is free (`monotonic_cst`, `monotone_constraints`).
+    pub signs: Vec<i8>,
+    /// The sets of features that may meet on one branch (`interaction_cst`,
+    /// `interaction_constraints`).
+    pub groups: Vec<Vec<u32>>,
+}
+
+/// What the splits above a node leave it, in a tree with [`Constraints`].
+#[derive(Clone)]
+struct Held {
+    /// The node's own value ([`Grower::raw`]) inside its bounds; NaN: nothing bounds it.
+    value: f64,
+    /// The bounds of the values below the node.
+    low: f64,
+    high: f64,
+    /// The features split on above the node, for the groups.
+    path: Vec<u32>,
+    /// The features no split was open to at a node above, which LightGBM does not try again
+    /// below it (`is_splittable`). Only a constraint can open one again.
+    closed: Vec<u32>,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self {
+            value: f64::NAN,
+            low: f64::NEG_INFINITY,
+            high: f64::INFINITY,
+            path: Vec::new(),
+            closed: Vec::new(),
         }
     }
 }
@@ -868,6 +1040,7 @@ impl Target {
 /// names.
 #[derive(Clone)]
 pub(crate) struct Growth {
+    pub constraints: Arc<Constraints>,
     pub max_depth: Option<usize>,
     pub min_samples_split: usize,
     pub min_samples_leaf: usize,
@@ -973,13 +1146,13 @@ impl Nodes {
     }
 
     /// Adds a leaf of `rows` rows with these sums, and gives its place.
-    fn leaf(&mut self, target: &Target, sums: &[f64], rows: usize) -> usize {
+    fn leaf(&mut self, target: &Target, sums: &[f64], rows: usize, held: &Held) -> usize {
         self.nodes.push(Node {
             threshold: 0.0,
             split: LEAF,
             right: 0,
         });
-        target.value(sums, &mut self.value);
+        target.value(sums, held.value, &mut self.value);
         self.samples.push(rows as u32);
         self.decrease.push(0.0);
         self.nodes.len() - 1
@@ -994,6 +1167,7 @@ struct Work {
     /// The parent, when this is its right child.
     right_of: usize,
     hist: Option<Vec<f64>>,
+    held: Held,
 }
 
 /// The best split of a node so far.
@@ -1003,8 +1177,8 @@ struct Best {
     tried: bool,
     proxy: f64,
     feature: usize,
-    /// The last bucket that goes left, and the first that goes right ([`NONE`]: only the
-    /// missing values go right).
+    /// The last bucket that goes left ([`NONE`]: only the missing values go left), and the
+    /// first that goes right ([`NONE`]: only the missing values go right).
     cut: usize,
     next: usize,
     missing_left: bool,
@@ -1015,6 +1189,11 @@ struct Best {
     set: Option<Left>,
     /// The drawn threshold of a random split; NaN for a split at the midpoint.
     random: f64,
+    /// What the node that is split holds.
+    held: Held,
+    /// What LightGBM asks a split to pass, and whether one of the feature being read did.
+    bar: f64,
+    open: bool,
 }
 
 /// The running sums of one scan: the buckets so far, and the same plus the missing values.
@@ -1117,7 +1296,8 @@ impl Queue {
 
     /// `heapq._siftup`.
     fn sift_up(&mut self, mut pos: usize) {
-        let (end, start, item): (usize, usize, (f64, usize)) = (self.heap.len(), pos, self.heap[pos]);
+        let (end, start, item): (usize, usize, (f64, usize)) =
+            (self.heap.len(), pos, self.heap[pos]);
         let mut child: usize = 2 * pos + 1;
         while child < end {
             if child + 1 < end && !self.before(self.heap[child], self.heap[child + 1]) {
@@ -1224,8 +1404,8 @@ impl Grower<'_> {
             pool: Vec::new(),
             along: Along::default(),
             order: {
-                let mut order: Vec<u32> =
-                    (self.growth.features.clone()).unwrap_or_else(|| (0..self.bins.names.len() as u32).collect());
+                let mut order: Vec<u32> = (self.growth.features.clone())
+                    .unwrap_or_else(|| (0..self.bins.names.len() as u32).collect());
                 // scikit-learn's histogram boosting puts its categorical features first (its
                 // `_preprocessor`), and a tie between features goes to the first: on S6E4 a
                 // category set and a number tied at a node, and 100 rounds later the log loss
@@ -1254,6 +1434,9 @@ impl Grower<'_> {
                 left: vec![0.0; w],
                 set: None,
                 random: f64::NAN,
+                held: Held::default(),
+                bar: f64::NEG_INFINITY,
+                open: false,
             },
             right: vec![0.0; w],
         }
@@ -1311,7 +1494,9 @@ impl Grower<'_> {
     fn gather(&self, rows: &[u32], along: &mut Along) {
         fn copy<T: Copy + Send + Sync>(to: &mut Vec<T>, from: &[T], rows: &[u32], blocks: bool) {
             if blocks {
-                rows.par_iter().map(|row| from[*row as usize]).collect_into_vec(to);
+                rows.par_iter()
+                    .map(|row| from[*row as usize])
+                    .collect_into_vec(to);
             } else {
                 to.clear();
                 to.extend(rows.iter().map(|row| from[*row as usize]));
@@ -1338,7 +1523,8 @@ impl Grower<'_> {
     /// weight ([`Grower::is_whole`]). `mark` sees each row's bucket.
     #[inline]
     fn fill(&self, f: usize, rows: &[u32], along: &Along, h: &mut [f64], mark: impl FnMut(usize)) {
-        by_width!(&self.bins.features[f].codes, |codes| self.fill_on(codes, rows, along, h, mark))
+        by_width!(&self.bins.features[f].codes, |codes| self
+            .fill_on(codes, rows, along, h, mark))
     }
 
     /// [`Grower::fill`] on the codes of one width.
@@ -1477,17 +1663,24 @@ impl Grower<'_> {
         };
         // Boosting: a few features per pass over the rows (`fill_gradients`). More per pass is
         // less work, fewer per pass more tasks: enough groups for every thread.
-        let group: usize = features.div_ceil(rayon::current_num_threads()).clamp(1, GROUP);
+        let group: usize = features
+            .div_ceil(rayon::current_num_threads())
+            .clamp(1, GROUP);
         if matches!(self.target, Target::Gradients { .. }) {
             let mut groups: Vec<(usize, Vec<&mut [f64]>)> = Vec::new();
             for (f, part) in parts.into_iter().enumerate() {
                 if f % group == 0 {
                     groups.push((f, Vec::new()));
                 }
-                groups.last_mut().expect("a group per GROUP features").1.push(part);
+                groups
+                    .last_mut()
+                    .expect("a group per GROUP features")
+                    .1
+                    .push(part);
             }
             let fill = |(first, mut parts): (usize, Vec<&mut [f64]>)| {
-                let mut own: Vec<Vec<f64>> = parts.iter().map(|part| vec![0.0; part.len()]).collect();
+                let mut own: Vec<Vec<f64>> =
+                    parts.iter().map(|part| vec![0.0; part.len()]).collect();
                 self.fill_gradients(first, rows, along, &mut own);
                 for (part, own) in parts.iter_mut().zip(&own) {
                     part.copy_from_slice(own);
@@ -1524,15 +1717,25 @@ impl Grower<'_> {
             unreachable!("fill_gradients is for boosting");
         };
         let features = &self.bins.features[first..first + hists.len()];
-        match &features[0].codes {
-            Codes::Narrow(_) => {
-                let codes: Vec<&[u8]> = features.iter().map(|b| narrow(&b.codes)).collect();
+        // Runs of features of one width: each feature's own sums, so the runs change nothing.
+        let mut from: usize = 0;
+        while from < features.len() {
+            let bytes: bool = matches!(features[from].codes, Codes::Narrow(_));
+            let to: usize = from
+                + features[from..]
+                    .iter()
+                    .take_while(|b| matches!(b.codes, Codes::Narrow(_)) == bytes)
+                    .count();
+            let (run, hists): (&[std::sync::Arc<Binned>], &mut [Vec<f64>]) =
+                (&features[from..to], &mut hists[from..to]);
+            if bytes {
+                let codes: Vec<&[u8]> = run.iter().map(|b| narrow(&b.codes)).collect();
+                self.fill_gradients_on(&codes, rows, along, hists, g, h)
+            } else {
+                let codes: Vec<&[u16]> = run.iter().map(|b| wide(&b.codes)).collect();
                 self.fill_gradients_on(&codes, rows, along, hists, g, h)
             }
-            Codes::Wide(_) => {
-                let codes: Vec<&[u16]> = features.iter().map(|b| wide(&b.codes)).collect();
-                self.fill_gradients_on(&codes, rows, along, hists, g, h)
-            }
+            from = to;
         }
     }
 
@@ -1565,6 +1768,134 @@ impl Grower<'_> {
         }
     }
 
+    /// A node's value as monotonic constraints compare it, before `offset` and the learning
+    /// rate: the mean, the Newton step, or minus the share of the first of two classes (the
+    /// share of the second rises with it).
+    fn raw(&self, sums: &[f64]) -> f64 {
+        match self.target {
+            Target::Classes { .. } => -(sums[0] / self.target.weight(sums)),
+            Target::Regression { .. } => sums[1] / sums[0],
+            Target::Gradients { step, .. } => {
+                let w: f64 = step.weight(sums[1], self.target.hessian(sums));
+                // XGBoost compares its weights as f32.
+                if step.rules == Rules::Xgboost {
+                    f64::from(w as f32)
+                } else {
+                    w
+                }
+            }
+        }
+    }
+
+    /// [`Target::proxy`] of a split on `feature` in a node that holds `held`: −∞ for a split
+    /// that breaks the tree's monotonic constraints. Boosting puts the values of both sides
+    /// inside the node's bounds and scores those; a tree refuses a split on a constrained
+    /// feature with a value outside them, as scikit-learn's does.
+    fn proxy(&self, feature: usize, left: &[f64], total: &[f64], held: &Held) -> f64 {
+        let proxy: f64 = self.target.proxy(left, total);
+        let signs: &[i8] = &self.growth.constraints.signs;
+        if signs.is_empty() || proxy == f64::NEG_INFINITY {
+            return proxy;
+        }
+        let sign: f64 = f64::from(signs[feature]);
+        // A constrained tree has two classes at most, so three sums at most.
+        let mut right: [f64; 3] = [0.0; 3];
+        right
+            .iter_mut()
+            .zip(total.iter().zip(left))
+            .for_each(|(r, (t, l))| *r = t - l);
+        let right: &[f64] = &right[..total.len()];
+        let (l, r): (f64, f64) = (self.raw(left), self.raw(right));
+        let inside = |v: f64| v.max(held.low).min(held.high);
+        match self.target {
+            Target::Gradients { step, .. } => {
+                let (l, r): (f64, f64) = (inside(l), inside(r));
+                if (l - r) * sign > 0.0 {
+                    return f64::NEG_INFINITY;
+                }
+                let of_left: f64 = step.cost_at(left[1], self.target.hessian(left), l);
+                let of_right: f64 = step.cost_at(right[1], self.target.hessian(right), r);
+                match step.rules {
+                    Rules::Lightgbm => -of_left - of_right,
+                    _ => self.held_cost(step, total, held) - of_left - of_right,
+                }
+            }
+            _ if sign != 0.0 && (inside(l) != l || inside(r) != r || (l - r) * sign > 0.0) => {
+                f64::NEG_INFINITY
+            }
+            _ => proxy,
+        }
+    }
+
+    /// What a boosting node costs at the value its bounds leave it.
+    fn held_cost(&self, step: &Step, total: &[f64], held: &Held) -> f64 {
+        let value: f64 = if held.value.is_nan() {
+            self.raw(total)
+        } else {
+            held.value
+        };
+        step.cost_at(total[1], self.target.hessian(total), value)
+    }
+
+    /// What the left and the right child of a node hold after its split `best`: under a
+    /// constrained feature, the middle of their two values bounds everything below both.
+    fn held_by_children(&self, best: &Best, right: &[f64]) -> [Held; 2] {
+        let Constraints { signs, groups } = &*self.growth.constraints;
+        let feature: u32 = best.feature as u32;
+        let mut path: Vec<u32> = best.held.path.clone();
+        if !groups.is_empty() && !path.contains(&feature) {
+            path.push(feature);
+        }
+        let side: Held = Held {
+            path,
+            closed: best.held.closed.clone(),
+            ..Held::default()
+        };
+        let mut sides: [Held; 2] = [side.clone(), side];
+        if signs.is_empty() {
+            return sides;
+        }
+        let (low, high): (f64, f64) = (best.held.low, best.held.high);
+        let boosting: bool = matches!(self.target, Target::Gradients { .. });
+        let values: [f64; 2] = [&best.left[..self.stats], &right[..self.stats]]
+            .map(|sums| self.raw(sums))
+            .map(|v| if boosting { v.max(low).min(high) } else { v });
+        let middle: f64 = values[0] / 2.0 + values[1] / 2.0;
+        let bounds: [(f64, f64); 2] = match signs[best.feature] {
+            0 => [(low, high); 2],
+            1 => [(low, middle), (middle, high)],
+            _ => [(middle, high), (low, middle)],
+        };
+        for (side, (value, (low, high))) in sides.iter_mut().zip(values.into_iter().zip(bounds)) {
+            (side.low, side.high) = (low, high);
+            side.value = if boosting {
+                value
+            } else {
+                value.max(low).min(high)
+            };
+        }
+        sides
+    }
+
+    /// The features of `pool` that a node may split on under splits on `path`: those of every
+    /// group that holds the whole path, and the path's own. `None`: all of them, as at the root
+    /// (LightGBM's root takes only features of some group).
+    fn allowed(&self, path: &[u32], pool: &[u32]) -> Option<Vec<u32>> {
+        let groups: &[Vec<u32>] = &self.growth.constraints.groups;
+        if groups.is_empty() || (path.is_empty() && self.growth.rules != Rules::Lightgbm) {
+            return None;
+        }
+        let mut may: Vec<bool> = vec![false; self.bins.names.len()];
+        path.iter().for_each(|f| may[*f as usize] = true);
+        for group in groups
+            .iter()
+            .filter(|group| path.iter().all(|f| group.contains(f)))
+        {
+            group.iter().for_each(|f| may[*f as usize] = true);
+        }
+        Some(pool.iter().copied().filter(|f| may[*f as usize]).collect())
+    }
+
     /// Offers one split to `best`: `left` goes left, the rest of `total` right.
     #[allow(clippy::too_many_arguments)]
     fn consider(
@@ -1583,11 +1914,17 @@ impl Grower<'_> {
         if rows_left < min_leaf || rows - rows_left < min_leaf {
             return;
         }
-        let proxy: f64 = self
-            .target
-            .proxy(&left[..self.stats], &total[..self.stats]);
+        let proxy: f64 = self.proxy(
+            feature,
+            &left[..self.stats],
+            &total[..self.stats],
+            &best.held,
+        );
+        best.open |= proxy > best.bar;
         // LightGBM scans a feature from the right: of equal splits, the highest wins.
-        let higher: bool = self.growth.rules == Rules::Lightgbm && ties(proxy, best.proxy) && feature == best.feature;
+        let higher: bool = self.growth.rules == Rules::Lightgbm
+            && ties(proxy, best.proxy)
+            && feature == best.feature;
         if self.beats(proxy, best.proxy) || higher {
             (best.proxy, best.feature, best.cut, best.next) = (proxy, feature, cut, next);
             (best.missing_left, best.rows_left) = (missing_left, rows_left);
@@ -1616,7 +1953,9 @@ impl Grower<'_> {
         let w: usize = self.width;
         let binned: &Binned = &self.bins.features[f];
         let real: usize = binned.edges.len();
-        let missing: bool = h.get(real * w..(real + 1) * w).is_some_and(|cell| self.rows_of(cell) > 0.0);
+        let missing: bool = h
+            .get(real * w..(real + 1) * w)
+            .is_some_and(|cell| self.rows_of(cell) > 0.0);
         sums.present.clear();
         sums.left.fill(0.0);
         let (mut rows_left, mut prev): (f64, usize) = (0.0, NONE);
@@ -1629,7 +1968,11 @@ impl Grower<'_> {
             return;
         }
         let rounded = |cell: &[f64]| (self.target.hessian(cell) * factor + 0.5).floor();
-        let all_rounded: f64 = if lightgbm { h.chunks(w).map(rounded).sum() } else { 0.0 };
+        let all_rounded: f64 = if lightgbm {
+            h.chunks(w).map(rounded).sum()
+        } else {
+            0.0
+        };
         let mut left_rounded: f64 = 0.0;
         for bin in bins {
             if bin >= real {
@@ -1641,15 +1984,28 @@ impl Grower<'_> {
                 continue;
             }
             if prev != NONE {
-                let counted: f64 = if lightgbm { rows - (all_rounded - left_rounded) } else { rows_left };
+                let counted: f64 = if lightgbm {
+                    rows - (all_rounded - left_rounded)
+                } else {
+                    rows_left
+                };
                 let (larger, at): (bool, (usize, usize, usize)) = match self.growth.rules {
-                    Rules::Sklearn => (!missing && !binned.missing && rows_left > rows - rows_left, (f, prev, prev + 1)),
+                    Rules::Sklearn => (
+                        !missing && !binned.missing && rows_left > rows - rows_left,
+                        (f, prev, prev + 1),
+                    ),
                     Rules::Xgboost => (false, (f, prev, prev + 1)),
-                    Rules::Lightgbm => (!missing && !binned.missing && rows_left > rows - rows_left, (f, bin - 1, bin)),
+                    Rules::Lightgbm => (
+                        !missing && !binned.missing && rows_left > rows - rows_left,
+                        (f, bin - 1, bin),
+                    ),
                 };
                 self.consider(at, larger, &sums.left, counted, total, rows, best, f64::NAN);
             }
-            sums.left.iter_mut().zip(cell).for_each(|(sum, value)| *sum += value);
+            sums.left
+                .iter_mut()
+                .zip(cell)
+                .for_each(|(sum, value)| *sum += value);
             rows_left += count;
             left_rounded += if lightgbm { rounded(cell) } else { 0.0 };
             prev = bin;
@@ -1659,7 +2015,16 @@ impl Grower<'_> {
             return;
         }
         // Every value left, only the missing ones right.
-        self.consider((f, prev, NONE), false, &sums.left, rows_left, total, rows, best, f64::NAN);
+        self.consider(
+            (f, prev, NONE),
+            false,
+            &sums.left,
+            rows_left,
+            total,
+            rows,
+            best,
+            f64::NAN,
+        );
         // From the right: the buckets from the `j`-th present one on go right, the rest and
         // the missing values left (the left sums are the node's minus the right's, as in
         // scikit-learn).
@@ -1669,13 +2034,34 @@ impl Grower<'_> {
         for j in (0..sums.present.len()).rev() {
             let bin: usize = sums.present[j];
             let cell: &[f64] = &h[bin * w..(bin + 1) * w];
-            right.iter_mut().zip(cell).for_each(|(sum, value)| *sum += value);
+            right
+                .iter_mut()
+                .zip(cell)
+                .for_each(|(sum, value)| *sum += value);
             rows_right += self.rows_of(cell);
-            if bin == 0 {
+            // Only the missing values left is the split above with its sides changed, which a
+            // constraint can refuse there and take here. XGBoost tries both.
+            let last: bool = j == 0
+                && self.growth.rules == Rules::Xgboost
+                && !self.growth.constraints.signs.is_empty();
+            if bin == 0 && !last {
                 break;
             }
-            sums.left.iter_mut().zip(total.iter().zip(right.iter())).for_each(|(l, (t, r))| *l = t - r);
-            self.consider((f, bin - 1, bin), true, &sums.left, rows - rows_right, total, rows, best, f64::NAN);
+            sums.left
+                .iter_mut()
+                .zip(total.iter().zip(right.iter()))
+                .for_each(|(l, (t, r))| *l = t - r);
+            let cut: usize = if last { NONE } else { bin - 1 };
+            self.consider(
+                (f, cut, bin),
+                true,
+                &sums.left,
+                rows - rows_right,
+                total,
+                rows,
+                best,
+                f64::NAN,
+            );
         }
     }
 
@@ -1719,13 +2105,20 @@ impl Grower<'_> {
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let n: usize = order.len();
         for forward in [true, false] {
-            let middle: usize = if forward { n.div_ceil(2) } else { n.div_ceil(2) - 1 };
+            let middle: usize = if forward {
+                n.div_ceil(2)
+            } else {
+                n.div_ceil(2) - 1
+            };
             sums.left.fill(0.0);
             let (mut rows_left, mut set): (f64, Left) = (0.0, [0; 4]);
             for i in 0..middle {
                 let bin: usize = order[if forward { i } else { n - 1 - i }].1;
                 let cell: &[f64] = &h[bin * w..(bin + 1) * w];
-                sums.left.iter_mut().zip(cell).for_each(|(sum, value)| *sum += value);
+                sums.left
+                    .iter_mut()
+                    .zip(cell)
+                    .for_each(|(sum, value)| *sum += value);
                 rows_left += self.rows_of(cell);
                 set[bin >> 6] |= 1 << (bin & 63);
                 let min_leaf: f64 = self.growth.min_samples_leaf as f64;
@@ -1733,7 +2126,13 @@ impl Grower<'_> {
                 if rows_left < min_leaf || rows - rows_left < min_leaf {
                     continue;
                 }
-                let proxy: f64 = self.target.proxy(&sums.left[..self.stats], &total[..self.stats]);
+                let proxy: f64 = self.proxy(
+                    f,
+                    &sums.left[..self.stats],
+                    &total[..self.stats],
+                    &best.held,
+                );
+                best.open |= proxy > best.bar;
                 if self.beats(proxy, best.proxy) {
                     (best.proxy, best.feature, best.rows_left) = (proxy, f, rows_left);
                     // A feature with no missing value at fit sends one to the larger side.
@@ -1743,7 +2142,7 @@ impl Grower<'_> {
                     };
                     best.left.copy_from_slice(&sums.left);
                     best.random = f64::NAN;
-                best.set = Some(set);
+                    best.set = Some(set);
                 }
             }
         }
@@ -1796,13 +2195,40 @@ impl Grower<'_> {
             if prev != NONE {
                 let at: (usize, usize, usize) = (f, prev, bin);
                 if missing.is_some() {
-                    self.consider(at, false, &sums.left, rows_left, total, rows, best, f64::NAN);
+                    self.consider(
+                        at,
+                        false,
+                        &sums.left,
+                        rows_left,
+                        total,
+                        rows,
+                        best,
+                        f64::NAN,
+                    );
                     let with: f64 = rows_left + rows_missing;
-                    self.consider(at, true, &sums.with_missing, with, total, rows, best, f64::NAN);
+                    self.consider(
+                        at,
+                        true,
+                        &sums.with_missing,
+                        with,
+                        total,
+                        rows,
+                        best,
+                        f64::NAN,
+                    );
                 } else {
                     // No missing value here: one met later goes to the larger side.
                     let larger: bool = rows_left > rows - rows_left;
-                    self.consider(at, larger, &sums.left, rows_left, total, rows, best, f64::NAN);
+                    self.consider(
+                        at,
+                        larger,
+                        &sums.left,
+                        rows_left,
+                        total,
+                        rows,
+                        best,
+                        f64::NAN,
+                    );
                 }
             }
             for (sum, value) in sums.left.iter_mut().zip(cell) {
@@ -1818,7 +2244,16 @@ impl Grower<'_> {
         }
         if missing.is_some() && prev != NONE {
             let at: (usize, usize, usize) = (f, prev, NONE);
-            self.consider(at, false, &sums.left, rows_left, total, rows, best, f64::NAN);
+            self.consider(
+                at,
+                false,
+                &sums.left,
+                rows_left,
+                total,
+                rows,
+                best,
+                f64::NAN,
+            );
         }
     }
 
@@ -1843,14 +2278,21 @@ impl Grower<'_> {
         let real: usize = edges.len();
         let present: &mut Vec<usize> = &mut sums.present;
         present.clear();
-        present.extend(bins.take_while(|b| *b < real).filter(|b| self.rows_of(&h[b * w..(b + 1) * w]) > 0.0));
-        let missing: Option<&[f64]> = h.get(real * w..(real + 1) * w).filter(|cell| self.rows_of(cell) > 0.0);
+        present.extend(
+            bins.take_while(|b| *b < real)
+                .filter(|b| self.rows_of(&h[b * w..(b + 1) * w]) > 0.0),
+        );
+        let missing: Option<&[f64]> = h
+            .get(real * w..(real + 1) * w)
+            .filter(|cell| self.rows_of(cell) > 0.0);
         if present.is_empty() || (present.len() == 1 && missing.is_none()) {
             return;
         }
         let mut key: u64 = self.growth.seed ^ (f as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         for value in total {
-            key = (key ^ value.to_bits()).wrapping_mul(0x0100_0000_01B3).rotate_left(29);
+            key = (key ^ value.to_bits())
+                .wrapping_mul(0x0100_0000_01B3)
+                .rotate_left(29);
         }
         let mut rng: Rng = Rng::new(key);
         if let [only] = present[..] {
@@ -1862,19 +2304,36 @@ impl Grower<'_> {
             let cell: &[f64] = &h[only * w..(only + 1) * w];
             sums.left.copy_from_slice(cell);
             let rows_left: f64 = self.rows_of(cell);
-            return self.consider((f, only, NONE), false, &sums.left, rows_left, total, rows, best, f64::NAN);
+            return self.consider(
+                (f, only, NONE),
+                false,
+                &sums.left,
+                rows_left,
+                total,
+                rows,
+                best,
+                f64::NAN,
+            );
         }
         let (low, high): (f64, f64) = (edges[present[0]].0, edges[present[present.len() - 1]].1);
         let unit: f64 = (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
         // Half the span each side: `high - low` overflows near the largest floats.
         let span: f64 = high - low;
         // Not unit · 2 · half, which overflows for 40% of the draws on ±1.5e308.
-        let mut t: f64 = if span.is_finite() { low + unit * span } else { let half: f64 = unit * (high * 0.5 - low * 0.5); low + half + half };
+        let mut t: f64 = if span.is_finite() {
+            low + unit * span
+        } else {
+            let half: f64 = unit * (high * 0.5 - low * 0.5);
+            low + half + half
+        };
         if t >= high {
             t = low;
         }
         // The last bucket with every value at or below t, never the last bucket with rows.
-        let at: usize = present.partition_point(|b| edges[*b].1 <= t).clamp(1, present.len() - 1) - 1;
+        let at: usize = present
+            .partition_point(|b| edges[*b].1 <= t)
+            .clamp(1, present.len() - 1)
+            - 1;
         let (cut, next): (usize, usize) = (present[at], present[at + 1]);
         let inside: bool = edges[cut].1 <= t && t < edges[next].0;
         sums.left.fill(0.0);
@@ -1898,7 +2357,16 @@ impl Grower<'_> {
             None => rows_left > rows - rows_left,
         };
         let threshold: f64 = if inside { t } else { f64::NAN };
-        self.consider((f, cut, next), missing_left, &sums.left, rows_left, total, rows, best, threshold);
+        self.consider(
+            (f, cut, next),
+            missing_left,
+            &sums.left,
+            rows_left,
+            total,
+            rows,
+            best,
+            threshold,
+        );
     }
 
     /// Offers every split of feature `f` to `best`, from the rows: their histogram is made in
@@ -1930,10 +2398,40 @@ impl Grower<'_> {
                     (x, y) if x > y => (b, y, x),
                     _ => return,
                 };
-            let next: usize = if next == binned.edges.len() { NONE } else { next };
+            let next: usize = if next == binned.edges.len() {
+                NONE
+            } else {
+                next
+            };
             sums.left.fill(0.0);
             self.add_row(low, &mut sums.left);
-            self.consider((f, cut, next), false, &sums.left, 1.0, total, 2.0, best, f64::NAN);
+            self.consider(
+                (f, cut, next),
+                false,
+                &sums.left,
+                1.0,
+                total,
+                2.0,
+                best,
+                f64::NAN,
+            );
+            // The missing value left, as in `scan_boosting`.
+            if next == NONE && !self.growth.constraints.signs.is_empty() {
+                sums.left
+                    .iter_mut()
+                    .zip(total)
+                    .for_each(|(l, t)| *l = t - *l);
+                self.consider(
+                    (f, NONE, cut),
+                    true,
+                    &sums.left,
+                    1.0,
+                    total,
+                    2.0,
+                    best,
+                    f64::NAN,
+                );
+            }
         } else if rows.len() >= slots {
             let h: &mut [f64] = &mut h[..slots * w];
             self.fill(f, rows, along, h, |_| {});
@@ -1968,7 +2466,9 @@ impl Grower<'_> {
     /// scikit-learn's and LightGBM's put the threshold next to one row's bucket, as their scan
     /// does (rows at x = 0 and 2, bucket 1 empty: 0.5 and 1.5, not 1).
     fn two_rows_alone(&self) -> bool {
-        !self.growth.random_splits && !(matches!(self.target, Target::Gradients { .. }) && self.growth.rules != Rules::Xgboost)
+        !self.growth.random_splits
+            && !(matches!(self.target, Target::Gradients { .. })
+                && self.growth.rules != Rules::Xgboost)
     }
 
     /// The threshold of a split: halfway between the largest value on the left and the
@@ -1976,6 +2476,10 @@ impl Grower<'_> {
     fn threshold(&self, best: &Best) -> f64 {
         if best.random.is_finite() {
             return best.random;
+        }
+        if best.cut == NONE {
+            // Only the missing values go left.
+            return f64::NEG_INFINITY;
         }
         if best.next == NONE {
             // Every value goes left and only the missing ones right: any value passes.
@@ -2020,13 +2524,19 @@ impl Grower<'_> {
         match best.set {
             Some(set) => {
                 let in_set = move |code: usize| set[code >> 6] >> (code & 63) & 1 == 1;
-                by_width!(&binned.codes, |codes| partition_by(codes, rows, spare, in_set))
+                by_width!(&binned.codes, |codes| partition_by(
+                    codes, rows, spare, in_set
+                ))
             }
             None => {
                 let missing: usize = binned.edges.len();
-                let (cut, missing_left): (usize, bool) = (best.cut, best.missing_left);
-                let below = move |code: usize| (code <= cut) | ((code == missing) & missing_left);
-                by_width!(&binned.codes, |codes| partition_by(codes, rows, spare, below))
+                // `NONE` + 1 is 0: no bucket goes left.
+                let (end, missing_left): (usize, bool) =
+                    (best.cut.wrapping_add(1), best.missing_left);
+                let below = move |code: usize| (code < end) | ((code == missing) & missing_left);
+                by_width!(&binned.codes, |codes| partition_by(
+                    codes, rows, spare, below
+                ))
             }
         }
     }
@@ -2063,43 +2573,75 @@ impl Grower<'_> {
             ..
         } = s;
         (best.tried, best.proxy) = (false, f64::NEG_INFINITY);
+        // The features to leave closed: LightGBM's rule, which without a constraint changes nothing.
+        let closes: bool =
+            self.growth.rules == Rules::Lightgbm && !self.growth.constraints.signs.is_empty();
+        if let (true, Target::Gradients { step, .. }) = (closes, self.target) {
+            best.bar = step.leaf_gain(total[1], self.target.hessian(total)) + step.min_gain;
+        }
         // Two rows need no histogram, so none of this, when the two-row path in `search_rows`
         // takes every feature: not with a categorical feature, which reads the rows' targets
         // from `along`.
-        let two: bool = rows.len() <= 2 && self.two_rows_alone() && !self.bins.categorical.contains(&true);
+        let two: bool =
+            rows.len() <= 2 && self.two_rows_alone() && !self.bins.categorical.contains(&true);
         if hist.is_none() && !two {
             self.gather(rows, along);
         }
         let along: &Along = along;
-        let mut visit = |f: usize, best: &mut Best| match hist {
-            Some(h) => {
-                let (from, to) = (self.bins.offsets[f] * w, self.bins.offsets[f + 1] * w);
-                self.scan(f, &h[from..to], 0..(to - from) / w, total, n, scan, best);
+        let mut visit = |f: usize, best: &mut Best| {
+            if best.held.closed.contains(&(f as u32)) {
+                return;
             }
-            None => self.search_rows(f, rows, along, total, small, scan, best),
+            best.open = false;
+            match hist {
+                Some(h) => {
+                    let (from, to) = (self.bins.offsets[f] * w, self.bins.offsets[f + 1] * w);
+                    self.scan(f, &h[from..to], 0..(to - from) / w, total, n, scan, best);
+                }
+                None => self.search_rows(f, rows, along, total, small, scan, best),
+            }
+            if closes && !best.open {
+                best.held.closed.push(f as u32);
+            }
         };
         // The features this node may split on: the tree's, of those a draw per depth, then a
         // draw per node.
         let g: &Growth = self.growth;
         if g.by_level < 1.0 && *level_of != depth {
-            let mut rng: Rng = Rng::new(g.seed ^ (depth as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let mut rng: Rng =
+                Rng::new(g.seed ^ (depth as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
             *level = draw_features(order, g.rules.count(order.len(), g.by_level), &mut rng);
             *level_of = depth;
         }
         let pool: &mut Vec<u32> = if g.by_level < 1.0 { level } else { order };
+        let whole: usize = pool.len();
+        let mut few: Option<Vec<u32>> = self.allowed(&best.held.path, pool);
+        let pool: &mut Vec<u32> = few.as_mut().unwrap_or(pool);
         let features: usize = pool.len();
+        if features == 0 {
+            return None;
+        }
         let take: usize = match g.by_node < 1.0 {
             true => g.rules.count(features, g.by_node),
             false => features,
         };
-        let take: usize = take.min(g.max_features);
+        // The same share of the features a group leaves (scikit-learn: ⌈share × allowed⌉).
+        // ponytail: from the count, so a share may round one feature off; keep the share if it matters.
+        let most: usize = if features == whole {
+            g.max_features
+        } else {
+            (g.max_features * features).div_ceil(whole)
+        };
+        let take: usize = take.min(most);
         if take >= features
             && let (Some(h), Some(_)) = (hist, self.growth.max_leaf_nodes)
         {
             // A tree that grows leaf by leaf waits for each node, so its features are read
             // as tasks. Each finds its best split; the first of the best wins, as in order.
+            best.open = false;
             let start: &Best = best;
             let found: Vec<Best> = (pool.par_iter())
+                .filter(|f| !start.held.closed.contains(f))
                 .map(|f| {
                     let f: usize = *f as usize;
                     let mut sums: Scan = Scan {
@@ -2109,10 +2651,33 @@ impl Grower<'_> {
                     };
                     let mut own: Best = start.clone();
                     let (from, to) = (self.bins.offsets[f] * w, self.bins.offsets[f + 1] * w);
-                    self.scan(f, &h[from..to], 0..(to - from) / w, total, n, &mut sums, &mut own);
+                    self.scan(
+                        f,
+                        &h[from..to],
+                        0..(to - from) / w,
+                        total,
+                        n,
+                        &mut sums,
+                        &mut own,
+                    );
                     own
                 })
                 .collect();
+            let mut closed: Vec<u32> = std::mem::take(&mut best.held.closed);
+            if closes {
+                let open: Vec<bool> = found.iter().map(|own| own.open).collect();
+                let read: Vec<u32> = pool
+                    .iter()
+                    .copied()
+                    .filter(|f| !closed.contains(f))
+                    .collect();
+                closed.extend(
+                    read.into_iter()
+                        .zip(open)
+                        .filter(|(_, open)| !open)
+                        .map(|(f, _)| f),
+                );
+            }
             for own in found {
                 let tried: bool = best.tried || own.tried;
                 if self.beats(own.proxy, best.proxy) {
@@ -2120,6 +2685,7 @@ impl Grower<'_> {
                 }
                 best.tried = tried;
             }
+            best.held.closed = closed;
         } else if take >= features {
             for f in pool.iter() {
                 visit(*f as usize, best);
@@ -2153,7 +2719,16 @@ impl Grower<'_> {
             *r = t - l;
         }
         let cost = |cell: &[f64]| self.target.cost(&cell[..self.stats]);
-        let gain: f64 = cost(total) - cost(&best.left) - cost(right);
+        let gain: f64 = match self.target {
+            // Under bounds the score itself is the gain (`Grower::proxy`).
+            Target::Gradients { step, .. } if !g.constraints.signs.is_empty() => match step.rules {
+                Rules::Lightgbm => {
+                    best.proxy - step.leaf_gain(total[1], self.target.hessian(total))
+                }
+                _ => best.proxy,
+            },
+            _ => cost(total) - cost(&best.left) - cost(right),
+        };
         let decrease: f64 = gain / self.weight;
         let enough: bool = match self.target {
             // LightGBM's rule: the children's gains above the node's plus `min_split_gain`.
@@ -2211,7 +2786,14 @@ impl Grower<'_> {
     /// Makes node `at` of `nodes` the split in `best` and puts the node's rows in two parts;
     /// gives where the right part starts. A categorical split keeps its set of categories
     /// (without the missing values' bucket: a missing value follows `missing_left`).
-    fn split(&self, nodes: &mut Nodes, at: usize, rows: &mut [u32], spare: &mut [u32], best: &Best) -> usize {
+    fn split(
+        &self,
+        nodes: &mut Nodes,
+        at: usize,
+        rows: &mut [u32],
+        spare: &mut [u32],
+        best: &Best,
+    ) -> usize {
         let node: &mut Node = &mut nodes.nodes[at];
         node.split = (best.feature as u32) << 1 | u32::from(best.missing_left);
         match best.set {
@@ -2237,6 +2819,7 @@ impl Grower<'_> {
         sums: &[f64],
         depth: usize,
         hist: Option<Vec<f64>>,
+        held: Held,
     ) -> Nodes {
         let w: usize = self.width;
         let mut out: Nodes = Nodes::default();
@@ -2249,6 +2832,7 @@ impl Grower<'_> {
             depth,
             right_of: NONE,
             hist,
+            held,
         }];
         let mut total: Vec<f64> = vec![0.0; w];
         while let Some(work) = stack.pop() {
@@ -2256,7 +2840,7 @@ impl Grower<'_> {
             let top: usize = waiting.len() - w;
             total.copy_from_slice(&waiting[top..]);
             waiting.truncate(top);
-            let at: usize = out.leaf(self.target, &total[..self.stats], hi - lo);
+            let at: usize = out.leaf(self.target, &total[..self.stats], hi - lo, &work.held);
             if work.right_of != NONE {
                 out.nodes[work.right_of].right = (at - work.right_of) as u32;
             }
@@ -2269,7 +2853,9 @@ impl Grower<'_> {
                     .then(|| self.histogram(&rows[lo..hi], &mut s.along, &mut s.pool))
             });
             let place: (usize, usize) = (base + lo, base + hi);
-            let Some((decrease, _)) = self.search(&rows[lo..hi], place, depth, &total, hist.as_deref(), &mut s)
+            s.best.held = work.held;
+            let Some((decrease, _)) =
+                self.search(&rows[lo..hi], place, depth, &total, hist.as_deref(), &mut s)
             else {
                 s.pool.extend(hist);
                 continue;
@@ -2285,13 +2871,32 @@ impl Grower<'_> {
             } = &mut s;
             let mid: usize = lo + self.split(&mut out, at, &mut rows[lo..hi], spare, best);
             let sides: (&[f64], &[f64]) = (&best.left, right);
+            let [left_held, right_held] = self.held_by_children(best, right);
             let (left_hist, right_hist) =
                 self.side_hists(&rows[lo..hi], mid - lo, depth, hist, sides, along, pool);
             if mid - lo >= self.spawn && hi - mid >= self.spawn {
                 let (left_rows, right_rows) = rows[lo..hi].split_at_mut(mid - lo);
                 let (left, right) = rayon::join(
-                    || self.subtree(left_rows, base + lo, sides.0, depth + 1, left_hist),
-                    || self.subtree(right_rows, base + mid, sides.1, depth + 1, right_hist),
+                    || {
+                        self.subtree(
+                            left_rows,
+                            base + lo,
+                            sides.0,
+                            depth + 1,
+                            left_hist,
+                            left_held,
+                        )
+                    },
+                    || {
+                        self.subtree(
+                            right_rows,
+                            base + mid,
+                            sides.1,
+                            depth + 1,
+                            right_hist,
+                            right_held,
+                        )
+                    },
                 );
                 out.nodes[at].right = 1 + left.nodes.len() as u32;
                 out.append(left);
@@ -2305,6 +2910,7 @@ impl Grower<'_> {
                     depth: depth + 1,
                     right_of: at,
                     hist: right_hist,
+                    held: right_held,
                 });
                 stack.push(Work {
                     lo,
@@ -2312,6 +2918,7 @@ impl Grower<'_> {
                     depth: depth + 1,
                     right_of: NONE,
                     hist: left_hist,
+                    held: left_held,
                 });
             }
         }
@@ -2328,10 +2935,14 @@ impl Grower<'_> {
         depth: usize,
         sums: &[f64],
         hist: Option<Vec<f64>>,
+        held: Held,
         tree: &mut Loose,
         s: &mut Scratch,
     ) -> usize {
-        let at: usize = tree.nodes.leaf(self.target, &sums[..self.stats], hi - lo);
+        let at: usize = tree
+            .nodes
+            .leaf(self.target, &sums[..self.stats], hi - lo, &held);
+        s.best.held = held;
         tree.children.push((NONE, NONE));
         tree.open.push(None);
         if self.is_leaf(hi - lo, depth, sums) {
@@ -2345,7 +2956,14 @@ impl Grower<'_> {
         match self.search(&rows[lo..hi], (lo, hi), depth, sums, hist.as_deref(), s) {
             Some((decrease, gain)) => {
                 // Depth order: the shallower leaf first, of two alike the older.
-                tree.queue.push((if self.growth.depth_wise { -(depth as f64) } else { gain }, at));
+                tree.queue.push((
+                    if self.growth.depth_wise {
+                        -(depth as f64)
+                    } else {
+                        gain
+                    },
+                    at,
+                ));
                 tree.open[at] = Some(Open {
                     lo,
                     hi,
@@ -2367,9 +2985,19 @@ impl Grower<'_> {
     fn leaf_wise(&self, rows: &mut [u32], sums: &[f64], leaves: usize) -> Nodes {
         let mut s: Scratch = self.scratch(rows.len());
         let mut tree: Loose = Loose::default();
-        self.open(rows, (0, rows.len()), 0, sums, None, &mut tree, &mut s);
+        self.open(
+            rows,
+            (0, rows.len()),
+            0,
+            sums,
+            None,
+            Held::default(),
+            &mut tree,
+            &mut s,
+        );
         let mut count: usize = 1;
-        tree.queue.python = matches!(self.target, Target::Gradients { .. }) && !self.growth.depth_wise;
+        tree.queue.python =
+            matches!(self.target, Target::Gradients { .. }) && !self.growth.depth_wise;
         while count < leaves
             && let Some((_, at)) = tree.queue.pop()
         {
@@ -2378,8 +3006,16 @@ impl Grower<'_> {
             };
             let Open { lo, hi, depth, .. } = leaf;
             tree.nodes.decrease[at] = leaf.decrease;
-            let mid: usize = lo + self.split(&mut tree.nodes, at, &mut rows[lo..hi], &mut s.spare, &leaf.best);
+            let mid: usize = lo
+                + self.split(
+                    &mut tree.nodes,
+                    at,
+                    &mut rows[lo..hi],
+                    &mut s.spare,
+                    &leaf.best,
+                );
             let sides: (&[f64], &[f64]) = (&leaf.best.left, &leaf.right);
+            let [left_held, right_held] = self.held_by_children(&leaf.best, &leaf.right);
             let (left_hist, right_hist) = self.side_hists(
                 &rows[lo..hi],
                 mid - lo,
@@ -2389,8 +3025,26 @@ impl Grower<'_> {
                 &mut s.along,
                 &mut s.pool,
             );
-            let left: usize = self.open(rows, (lo, mid), depth + 1, sides.0, left_hist, &mut tree, &mut s);
-            let right: usize = self.open(rows, (mid, hi), depth + 1, sides.1, right_hist, &mut tree, &mut s);
+            let left: usize = self.open(
+                rows,
+                (lo, mid),
+                depth + 1,
+                sides.0,
+                left_hist,
+                left_held,
+                &mut tree,
+                &mut s,
+            );
+            let right: usize = self.open(
+                rows,
+                (mid, hi),
+                depth + 1,
+                sides.1,
+                right_hist,
+                right_held,
+                &mut tree,
+                &mut s,
+            );
             tree.children[at] = (left, right);
             count += 1;
         }
@@ -2419,19 +3073,19 @@ impl Grower<'_> {
     }
 }
 
-/// The codes of a [`Bins`] whose `max_bins` is at most 255.
+/// The codes of a feature held in bytes.
 fn narrow(codes: &Codes) -> &[u8] {
     match codes {
         Codes::Narrow(c) => c,
-        Codes::Wide(_) => unreachable!("every feature of one Bins has the same width"),
+        Codes::Wide(_) => unreachable!("the caller picked the feature's own width"),
     }
 }
 
-/// The codes of a [`Bins`] whose `max_bins` is above 255.
+/// The codes of a feature held in two bytes.
 fn wide(codes: &Codes) -> &[u16] {
     match codes {
         Codes::Wide(c) => c,
-        Codes::Narrow(_) => unreachable!("every feature of one Bins has the same width"),
+        Codes::Narrow(_) => unreachable!("the caller picked the feature's own width"),
     }
 }
 
@@ -2584,7 +3238,7 @@ fn grow_with(
     grower.weight = target.weight(&total[..stats]);
     let nodes: Nodes = THREAD_POOL.install(|| match growth.max_leaf_nodes {
         Some(leaves) => grower.leaf_wise(&mut rows, &total, leaves),
-        None => grower.subtree(&mut rows, 0, &total, 0, None),
+        None => grower.subtree(&mut rows, 0, &total, 0, None, Held::default()),
     });
     let mut importances: Vec<f64> = vec![0.0; bins.names.len()];
     let mut splits: Vec<f64> = vec![0.0; bins.names.len()];
@@ -2623,13 +3277,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn weights_of_zero_on_every_finite_value_leave_one_bucket() {
+        let values: Vec<f64> = (0..600)
+            .map(|i| if i < 300 { f64::from(i) } else { f64::NAN })
+            .collect();
+        let weights: Vec<f32> = (0..600).map(|i| if i < 300 { 0.0 } else { 1.0 }).collect();
+        let binned = bin_weighted(&values, 255, Some(&weights)).unwrap();
+        assert_eq!(binned.edges.len(), 1);
+    }
+
+    #[test]
     fn no_known_text_category_survives_a_trip_through_json() {
         // `Text(vec![])` writes `[]`, which reads back as `Numbers(vec![])`: still every row missing.
-        let back: Categories = serde_json::from_str(&serde_json::to_string(&Categories::Text(Vec::new())).unwrap()).unwrap();
+        let back: Categories =
+            serde_json::from_str(&serde_json::to_string(&Categories::Text(Vec::new())).unwrap())
+                .unwrap();
         let ds: Dataset = Dataset::new(df!("s" => [Some("a"), None, Some("b")]).unwrap(), "");
-        assert!(back.codes(&ds, "s", false).unwrap().iter().all(|c| c.is_nan()));
+        assert!(
+            back.codes(&ds, "s", false)
+                .unwrap()
+                .iter()
+                .all(|c| c.is_nan())
+        );
         let numbers: Dataset = Dataset::new(df!("x" => [1.0, 2.0]).unwrap(), "");
-        assert!(back.codes(&numbers, "x", false).unwrap().iter().all(|c| c.is_nan()));
+        assert!(
+            back.codes(&numbers, "x", false)
+                .unwrap()
+                .iter()
+                .all(|c| c.is_nan())
+        );
     }
 
     #[test]
@@ -2637,11 +3313,22 @@ mod tests {
         let exact: Binned = bin(&[3.0, 1.0, f64::NAN, 2.0, 1.0, -0.0, 0.0], 255).unwrap();
         assert_eq!(*exact.codes.wide(), [3, 1, 4, 2, 1, 0, 0]);
         assert!(matches!(exact.codes, Codes::Narrow(_)));
-        assert!(matches!(bin(&[1.0, 2.0], 256).unwrap().codes, Codes::Wide(_)));
-        assert_eq!(exact.edges, [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0), (3.0, 3.0)]);
+        // A feature's width is its own: few buckets in bytes even at max_bins 256, many in two.
+        assert!(matches!(
+            bin(&[1.0, 2.0], 256).unwrap().codes,
+            Codes::Narrow(_)
+        ));
+        let spread: Vec<f64> = (0..300).map(f64::from).collect();
+        assert!(matches!(bin(&spread, 300).unwrap().codes, Codes::Wide(_)));
+        assert_eq!(
+            exact.edges,
+            [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0), (3.0, 3.0)]
+        );
         assert!(exact.missing);
         // 255 distinct values still get a bucket each, also behind a hash collision.
-        let many: Vec<f64> = (0..2000).map(|i| f64::from(i * 7 % 255) * 0.25 - 9.0).collect();
+        let many: Vec<f64> = (0..2000)
+            .map(|i| f64::from(i * 7 % 255) * 0.25 - 9.0)
+            .collect();
         let binned: Binned = bin(&many, 255).unwrap();
         assert_eq!((binned.edges.len(), binned.missing), (255, false));
         for (value, code) in many.iter().zip(binned.codes.wide().iter()) {
@@ -2680,10 +3367,9 @@ mod tests {
         let (d, e, f) = (column(7, true), column(120, false), column(2, false));
         let y: Vec<u32> = (0..n)
             .map(|i| {
-                let score: f64 =
-                    a[i].unwrap() * 30.0 + b[i].unwrap_or(55.0) + c[i].unwrap() / 4.0
-                        - e[i].unwrap() / 2.0
-                        + (rng.next_u64() % 60) as f64;
+                let score: f64 = a[i].unwrap() * 30.0 + b[i].unwrap_or(55.0) + c[i].unwrap() / 4.0
+                    - e[i].unwrap() / 2.0
+                    + (rng.next_u64() % 60) as f64;
                 (score / 70.0) as u32 % 3
             })
             .collect();
@@ -2729,6 +3415,7 @@ mod tests {
                 by_node: 1.0,
                 rules: Rules::Sklearn,
                 random_splits: false,
+                constraints: Arc::default(),
             };
             // Class counts are whole numbers, so a histogram made by subtraction is exact and
             // every path must give the same tree.
@@ -2736,8 +3423,11 @@ mod tests {
                 grow_with(&bins, &target, &growth, weights, None, spawn, dense)
             };
             let usual: Grown = grow(SPAWN, true);
-            let (one_task, from_rows, small_tasks) =
-                (grow(usize::MAX, true), grow(usize::MAX, false), grow(64, true));
+            let (one_task, from_rows, small_tasks) = (
+                grow(usize::MAX, true),
+                grow(usize::MAX, false),
+                grow(64, true),
+            );
             assert!(usual.tree.node_count() > 1000);
             assert_eq!(usual.tree, one_task.tree);
             assert_eq!(usual.tree, from_rows.tree);
@@ -2778,8 +3468,15 @@ mod tests {
             by_node: 1.0,
             rules: Rules::Sklearn,
             random_splits: false,
+            constraints: Arc::default(),
         };
-        let grown: Grown = grow(&bins, &target, &growth, Some(&[2.0, 1.0, 0.0, 2.0, 1.0]), None);
+        let grown: Grown = grow(
+            &bins,
+            &target,
+            &growth,
+            Some(&[2.0, 1.0, 0.0, 2.0, 1.0]),
+            None,
+        );
         // Copies: y = 1, 1, 2 | 7, 7, 8. The row left out has no say: the threshold is halfway
         // between x = 2 and x = 4, and the nodes count rows, not copies.
         assert_eq!(grown.tree.threshold()[0], 3.0);
@@ -2795,13 +3492,21 @@ mod tests {
         let (ds, _) = noisy();
         let bins: Bins = Bins::try_new(&ds, "", 255).unwrap();
         let mut rng: Rng = Rng::new(9);
-        let g: Vec<f32> = (0..20_000).map(|_| (rng.next_u64() % 1000) as f32 / 37.0 - 13.0).collect();
-        let h: Vec<f32> = (0..20_000).map(|_| (rng.next_u64() % 100) as f32 / 100.0).collect();
+        let g: Vec<f32> = (0..20_000)
+            .map(|_| (rng.next_u64() % 1000) as f32 / 37.0 - 13.0)
+            .collect();
+        let h: Vec<f32> = (0..20_000)
+            .map(|_| (rng.next_u64() % 100) as f32 / 100.0)
+            .collect();
         let all: Vec<u32> = (0..20_000).collect();
         let some: Vec<u32> = all.iter().copied().filter(|r| r % 3 != 0).collect();
         let features: usize = bins.names.len();
         for hessians in [Vec::new(), h] {
-            let target: Target = Target::Gradients { g: g.clone(), h: hessians, step: Step::new(0.0, 0.1) };
+            let target: Target = Target::Gradients {
+                g: g.clone(),
+                h: hessians,
+                step: Step::new(0.0, 0.1),
+            };
             let growth: Growth = Growth {
                 max_depth: None,
                 min_samples_split: 2,
@@ -2816,6 +3521,7 @@ mod tests {
                 by_node: 1.0,
                 rules: Rules::Sklearn,
                 random_splits: false,
+                constraints: Arc::default(),
             };
             let stats: usize = target.stats();
             let grower: Grower = Grower {
@@ -2843,7 +3549,8 @@ mod tests {
                 for group in 1..=4 {
                     for first in (0..features).step_by(group) {
                         let to: usize = (first + group).min(features);
-                        let mut hists: Vec<Vec<f64>> = one[first..to].iter().map(|h| vec![0.0; h.len()]).collect();
+                        let mut hists: Vec<Vec<f64>> =
+                            one[first..to].iter().map(|h| vec![0.0; h.len()]).collect();
                         grower.fill_gradients(first, rows, &along, &mut hists);
                         assert_eq!(hists, one[first..to], "group {group} from {first}");
                     }
@@ -2859,7 +3566,10 @@ mod tests {
         let x: Vec<f64> = (0..n).map(|i| ((i * 7919) % 10) as f64).collect();
         let ds: Dataset = Dataset::new(df!("x" => x.clone()).unwrap(), "");
         let bins: Bins = Bins::try_new(&ds, "", 255).unwrap();
-        let target: Target = Target::Regression { y: x.clone(), offset: 0.0 };
+        let target: Target = Target::Regression {
+            y: x.clone(),
+            offset: 0.0,
+        };
         for max_leaf_nodes in [None, Some(2)] {
             let growth: Growth = Growth {
                 max_depth: Some(1),
@@ -2875,6 +3585,7 @@ mod tests {
                 by_node: 1.0,
                 rules: Rules::Sklearn,
                 random_splits: false,
+                constraints: Arc::default(),
             };
             let grown: Grown = grow(&bins, &target, &growth, None, None);
             let cut: f64 = grown.tree.threshold()[0];

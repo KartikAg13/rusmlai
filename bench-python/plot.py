@@ -8,7 +8,7 @@ and KDE curves have 200 points, as ours; the missing-value matrix counts nulls i
 rows, as ours (missingno's matrix draws every row). `plot/cold/{name}` is the whole chart to a
 finished SVG in memory, like rusmlai's `cold/{name}` (no stats, no chart cache, `.svg()`). `plot/render/{name}` encodes an existing figure as an SVG in memory,
 and `plot/png/{name}` saves an existing figure to a 2x PNG on disk. The median of `repeats`
-runs (5 by default) follows a warm-up. An optional list of chart names selects cases.
+runs (10 by default) follows a warm-up. An optional list of chart names selects cases.
 """
 
 import io
@@ -25,9 +25,7 @@ import pandas as pd  # noqa: E402
 import scipy.stats  # noqa: E402
 import seaborn as sns  # noqa: E402
 
-from common import DPI, SIZE  # noqa: E402
-from models import ROOT  # noqa: E402
-from trees import median_ms  # noqa: E402
+from common import DPI, ROOT, SIZE, median_ms, wanted  # noqa: E402
 
 NUMBERS = ["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"]
 
@@ -42,7 +40,7 @@ def charts(ds: pd.DataFrame) -> dict:
         ax.imshow(grid.to_numpy(), aspect="auto", cmap="Greys", interpolation="nearest")
         ax.set_xticks(range(ds.shape[1]), ds.columns, rotation=45)
     def describe_bar(ax):
-        means = ds[NUMBERS].mean()  # the cached stats in rusmlai; computed here
+        means = ds[NUMBERS].describe().loc["mean"]  # rusmlai fills every stat of every number column in one pass; describe() does the same work
         ax.bar(means.index, means.values)
 
     def pie(ax):
@@ -128,7 +126,7 @@ def draw(name: str, chart) -> bytes:
 
 
 def main() -> None:
-    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 5
+    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     selected = set(sys.argv[2:])
     ds = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
     every = charts(ds)
@@ -138,7 +136,7 @@ def main() -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     print(f"median of {repeats} runs", file=sys.stderr)
     for name, chart in every.items():
-        if selected and name not in selected:
+        if selected and name not in selected or not any(wanted(f"plot/{way}/{name}") for way in ["cold", "render", "png"]):
             continue
         print(f"{'plot/cold/' + name:<40} {median_ms(lambda: draw(name, chart), repeats):>10.2f}ms", file=sys.stderr)
         fig = figure(name, chart)

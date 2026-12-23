@@ -11,7 +11,7 @@ use crate::{
         dataset::{
             dto::ColumnInfoDTO,
             role::{ColumnRole, detect},
-            stats::ColumnStats,
+            stats::{ColumnStats, NumericStats},
         },
         error::MetadataError,
     },
@@ -36,14 +36,20 @@ impl BinCache {
     /// Keeps `binned`, in place of what was there, and gives it back shared.
     pub(crate) fn set(&self, max_bins: usize, binned: Binned) -> Arc<Binned> {
         let binned: Arc<Binned> = Arc::new(binned);
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((max_bins, Arc::clone(&binned)));
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((max_bins, Arc::clone(&binned)));
         binned
     }
 }
 
 impl Clone for BinCache {
     fn clone(&self) -> Self {
-        Self(Mutex::new(self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()))
+        Self(Mutex::new(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        ))
     }
 }
 
@@ -114,7 +120,13 @@ impl ColumnInfo {
     /// Dtype and null count of `column`, with `stats` already computed, and its role.
     pub fn with_stats(column: &Column, stats: ColumnStats) -> Self {
         let info: ColumnInfo = ColumnInfo::new(column);
-        let _ = info.role.set(detect(column.name(), column.dtype(), info.missing_count, column.len(), &stats));
+        let _ = info.role.set(detect(
+            column.name(),
+            column.dtype(),
+            info.missing_count,
+            column.len(),
+            &stats,
+        ));
         ColumnInfo {
             stats: OnceLock::from(stats),
             ..info
@@ -123,8 +135,28 @@ impl ColumnInfo {
 
     /// Sets the stats computed for `column`, and its role unless it has one.
     pub(crate) fn fill(&self, column: &Column, stats: ColumnStats) {
-        let _ = self.role.set(detect(column.name(), column.dtype(), self.missing_count, column.len(), &stats));
+        let _ = self.role.set(detect(
+            column.name(),
+            column.dtype(),
+            self.missing_count,
+            column.len(),
+            &stats,
+        ));
         let _ = self.stats.set(stats); // already set: another thread was faster
+    }
+
+    /// Sets the role of the float `column` from its min and max, without its stats: the role
+    /// [`ColumnInfo::fill`] gives it.
+    pub(crate) fn fill_float_role(&self, column: &Column) -> Result<(), MetadataError> {
+        let stats: ColumnStats = ColumnStats::Numeric(NumericStats::extent_only(column)?);
+        let _ = self.role.set(detect(
+            column.name(),
+            column.dtype(),
+            self.missing_count,
+            column.len(),
+            &stats,
+        ));
+        Ok(())
     }
 
     /// What the column is for; a column whose stats were never computed is a feature.
@@ -135,7 +167,10 @@ impl ColumnInfo {
     /// This info with the role of `parent` (another table's column of the same name), chosen
     /// by hand or not.
     pub(crate) fn with_role_of(self, parent: &ColumnInfo) -> ColumnInfo {
-        ColumnInfo { chosen: parent.chosen, ..self.with_role(parent.role.get().copied()) }
+        ColumnInfo {
+            chosen: parent.chosen,
+            ..self.with_role(parent.role.get().copied())
+        }
     }
 
     /// This info with `role`, whatever it had.
@@ -162,7 +197,10 @@ impl ColumnInfo {
 /// The nulls of `column` plus its NaN, as pandas' `isna().sum()`.
 fn missing(column: &Column) -> usize {
     let nan: usize = match column.dtype().is_float() {
-        true => column.as_materialized_series().is_nan().map_or(0, |nan| nan.sum().unwrap_or(0) as usize),
+        true => column
+            .as_materialized_series()
+            .is_nan()
+            .map_or(0, |nan| nan.sum().unwrap_or(0) as usize),
         false => 0,
     };
     column.null_count() + nan
@@ -176,6 +214,7 @@ impl From<&ColumnInfo> for ColumnInfoDTO {
             missing_count: value.missing_count,
             stats: value.stats.get().cloned(),
             role: value.role.get().copied(),
+            chosen: value.chosen,
         }
     }
 }

@@ -1,121 +1,121 @@
-<svg width="720" height="469" viewBox="0 0 720 469" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="720" height="469" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="22" font-weight="bold" fill="#F2F3F5"><title>Scores stacked by difficulty</title>Scores stacked by difficulty</text><line x1="72" y1="399" x2="570" y2="399" stroke="#353942" stroke-width="1.5"/><text x="62" y="403" font-family="sans-serif" font-size="12" fill="#8B8F9A" text-anchor="end">0</text><line x1="72" y1="283.26160937277916" x2="570" y2="283.26160937277916" stroke="#24272E" stroke-width="1"/><text x="62" y="287.26160937277916" font-family="sans-serif" font-size="12" fill="#8B8F9A" text-anchor="end">20000</text><line x1="72" y1="167.52321874555827" x2="570" y2="167.52321874555827" stroke="#24272E" stroke-width="1"/><text x="62" y="171.52321874555827" font-family="sans-serif" font-size="12" fill="#8B8F9A" text-anchor="end">40000</text><line x1="72" y1="114" x2="570" y2="114" stroke="#24272E" stroke-width="1"/><text x="62" y="118" font-family="sans-serif" font-size="12" fill="#8B8F9A" text-anchor="end">49249</text><line x1="72" y1="405" x2="72" y2="399" stroke="#24272E" stroke-width="1"/><line x1="96.9" y1="405" x2="96.9" y2="399" stroke="#24272E" stroke-width="1"/><line x1="121.8" y1="405" x2="121.8" y2="399" stroke="#24272E" stroke-width="1"/><line x1="146.7" y1="405" x2="146.7" y2="399" stroke="#24272E" stroke-width="1"/><line x1="171.6" y1="405" x2="171.6" y2="399" stroke="#24272E" stroke-width="1"/><line x1="196.5" y1="405" x2="196.5" y2="399" stroke="#24272E" stroke-width="1"/><line x1="221.39999999999998" y1="405" x2="221.39999999999998" y2="399" stroke="#24272E" stroke-width="1"/><line x1="246.29999999999998" y1="405" x2="246.29999999999998" y2="399" stroke="#24272E" stroke-width="1"/><line x1="271.2" y1="405" x2="271.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="296.1" y1="405" x2="296.1" y2="399" stroke="#24272E" stroke-width="1"/><line x1="321" y1="405" x2="321" y2="399" stroke="#24272E" stroke-width="1"/><line x1="345.9" y1="405" x2="345.9" y2="399" stroke="#24272E" stroke-width="1"/><line x1="370.79999999999995" y1="405" x2="370.79999999999995" y2="399" stroke="#24272E" stroke-width="1"/><line x1="395.7" y1="405" x2="395.7" y2="399" stroke="#24272E" stroke-width="1"/><line x1="420.59999999999997" y1="405" x2="420.59999999999997" y2="399" stroke="#24272E" stroke-width="1"/><line x1="445.5" y1="405" x2="445.5" y2="399" stroke="#24272E" stroke-width="1"/><line x1="470.4" y1="405" x2="470.4" y2="399" stroke="#24272E" stroke-width="1"/><line x1="495.29999999999995" y1="405" x2="495.29999999999995" y2="399" stroke="#24272E" stroke-width="1"/><line x1="520.2" y1="405" x2="520.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="545.0999999999999" y1="405" x2="545.0999999999999" y2="399" stroke="#24272E" stroke-width="1"/><line x1="570" y1="405" x2="570" y2="399" stroke="#24272E" stroke-width="1"/><rect x="74.24" y="378.88" width="19.22" height="20.12" fill="#199E70"><title>exam_score = 19.60 to 23.62
+<svg width="720" height="469" viewBox="0 0 720 469" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="720" height="469" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#F2F3F5"><title>Scores stacked by difficulty</title>Scores stacked by difficulty</text><line x1="82" y1="399" x2="570" y2="399" stroke="#353942" stroke-width="1.5"/><text x="72" y="404" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0</text><line x1="82" y1="283.26160937277916" x2="570" y2="283.26160937277916" stroke="#24272E" stroke-width="1"/><text x="72" y="288.26160937277916" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">20000</text><line x1="82" y1="167.52321874555827" x2="570" y2="167.52321874555827" stroke="#24272E" stroke-width="1"/><text x="72" y="172.52321874555827" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">40000</text><line x1="82" y1="114" x2="570" y2="114" stroke="#24272E" stroke-width="1"/><text x="72" y="119" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">49249</text><line x1="82" y1="405" x2="82" y2="399" stroke="#24272E" stroke-width="1"/><line x1="106.4" y1="405" x2="106.4" y2="399" stroke="#24272E" stroke-width="1"/><line x1="130.8" y1="405" x2="130.8" y2="399" stroke="#24272E" stroke-width="1"/><line x1="155.2" y1="405" x2="155.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="179.6" y1="405" x2="179.6" y2="399" stroke="#24272E" stroke-width="1"/><line x1="204" y1="405" x2="204" y2="399" stroke="#24272E" stroke-width="1"/><line x1="228.39999999999998" y1="405" x2="228.39999999999998" y2="399" stroke="#24272E" stroke-width="1"/><line x1="252.79999999999998" y1="405" x2="252.79999999999998" y2="399" stroke="#24272E" stroke-width="1"/><line x1="277.2" y1="405" x2="277.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="301.6" y1="405" x2="301.6" y2="399" stroke="#24272E" stroke-width="1"/><line x1="326" y1="405" x2="326" y2="399" stroke="#24272E" stroke-width="1"/><line x1="350.4" y1="405" x2="350.4" y2="399" stroke="#24272E" stroke-width="1"/><line x1="374.79999999999995" y1="405" x2="374.79999999999995" y2="399" stroke="#24272E" stroke-width="1"/><line x1="399.2" y1="405" x2="399.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="423.59999999999997" y1="405" x2="423.59999999999997" y2="399" stroke="#24272E" stroke-width="1"/><line x1="448" y1="405" x2="448" y2="399" stroke="#24272E" stroke-width="1"/><line x1="472.4" y1="405" x2="472.4" y2="399" stroke="#24272E" stroke-width="1"/><line x1="496.79999999999995" y1="405" x2="496.79999999999995" y2="399" stroke="#24272E" stroke-width="1"/><line x1="521.2" y1="405" x2="521.2" y2="399" stroke="#24272E" stroke-width="1"/><line x1="545.5999999999999" y1="405" x2="545.5999999999999" y2="399" stroke="#24272E" stroke-width="1"/><line x1="570" y1="405" x2="570" y2="399" stroke="#24272E" stroke-width="1"/><rect x="84.20" y="378.88" width="18.81" height="20.12" fill="#516C4A"><title>exam_score = 19.60 to 23.62
 exam_difficulty = easy
-count = 3476</title></rect><rect x="74.24" y="340.04" width="19.22" height="38.85" fill="#3DCF9A"><title>exam_score = 19.60 to 23.62
+count = 3476</title></rect><rect x="84.20" y="340.04" width="18.81" height="38.85" fill="#F6E1C0"><title>exam_score = 19.60 to 23.62
 exam_difficulty = moderate
-count = 6713</title></rect><rect x="74.24" y="328.75" width="19.22" height="11.29" fill="#0E6B4A"><title>exam_score = 19.60 to 23.62
+count = 6713</title></rect><rect x="84.20" y="328.75" width="18.81" height="11.29" fill="#BB3402"><title>exam_score = 19.60 to 23.62
 exam_difficulty = hard
-count = 1951</title></rect><rect x="99.14" y="383.99" width="19.22" height="15.01" fill="#199E70"><title>exam_score = 23.62 to 27.64
+count = 1951</title></rect><rect x="108.60" y="383.99" width="18.81" height="15.01" fill="#516C4A"><title>exam_score = 23.62 to 27.64
 exam_difficulty = easy
-count = 2594</title></rect><rect x="99.14" y="357.66" width="19.22" height="26.32" fill="#3DCF9A"><title>exam_score = 23.62 to 27.64
+count = 2594</title></rect><rect x="108.60" y="357.66" width="18.81" height="26.32" fill="#F6E1C0"><title>exam_score = 23.62 to 27.64
 exam_difficulty = moderate
-count = 4549</title></rect><rect x="99.14" y="348.97" width="19.22" height="8.70" fill="#0E6B4A"><title>exam_score = 23.62 to 27.64
+count = 4549</title></rect><rect x="108.60" y="348.97" width="18.81" height="8.70" fill="#BB3402"><title>exam_score = 23.62 to 27.64
 exam_difficulty = hard
-count = 1503</title></rect><rect x="124.04" y="380.17" width="19.22" height="18.83" fill="#199E70"><title>exam_score = 27.64 to 31.66
+count = 1503</title></rect><rect x="133.00" y="380.17" width="18.81" height="18.83" fill="#516C4A"><title>exam_score = 27.64 to 31.66
 exam_difficulty = easy
-count = 3254</title></rect><rect x="124.04" y="334.28" width="19.22" height="45.89" fill="#3DCF9A"><title>exam_score = 27.64 to 31.66
+count = 3254</title></rect><rect x="133.00" y="334.28" width="18.81" height="45.89" fill="#F6E1C0"><title>exam_score = 27.64 to 31.66
 exam_difficulty = moderate
-count = 7930</title></rect><rect x="124.04" y="321.65" width="19.22" height="12.63" fill="#0E6B4A"><title>exam_score = 27.64 to 31.66
+count = 7930</title></rect><rect x="133.00" y="321.65" width="18.81" height="12.63" fill="#BB3402"><title>exam_score = 27.64 to 31.66
 exam_difficulty = hard
-count = 2183</title></rect><rect x="148.94" y="365.30" width="19.22" height="33.70" fill="#199E70"><title>exam_score = 31.66 to 35.68
+count = 2183</title></rect><rect x="157.40" y="365.30" width="18.81" height="33.70" fill="#516C4A"><title>exam_score = 31.66 to 35.68
 exam_difficulty = easy
-count = 5823</title></rect><rect x="148.94" y="308.58" width="19.22" height="56.72" fill="#3DCF9A"><title>exam_score = 31.66 to 35.68
+count = 5823</title></rect><rect x="157.40" y="308.58" width="18.81" height="56.72" fill="#F6E1C0"><title>exam_score = 31.66 to 35.68
 exam_difficulty = moderate
-count = 9802</title></rect><rect x="148.94" y="292.01" width="19.22" height="16.57" fill="#0E6B4A"><title>exam_score = 31.66 to 35.68
+count = 9802</title></rect><rect x="157.40" y="292.01" width="18.81" height="16.57" fill="#BB3402"><title>exam_score = 31.66 to 35.68
 exam_difficulty = hard
-count = 2864</title></rect><rect x="173.84" y="361.17" width="19.22" height="37.83" fill="#199E70"><title>exam_score = 35.68 to 39.70
+count = 2864</title></rect><rect x="181.80" y="361.17" width="18.81" height="37.83" fill="#516C4A"><title>exam_score = 35.68 to 39.70
 exam_difficulty = easy
-count = 6538</title></rect><rect x="173.84" y="272.70" width="19.22" height="88.46" fill="#3DCF9A"><title>exam_score = 35.68 to 39.70
+count = 6538</title></rect><rect x="181.80" y="272.70" width="18.81" height="88.46" fill="#F6E1C0"><title>exam_score = 35.68 to 39.70
 exam_difficulty = moderate
-count = 15287</title></rect><rect x="173.84" y="248.14" width="19.22" height="24.56" fill="#0E6B4A"><title>exam_score = 35.68 to 39.70
+count = 15287</title></rect><rect x="181.80" y="248.14" width="18.81" height="24.56" fill="#BB3402"><title>exam_score = 35.68 to 39.70
 exam_difficulty = hard
-count = 4244</title></rect><rect x="198.74" y="346.11" width="19.22" height="52.89" fill="#199E70"><title>exam_score = 39.70 to 43.72
+count = 4244</title></rect><rect x="206.20" y="346.11" width="18.81" height="52.89" fill="#516C4A"><title>exam_score = 39.70 to 43.72
 exam_difficulty = easy
-count = 9139</title></rect><rect x="198.74" y="245.66" width="19.22" height="100.45" fill="#3DCF9A"><title>exam_score = 39.70 to 43.72
+count = 9139</title></rect><rect x="206.20" y="245.66" width="18.81" height="100.45" fill="#F6E1C0"><title>exam_score = 39.70 to 43.72
 exam_difficulty = moderate
-count = 17358</title></rect><rect x="198.74" y="217.56" width="19.22" height="28.11" fill="#0E6B4A"><title>exam_score = 39.70 to 43.72
+count = 17358</title></rect><rect x="206.20" y="217.56" width="18.81" height="28.11" fill="#BB3402"><title>exam_score = 39.70 to 43.72
 exam_difficulty = hard
-count = 4857</title></rect><rect x="223.64" y="336.84" width="19.22" height="62.16" fill="#199E70"><title>exam_score = 43.72 to 47.74
+count = 4857</title></rect><rect x="230.60" y="336.84" width="18.81" height="62.16" fill="#516C4A"><title>exam_score = 43.72 to 47.74
 exam_difficulty = easy
-count = 10742</title></rect><rect x="223.64" y="218.58" width="19.22" height="118.26" fill="#3DCF9A"><title>exam_score = 43.72 to 47.74
+count = 10742</title></rect><rect x="230.60" y="218.58" width="18.81" height="118.26" fill="#F6E1C0"><title>exam_score = 43.72 to 47.74
 exam_difficulty = moderate
-count = 20436</title></rect><rect x="223.64" y="182.56" width="19.22" height="36.02" fill="#0E6B4A"><title>exam_score = 43.72 to 47.74
+count = 20436</title></rect><rect x="230.60" y="182.56" width="18.81" height="36.02" fill="#BB3402"><title>exam_score = 43.72 to 47.74
 exam_difficulty = hard
-count = 6224</title></rect><rect x="248.54" y="332.29" width="19.22" height="66.71" fill="#199E70"><title>exam_score = 47.74 to 51.76
+count = 6224</title></rect><rect x="255.00" y="332.29" width="18.81" height="66.71" fill="#516C4A"><title>exam_score = 47.74 to 51.76
 exam_difficulty = easy
-count = 11528</title></rect><rect x="248.54" y="197.47" width="19.22" height="134.82" fill="#3DCF9A"><title>exam_score = 47.74 to 51.76
+count = 11528</title></rect><rect x="255.00" y="197.47" width="18.81" height="134.82" fill="#F6E1C0"><title>exam_score = 47.74 to 51.76
 exam_difficulty = moderate
-count = 23297</title></rect><rect x="248.54" y="162.55" width="19.22" height="34.92" fill="#0E6B4A"><title>exam_score = 47.74 to 51.76
+count = 23297</title></rect><rect x="255.00" y="162.55" width="18.81" height="34.92" fill="#BB3402"><title>exam_score = 47.74 to 51.76
 exam_difficulty = hard
-count = 6034</title></rect><rect x="273.44" y="322.53" width="19.22" height="76.47" fill="#199E70"><title>exam_score = 51.76 to 55.78
+count = 6034</title></rect><rect x="279.40" y="322.53" width="18.81" height="76.47" fill="#516C4A"><title>exam_score = 51.76 to 55.78
 exam_difficulty = easy
-count = 13214</title></rect><rect x="273.44" y="178.14" width="19.22" height="144.40" fill="#3DCF9A"><title>exam_score = 51.76 to 55.78
+count = 13214</title></rect><rect x="279.40" y="178.14" width="18.81" height="144.40" fill="#F6E1C0"><title>exam_score = 51.76 to 55.78
 exam_difficulty = moderate
-count = 24952</title></rect><rect x="273.44" y="142.33" width="19.22" height="35.81" fill="#0E6B4A"><title>exam_score = 51.76 to 55.78
+count = 24952</title></rect><rect x="279.40" y="142.33" width="18.81" height="35.81" fill="#BB3402"><title>exam_score = 51.76 to 55.78
 exam_difficulty = hard
-count = 6188</title></rect><rect x="298.34" y="328.76" width="19.22" height="70.24" fill="#199E70"><title>exam_score = 55.78 to 59.80
+count = 6188</title></rect><rect x="303.80" y="328.76" width="18.81" height="70.24" fill="#516C4A"><title>exam_score = 55.78 to 59.80
 exam_difficulty = easy
-count = 12138</title></rect><rect x="298.34" y="171.67" width="19.22" height="157.09" fill="#3DCF9A"><title>exam_score = 55.78 to 59.80
+count = 12138</title></rect><rect x="303.80" y="171.67" width="18.81" height="157.09" fill="#F6E1C0"><title>exam_score = 55.78 to 59.80
 exam_difficulty = moderate
-count = 27145</title></rect><rect x="298.34" y="127.63" width="19.22" height="44.04" fill="#0E6B4A"><title>exam_score = 55.78 to 59.80
+count = 27145</title></rect><rect x="303.80" y="127.63" width="18.81" height="44.04" fill="#BB3402"><title>exam_score = 55.78 to 59.80
 exam_difficulty = hard
-count = 7610</title></rect><rect x="323.24" y="318.71" width="19.22" height="80.29" fill="#199E70"><title>exam_score = 59.80 to 63.82
+count = 7610</title></rect><rect x="328.20" y="318.71" width="18.81" height="80.29" fill="#516C4A"><title>exam_score = 59.80 to 63.82
 exam_difficulty = easy
-count = 13874</title></rect><rect x="323.24" y="158.80" width="19.22" height="159.91" fill="#3DCF9A"><title>exam_score = 59.80 to 63.82
+count = 13874</title></rect><rect x="328.20" y="158.80" width="18.81" height="159.91" fill="#F6E1C0"><title>exam_score = 59.80 to 63.82
 exam_difficulty = moderate
-count = 27633</title></rect><rect x="323.24" y="114.00" width="19.22" height="44.80" fill="#0E6B4A"><title>exam_score = 59.80 to 63.82
+count = 27633</title></rect><rect x="328.20" y="114.00" width="18.81" height="44.80" fill="#BB3402"><title>exam_score = 59.80 to 63.82
 exam_difficulty = hard
-count = 7742</title></rect><rect x="348.14" y="316.85" width="19.22" height="82.15" fill="#199E70"><title>exam_score = 63.82 to 67.84
+count = 7742</title></rect><rect x="352.60" y="316.85" width="18.81" height="82.15" fill="#516C4A"><title>exam_score = 63.82 to 67.84
 exam_difficulty = easy
-count = 14195</title></rect><rect x="348.14" y="163.07" width="19.22" height="153.78" fill="#3DCF9A"><title>exam_score = 63.82 to 67.84
+count = 14195</title></rect><rect x="352.60" y="163.07" width="18.81" height="153.78" fill="#F6E1C0"><title>exam_score = 63.82 to 67.84
 exam_difficulty = moderate
-count = 26574</title></rect><rect x="348.14" y="118.20" width="19.22" height="44.87" fill="#0E6B4A"><title>exam_score = 63.82 to 67.84
+count = 26574</title></rect><rect x="352.60" y="118.20" width="18.81" height="44.87" fill="#BB3402"><title>exam_score = 63.82 to 67.84
 exam_difficulty = hard
-count = 7754</title></rect><rect x="373.04" y="317.62" width="19.22" height="81.38" fill="#199E70"><title>exam_score = 67.84 to 71.86
+count = 7754</title></rect><rect x="377.00" y="317.62" width="18.81" height="81.38" fill="#516C4A"><title>exam_score = 67.84 to 71.86
 exam_difficulty = easy
-count = 14062</title></rect><rect x="373.04" y="165.52" width="19.22" height="152.11" fill="#3DCF9A"><title>exam_score = 67.84 to 71.86
+count = 14062</title></rect><rect x="377.00" y="165.52" width="18.81" height="152.11" fill="#F6E1C0"><title>exam_score = 67.84 to 71.86
 exam_difficulty = moderate
-count = 26285</title></rect><rect x="373.04" y="122.55" width="19.22" height="42.97" fill="#0E6B4A"><title>exam_score = 67.84 to 71.86
+count = 26285</title></rect><rect x="377.00" y="122.55" width="18.81" height="42.97" fill="#BB3402"><title>exam_score = 67.84 to 71.86
 exam_difficulty = hard
-count = 7425</title></rect><rect x="397.94" y="324.07" width="19.22" height="74.93" fill="#199E70"><title>exam_score = 71.86 to 75.88
+count = 7425</title></rect><rect x="401.40" y="324.07" width="18.81" height="74.93" fill="#516C4A"><title>exam_score = 71.86 to 75.88
 exam_difficulty = easy
-count = 12948</title></rect><rect x="397.94" y="189.58" width="19.22" height="134.49" fill="#3DCF9A"><title>exam_score = 71.86 to 75.88
+count = 12948</title></rect><rect x="401.40" y="189.58" width="18.81" height="134.49" fill="#F6E1C0"><title>exam_score = 71.86 to 75.88
 exam_difficulty = moderate
-count = 23241</title></rect><rect x="397.94" y="150.71" width="19.22" height="38.87" fill="#0E6B4A"><title>exam_score = 71.86 to 75.88
+count = 23241</title></rect><rect x="401.40" y="150.71" width="18.81" height="38.87" fill="#BB3402"><title>exam_score = 71.86 to 75.88
 exam_difficulty = hard
-count = 6717</title></rect><rect x="422.84" y="339.96" width="19.22" height="59.04" fill="#199E70"><title>exam_score = 75.88 to 79.90
+count = 6717</title></rect><rect x="425.80" y="339.96" width="18.81" height="59.04" fill="#516C4A"><title>exam_score = 75.88 to 79.90
 exam_difficulty = easy
-count = 10202</title></rect><rect x="422.84" y="205.18" width="19.22" height="134.78" fill="#3DCF9A"><title>exam_score = 75.88 to 79.90
+count = 10202</title></rect><rect x="425.80" y="205.18" width="18.81" height="134.78" fill="#F6E1C0"><title>exam_score = 75.88 to 79.90
 exam_difficulty = moderate
-count = 23290</title></rect><rect x="422.84" y="170.60" width="19.22" height="34.58" fill="#0E6B4A"><title>exam_score = 75.88 to 79.90
+count = 23290</title></rect><rect x="425.80" y="170.60" width="18.81" height="34.58" fill="#BB3402"><title>exam_score = 75.88 to 79.90
 exam_difficulty = hard
-count = 5976</title></rect><rect x="447.74" y="345.31" width="19.22" height="53.69" fill="#199E70"><title>exam_score = 79.90 to 83.92
+count = 5976</title></rect><rect x="450.20" y="345.31" width="18.81" height="53.69" fill="#516C4A"><title>exam_score = 79.90 to 83.92
 exam_difficulty = easy
-count = 9278</title></rect><rect x="447.74" y="240.26" width="19.22" height="105.04" fill="#3DCF9A"><title>exam_score = 79.90 to 83.92
+count = 9278</title></rect><rect x="450.20" y="240.26" width="18.81" height="105.04" fill="#F6E1C0"><title>exam_score = 79.90 to 83.92
 exam_difficulty = moderate
-count = 18152</title></rect><rect x="447.74" y="212.13" width="19.22" height="28.13" fill="#0E6B4A"><title>exam_score = 79.90 to 83.92
+count = 18152</title></rect><rect x="450.20" y="212.13" width="18.81" height="28.13" fill="#BB3402"><title>exam_score = 79.90 to 83.92
 exam_difficulty = hard
-count = 4861</title></rect><rect x="472.64" y="357.74" width="19.22" height="41.26" fill="#199E70"><title>exam_score = 83.92 to 87.94
+count = 4861</title></rect><rect x="474.60" y="357.74" width="18.81" height="41.26" fill="#516C4A"><title>exam_score = 83.92 to 87.94
 exam_difficulty = easy
-count = 7130</title></rect><rect x="472.64" y="271.71" width="19.22" height="86.03" fill="#3DCF9A"><title>exam_score = 83.92 to 87.94
+count = 7130</title></rect><rect x="474.60" y="271.71" width="18.81" height="86.03" fill="#F6E1C0"><title>exam_score = 83.92 to 87.94
 exam_difficulty = moderate
-count = 14867</title></rect><rect x="472.64" y="243.14" width="19.22" height="28.56" fill="#0E6B4A"><title>exam_score = 83.92 to 87.94
+count = 14867</title></rect><rect x="474.60" y="243.14" width="18.81" height="28.56" fill="#BB3402"><title>exam_score = 83.92 to 87.94
 exam_difficulty = hard
-count = 4936</title></rect><rect x="497.54" y="365.74" width="19.22" height="33.26" fill="#199E70"><title>exam_score = 87.94 to 91.96
+count = 4936</title></rect><rect x="499.00" y="365.74" width="18.81" height="33.26" fill="#516C4A"><title>exam_score = 87.94 to 91.96
 exam_difficulty = easy
-count = 5748</title></rect><rect x="497.54" y="291.30" width="19.22" height="74.44" fill="#3DCF9A"><title>exam_score = 87.94 to 91.96
+count = 5748</title></rect><rect x="499.00" y="291.30" width="18.81" height="74.44" fill="#F6E1C0"><title>exam_score = 87.94 to 91.96
 exam_difficulty = moderate
-count = 12863</title></rect><rect x="497.54" y="270.72" width="19.22" height="20.58" fill="#0E6B4A"><title>exam_score = 87.94 to 91.96
+count = 12863</title></rect><rect x="499.00" y="270.72" width="18.81" height="20.58" fill="#BB3402"><title>exam_score = 87.94 to 91.96
 exam_difficulty = hard
-count = 3556</title></rect><rect x="522.44" y="376.33" width="19.22" height="22.67" fill="#199E70"><title>exam_score = 91.96 to 95.98
+count = 3556</title></rect><rect x="523.40" y="376.33" width="18.81" height="22.67" fill="#516C4A"><title>exam_score = 91.96 to 95.98
 exam_difficulty = easy
-count = 3917</title></rect><rect x="522.44" y="327.02" width="19.22" height="49.32" fill="#3DCF9A"><title>exam_score = 91.96 to 95.98
+count = 3917</title></rect><rect x="523.40" y="327.02" width="18.81" height="49.32" fill="#F6E1C0"><title>exam_score = 91.96 to 95.98
 exam_difficulty = moderate
-count = 8522</title></rect><rect x="522.44" y="309.86" width="19.22" height="17.16" fill="#0E6B4A"><title>exam_score = 91.96 to 95.98
+count = 8522</title></rect><rect x="523.40" y="309.86" width="18.81" height="17.16" fill="#BB3402"><title>exam_score = 91.96 to 95.98
 exam_difficulty = hard
-count = 2965</title></rect><rect x="547.34" y="360.00" width="19.22" height="39.00" fill="#199E70"><title>exam_score = 95.98 to 100
+count = 2965</title></rect><rect x="547.80" y="360.00" width="18.81" height="39.00" fill="#516C4A"><title>exam_score = 95.98 to 100
 exam_difficulty = easy
-count = 6740</title></rect><rect x="547.34" y="272.69" width="19.22" height="87.30" fill="#3DCF9A"><title>exam_score = 95.98 to 100
+count = 6740</title></rect><rect x="547.80" y="272.69" width="18.81" height="87.30" fill="#F6E1C0"><title>exam_score = 95.98 to 100
 exam_difficulty = moderate
-count = 15086</title></rect><rect x="547.34" y="250.20" width="19.22" height="22.50" fill="#0E6B4A"><title>exam_score = 95.98 to 100
+count = 15086</title></rect><rect x="547.80" y="250.20" width="18.81" height="22.50" fill="#BB3402"><title>exam_score = 95.98 to 100
 exam_difficulty = hard
-count = 3888</title></rect><text x="72" y="421" font-family="sans-serif" font-size="11" fill="#8B8F9A" text-anchor="middle">19.60</text><text x="196.5" y="421" font-family="sans-serif" font-size="11" fill="#8B8F9A" text-anchor="middle">39.70</text><text x="321" y="421" font-family="sans-serif" font-size="11" fill="#8B8F9A" text-anchor="middle">59.80</text><text x="445.5" y="421" font-family="sans-serif" font-size="11" fill="#8B8F9A" text-anchor="middle">79.90</text><text x="570" y="421" font-family="sans-serif" font-size="11" fill="#8B8F9A" text-anchor="middle">100</text><g><title>mean = 62.51</title><line x1="337.79" y1="92.00" x2="337.79" y2="399.00" stroke="#15171C" stroke-width="4" stroke-opacity="0.8"/><line x1="337.79" y1="92.00" x2="337.79" y2="399.00" stroke="#F2F3F5" stroke-width="1.5" stroke-dasharray="6 4"/></g><rect x="341.79" y="94.00" width="42.03" height="16" rx="3" fill="#15171C" fill-opacity="0.85"/><text x="345.79" y="106.00" font-family="sans-serif" font-size="12" fill="#F2F3F5" text-anchor="start" textLength="34.03" lengthAdjust="spacing">mean</text><rect x="586" y="90" width="12" height="12" rx="2" fill="#199E70"/><text x="604" y="100" font-family="sans-serif" font-size="12" fill="#8B8F9A">easy</text><rect x="586" y="112" width="12" height="12" rx="2" fill="#3DCF9A"/><text x="604" y="122" font-family="sans-serif" font-size="12" fill="#8B8F9A">moderate</text><rect x="586" y="134" width="12" height="12" rx="2" fill="#0E6B4A"/><text x="604" y="144" font-family="sans-serif" font-size="12" fill="#8B8F9A">hard</text><text x="321" y="451" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">exam_score</text><text x="16" y="245.5" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 245.5)">count</text></svg>
+count = 3888</title></rect><text x="82" y="421" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">19.60</text><text x="204" y="421" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">39.70</text><text x="326" y="421" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">59.80</text><text x="448" y="421" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">79.90</text><text x="570" y="421" font-family="sans-serif" font-size="13" fill="#8B8F9A" text-anchor="middle">100</text><g><title>mean = 62.51</title><line x1="342.45" y1="92.00" x2="342.45" y2="399.00" stroke="#15171C" stroke-width="4" stroke-opacity="0.8"/><line x1="342.45" y1="92.00" x2="342.45" y2="399.00" stroke="#F2F3F5" stroke-width="1.5" stroke-dasharray="6 4"/></g><rect x="346.45" y="92.50" width="47.70" height="18" rx="3" fill="#15171C" fill-opacity="0.85"/><text x="350.45" y="106.00" font-family="sans-serif" font-size="14" fill="#F2F3F5" text-anchor="start" textLength="39.70" lengthAdjust="spacing">mean</text><rect x="586" y="90" width="12" height="12" rx="2" fill="#516C4A"/><text x="604" y="100" font-family="sans-serif" font-size="14" fill="#8B8F9A">easy</text><rect x="586" y="114" width="12" height="12" rx="2" fill="#F6E1C0"/><text x="604" y="124" font-family="sans-serif" font-size="14" fill="#8B8F9A">moderate</text><rect x="586" y="138" width="12" height="12" rx="2" fill="#BB3402"/><text x="604" y="148" font-family="sans-serif" font-size="14" fill="#8B8F9A">hard</text><text x="326" y="451" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle">exam_score</text><text x="16" y="245.5" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 245.5)">count</text></svg>

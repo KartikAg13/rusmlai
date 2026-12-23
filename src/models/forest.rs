@@ -6,7 +6,10 @@
 //! buckets. A bootstrap sample is a count per row, not a copy of the rows. The trees grow as
 //! tasks on the Polars pool, and the large nodes of each tree as tasks inside them.
 
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    sync::Arc,
+};
 
 use polars::prelude::{DataType, NamedFrom, Series};
 use polars_core::runtime::THREAD_POOL;
@@ -14,23 +17,27 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::models::share;
 use crate::{
     dataset::{Dataset, split::Rng},
     error::warn,
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, rule,
+        Classifier, Model, ModelError, Regressor,
         design::{CHUNK, column},
-        hist::{Bins, Grown, Target, feature, grow},
+        hist::{Bins, Constraints, Grown, Growth, Target, feature, grow},
+        kept, rule,
+        shap::Explanation,
         tree::{
             self, ClassWeight, Learned, MaxFeatures, Tree, add_shares, class_criterion,
-            class_target, load, row_weights,
-            number_criterion, number_target, pick_classes, share_columns, sum_leaves,
-            tree_settings,
+            class_target, explain_trees, labels_and_shares, load, number_criterion, number_target,
+            pick_classes, row_weights, share_columns, sum_leaves, tree_settings,
         },
     },
 };
-use crate::models::{share};
+
+/// The trees and the importances of the last fit, when a warm start keeps them.
+type Start<'a> = Option<(&'a [Tree], &'a [f64])>;
 
 /// The settings of a forest, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +48,9 @@ struct Params {
     bootstrap: bool,
     oob_score: bool,
     max_samples: Option<f64>,
+    /// Written only when set, so the settings of older runs read unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    warm_start: bool,
 }
 
 impl Params {
@@ -50,7 +60,13 @@ impl Params {
     fn read(params: Value) -> Result<Self, ModelError> {
         let mut rest: Value = params.clone();
         if let Some(own) = rest.as_object_mut() {
-            for name in ["n_estimators", "bootstrap", "oob_score", "max_samples"] {
+            for name in [
+                "n_estimators",
+                "bootstrap",
+                "oob_score",
+                "max_samples",
+                "warm_start",
+            ] {
                 own.remove(name);
             }
         }
@@ -66,7 +82,12 @@ impl Params {
 
     /// The rules of [`forest_settings`]' own settings.
     fn check_shared(&self) -> Result<(), ModelError> {
-        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        rule(
+            self.n_estimators > 0,
+            "n_estimators",
+            self.n_estimators,
+            "1 or more",
+        )?;
         self.max_samples.map_or(Ok(()), |m| share("max_samples", m))
     }
 
@@ -77,6 +98,7 @@ impl Params {
             bootstrap: true,
             oob_score: false,
             max_samples: None,
+            warm_start: false,
         }
     }
 
@@ -86,6 +108,21 @@ impl Params {
         params.bootstrap = false;
         params.tree.splitter = "random".into();
         params
+    }
+
+    /// The trees and importances that a warm start keeps; `same`: whether they learned these
+    /// features and classes.
+    fn start<'a>(
+        &self,
+        trees: &'a [Tree],
+        importances: &'a [f64],
+        same: bool,
+    ) -> Result<Start<'a>, ModelError> {
+        if !self.warm_start || trees.is_empty() {
+            return Ok(None);
+        }
+        kept(trees.len(), self.n_estimators, "n_estimators", same)?;
+        Ok(Some((trees, importances)))
     }
 
     /// The rows a tree draws from `rows` rows of total weight `weight`; an error when a
@@ -118,7 +155,12 @@ impl Params {
             None => {
                 let draws: f64 = share * weight;
                 let limit: f64 = (16.0 * rows as f64).max(16_777_216.0);
-                rule(draws <= limit, "max_samples", format!("{share}, times a total class weight of {weight}"), "at most 16 draws per row (or 2^24 in all) for each tree: lower max_samples or the class weights")?;
+                rule(
+                    draws <= limit,
+                    "max_samples",
+                    format!("{share}, times a total class weight of {weight}"),
+                    "at most 16 draws per row (or 2^24 in all) for each tree: lower max_samples or the class weights",
+                )?;
                 Ok((draws as usize).max(1))
             }
         }
@@ -194,14 +236,17 @@ impl Bag {
 
 /// The trees of a forest and scikit-learn's `feature_importances_`: the mean of the trees'
 /// own (a tree that is one leaf has none), as shares that sum to 1.
-/// `classes` are the classes of a classifier's target, for its `class_weight`.
+/// `classes` are the classes of a classifier's target, for its `class_weight`. `start` are the
+/// trees and importances of the last fit, which a warm start keeps: it grows the rest.
 fn grow_forest(
     bins: &Bins,
     target: &Target,
     p: &Params,
     classes: &[String],
     bag: &Bag,
+    start: Start,
 ) -> Result<(Vec<Tree>, Vec<f64>), ModelError> {
+    let constraints: Arc<Constraints> = p.tree.constraints(&bins.names, classes.len())?;
     let (rows, features): (usize, usize) = (target.rows(), bins.names.len());
     // "balanced_subsample" weighs the classes by the rows each tree drew, times how often it
     // drew them. Other class weights changed the draws (`Bag`), or without a bootstrap are
@@ -217,7 +262,7 @@ fn grow_forest(
     // Each task keeps only its tree and importances: the rows the tree grew on (a list as
     // long as its sample) go as soon as it is grown, not after the last tree.
     let grown: Vec<(Tree, Vec<f64>)> = THREAD_POOL.install(|| {
-        (0..p.n_estimators)
+        (start.map_or(0, |(trees, _)| trees.len())..p.n_estimators)
             .into_par_iter()
             .map(|t| {
                 let drawn: Option<Vec<f32>> = p.in_bag(t, rows, bag);
@@ -229,14 +274,28 @@ fn grow_forest(
                     Some((_, y)) if drawn.is_none() => Some(row_weights(&of_all_rows, y, None)),
                     _ => drawn,
                 };
-                let growth = p.tree.growth(features, p.seeds(t).1);
-                let Grown { tree, importances, .. } = grow(bins, target, &growth, weights.as_deref(), None);
+                let growth: Growth = Growth {
+                    constraints: constraints.clone(),
+                    ..p.tree.growth(features, p.seeds(t).1)
+                };
+                let Grown {
+                    tree, importances, ..
+                } = grow(bins, target, &growth, weights.as_deref(), None);
                 Ok((tree, importances))
             })
             .collect::<Result<_, ModelError>>()
     })?;
     let mut importances: Vec<f64> = vec![0.0; features];
-    let mut trees: Vec<Tree> = Vec::with_capacity(grown.len());
+    let mut trees: Vec<Tree> = Vec::with_capacity(p.n_estimators);
+    if let Some((old, shares)) = start {
+        // Back from the shares to the sums: each tree with a split added shares that sum to 1.
+        let split: f64 = old.iter().filter(|tree| tree.node_count() > 1).count() as f64;
+        importances
+            .iter_mut()
+            .zip(shares)
+            .for_each(|(sum, share)| *sum = share * split);
+        trees.extend_from_slice(old);
+    }
     for (tree, shares) in grown {
         for (sum, share) in importances.iter_mut().zip(&shares) {
             *sum += share;
@@ -322,6 +381,15 @@ macro_rules! forest_settings {
             /// by the features their nodes draw.
             pub fn bootstrap(mut self, bootstrap: bool) -> Self {
                 self.params.bootstrap = bootstrap;
+                self
+            }
+
+            /// `true` makes the next `fit` keep the trees the model has and grow only those
+            /// that `n_estimators` adds: `model = model.n_estimators(200)`, then `fit`. On the
+            /// same rows and settings that is the forest a cold fit of 200 trees gives. Default
+            /// `false`: each fit starts over.
+            pub fn warm_start(mut self, warm_start: bool) -> Self {
+                self.params.warm_start = warm_start;
                 self
             }
 
@@ -438,12 +506,19 @@ impl Model for $name {
         // Rows of a class that weighs 0 are never drawn, but quantile buckets made from them
         // would shift every split (scikit-learn's exact splits never see them): train without them.
         let mut left: Option<Dataset> = None;
+        // Those rows are out of bag for every tree: scikit-learn's `oob_score_` still scores them.
+        let mut gone: Option<(Dataset, Vec<u32>)> = None;
         let mut task: Target = task;
         if let (Some(weight), Target::Classes { y, classes: k, entropy }) = (&p.tree.class_weight, &task) {
             let zero: Vec<bool> = weight.exact(&classes, y, None)?.iter().map(|w| *w == 0.0).collect();
             if zero.contains(&true) {
                 let rows: Vec<u32> = (0..y.len() as u32).filter(|r| !zero[y[*r as usize] as usize]).collect();
                 let kept_y: Vec<u32> = rows.iter().map(|r| y[*r as usize]).collect();
+                if p.oob_score {
+                    let out: Vec<u32> = (0..y.len() as u32).filter(|r| zero[y[*r as usize] as usize]).collect();
+                    let out_y: Vec<u32> = out.iter().map(|r| y[*r as usize]).collect();
+                    gone = Some((crate::dataset::split::take(dataset, out)?, out_y));
+                }
                 left = Some(crate::dataset::split::take(dataset, rows)?);
                 task = Target::Classes { y: kept_y, classes: *k, entropy: *entropy };
             }
@@ -451,7 +526,8 @@ impl Model for $name {
         let dataset: &Dataset = left.as_ref().unwrap_or(dataset);
         let bins: Bins = Bins::try_new(dataset, target, p.tree.max_bins)?;
         let bag: Bag = Bag::new(p, &task, &classes)?;
-        let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &classes, &bag)?;
+        let start: Start = p.start(&self.estimators_, &self.feature_importances_, self.feature_names_in_ == bins.names && self.classes_ == classes)?;
+        let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &classes, &bag, start)?;
         self.oob_score_ = None;
         if let (true, Target::Classes { y, .. }) = (p.oob_score, &task) {
             let k: usize = classes.len();
@@ -459,10 +535,15 @@ impl Model for $name {
             let (sums, _) = out_of_bag(&trees, dataset, &bins.names, p, &bag, k, add)?;
             // The class with the largest sum, on every row as in scikit-learn: a row without a
             // vote sums to 0 and counts as the first class.
-            let hits: usize = (sums.chunks(k).zip(y))
-                .filter(|(sums, y)| (1..k).fold(0, |b, c| if sums[c] > sums[b] { c } else { b }) == **y as usize)
-                .count();
-            self.oob_score_ = Some(hits as f64 / y.len() as f64);
+            let hit = |sums: &[f64], y: &u32| (1..k).fold(0, |b, c| if sums[c] > sums[b] { c } else { b }) == *y as usize;
+            let mut hits: usize = sums.chunks(k).zip(y).filter(|(sums, y)| hit(sums, y)).count();
+            let mut rows: usize = y.len();
+            if let Some((out, out_y)) = &gone {
+                let sums: Vec<f64> = sum_leaves(&trees, out, &bins.names, k, add_shares)?;
+                hits += sums.chunks(k).zip(out_y).filter(|(sums, y)| hit(sums, y)).count();
+                rows += out_y.len();
+            }
+            self.oob_score_ = Some(hits as f64 / rows as f64);
         }
         self.dtype = Some(dataset.column(target)?.dtype().clone());
         self.n_features_in_ = bins.names.len();
@@ -491,6 +572,15 @@ impl Model for $name {
         self.estimators_.iter().try_for_each(|tree| tree.write(out))
     }
 
+    crate::models::shares_rounds!(|_, _| Some("n_estimators"), |model, k| {
+        model.estimators_.truncate(k);
+        Ok(())
+    });
+
+    fn forget(&mut self) {
+        *self = Self { params: self.params.clone(), ..Self::default() };
+    }
+
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         let params: Params = Params::read(params)?;
         params.check(true)?;
@@ -500,6 +590,10 @@ impl Model for $name {
 
     fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
         crate::models::evaluate_classifier(self, dataset, target, scoring)
+    }
+
+    fn try_explain(&self, dataset: &Dataset, background: Option<&Dataset>) -> Result<Explanation, ModelError> {
+        explain_trees(self, &self.estimators_, &self.feature_names_in_, &self.classes_, dataset, background)
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -541,6 +635,17 @@ impl Classifier for $name {
         )
     }
 
+    fn try_predict_both(&self, dataset: &Dataset) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+        labels_and_shares(
+            dataset,
+            &self.shares(dataset)?,
+            &self.classes_,
+            self.estimators_.len(),
+            self.target.as_deref().unwrap_or_default(),
+            self.dtype.as_ref().unwrap_or(&DataType::String),
+        )
+    }
+
     /// The mean over the trees of the share of each class in the row's leaf.
     fn try_predict_proba(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
         let trees: usize = self.estimators_.len();
@@ -571,8 +676,8 @@ forest_classifier! {
     /// it is only not stored next to the CSV, with a warning.
     ///
     /// scikit-learn settings with no setter: `n_jobs` (the trees run on the Polars pool,
-    /// `POLARS_MAX_THREADS`), `verbose`. Not yet: `warm_start`, `min_weight_fraction_leaf`,
-    /// `ccp_alpha`, `monotonic_cst`, and `max_samples` as a count.
+    /// `POLARS_MAX_THREADS`), `verbose`. Not yet: `min_weight_fraction_leaf`,
+    /// `ccp_alpha`, and `max_samples` as a count.
     ///
     /// ```
     /// use rusmlai::prelude::*;
@@ -684,7 +789,8 @@ impl Model for $name {
         let task: Target = number_target(dataset, target)?;
         let bins: Bins = Bins::try_new(dataset, target, p.tree.max_bins)?;
         let bag: Bag = Bag::new(p, &task, &[])?;
-        let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &[], &bag)?;
+        let start: Start = p.start(&self.estimators_, &self.feature_importances_, self.feature_names_in_ == bins.names)?;
+        let (trees, importances): (Vec<Tree>, Vec<f64>) = grow_forest(&bins, &task, p, &[], &bag, start)?;
         self.oob_score_ = None;
         if let (true, Target::Regression { y, offset }) = (p.oob_score, &task) {
             // Each leaf less the offset, as `y` is: ten leaves of 1e308 summed to inf.
@@ -735,6 +841,15 @@ impl Model for $name {
         self.estimators_.iter().try_for_each(|tree| tree.write(out))
     }
 
+    crate::models::shares_rounds!(|_, _| Some("n_estimators"), |model, k| {
+        model.estimators_.truncate(k);
+        Ok(())
+    });
+
+    fn forget(&mut self) {
+        *self = Self { params: self.params.clone(), ..Self::default() };
+    }
+
     fn try_set_params(&mut self, params: Value) -> Result<(), ModelError> {
         let params: Params = Params::read(params)?;
         params.check(false)?;
@@ -744,6 +859,10 @@ impl Model for $name {
 
     fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
         crate::models::evaluate_regressor(self, dataset, target, scoring)
+    }
+
+    fn try_explain(&self, dataset: &Dataset, background: Option<&Dataset>) -> Result<Explanation, ModelError> {
+        explain_trees(self, &self.estimators_, &self.feature_names_in_, &[], dataset, background)
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -805,8 +924,8 @@ forest_regressor! {
     ///
     /// scikit-learn settings with no setter: `n_jobs` (the trees run on the Polars pool,
     /// `POLARS_MAX_THREADS`), `verbose`. Not yet: the criteria `"friedman_mse"`,
-    /// `"absolute_error"` and `"poisson"`, `warm_start`, `min_weight_fraction_leaf`, `ccp_alpha`,
-    /// `monotonic_cst`, and `max_samples` as a count.
+    /// `"absolute_error"` and `"poisson"`, `min_weight_fraction_leaf`, `ccp_alpha`,
+    /// and `max_samples` as a count.
     ///
     /// ```
     /// use rusmlai::prelude::*;
@@ -945,7 +1064,13 @@ mod tests {
         let score: Vec<f64> = (0..600).map(|i| a[i] + 2.0 * b[i] + wobble[i]).collect();
         // One row in ten has the other class: a full tree learns that noise, a forest less.
         let class: Vec<&str> = (0..600)
-            .map(|i| if (score[i] > 50.0) != (flip[i] == 0.0) { "high" } else { "low" })
+            .map(|i| {
+                if (score[i] > 50.0) != (flip[i] == 0.0) {
+                    "high"
+                } else {
+                    "low"
+                }
+            })
             .collect();
         Dataset::new(
             df!("a" => a, "b" => b, "noise" => noise, "class" => class, "y" => score).unwrap(),
@@ -955,25 +1080,40 @@ mod tests {
 
     fn halves(ds: &Dataset, drop: &str) -> (Dataset, Dataset) {
         let frame = ds.drop(&[drop]).into_dataframe();
-        (Dataset::new(frame.slice(0, 400), ""), Dataset::new(frame.slice(400, 200), ""))
+        (
+            Dataset::new(frame.slice(0, 400), ""),
+            Dataset::new(frame.slice(400, 200), ""),
+        )
     }
 
     #[test]
     fn without_a_bootstrap_and_with_every_feature_each_tree_is_the_decision_tree() {
         let (train, test) = halves(&table(), "y");
-        let mut forest = RandomForestClassifier::new().n_estimators(3).bootstrap(false).max_features(1.0);
+        let mut forest = RandomForestClassifier::new()
+            .n_estimators(3)
+            .bootstrap(false)
+            .max_features(1.0);
         forest.fit(&train, "class");
         let mut one: DecisionTreeClassifier = DecisionTreeClassifier::new();
         one.fit(&train, "class");
         assert!(forest.estimators_.iter().all(|tree| *tree == one.tree_));
         assert_eq!(forest.predict(&test), one.predict(&test));
-        assert_eq!(forest.predict_proba(&test).to_list("high"), one.predict_proba(&test).to_list("high"));
-        for (got, want) in forest.feature_importances_.iter().zip(&one.feature_importances_) {
+        assert_eq!(
+            forest.predict_proba(&test).to_list("high"),
+            one.predict_proba(&test).to_list("high")
+        );
+        for (got, want) in forest
+            .feature_importances_
+            .iter()
+            .zip(&one.feature_importances_)
+        {
             assert!((got - want).abs() < 1e-12);
         }
 
         let (train, test) = halves(&table(), "class");
-        let mut forest = RandomForestRegressor::new().n_estimators(2).bootstrap(false);
+        let mut forest = RandomForestRegressor::new()
+            .n_estimators(2)
+            .bootstrap(false);
         forest.fit(&train, "y");
         let mut one: DecisionTreeRegressor = DecisionTreeRegressor::new();
         one.fit(&train, "y");
@@ -993,38 +1133,64 @@ mod tests {
         let mut one: DecisionTreeClassifier = DecisionTreeClassifier::new();
         one.fit(&train, "class");
         let (forest_test, tree_test) = (forest.score(&test, "class"), one.score(&test, "class"));
-        assert!(forest_test > tree_test, "forest {forest_test}, tree {tree_test}");
+        assert!(
+            forest_test > tree_test,
+            "forest {forest_test}, tree {tree_test}"
+        );
         // The out-of-bag score is a test score made from the training rows.
         let oob: f64 = forest.oob_score_.unwrap();
-        assert!((oob - forest_test).abs() < 0.06, "oob {oob}, test {forest_test}");
+        assert!(
+            (oob - forest_test).abs() < 0.06,
+            "oob {oob}, test {forest_test}"
+        );
         // The noise column decides nothing, and the importances say so.
         let importances: &[f64] = &forest.feature_importances_;
         assert!(importances[2] < importances[0] && importances[2] < importances[1]);
         assert!((importances.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 
-        let small = |seed: u64| fit(RandomForestClassifier::new().n_estimators(5).random_state(seed));
+        let small = |seed: u64| {
+            fit(RandomForestClassifier::new()
+                .n_estimators(5)
+                .random_state(seed))
+        };
         let (a, again, b) = (small(1), small(1), small(2));
-        assert_eq!(a.estimators_, again.estimators_, "the same seed, the same forest");
+        assert_eq!(
+            a.estimators_, again.estimators_,
+            "the same seed, the same forest"
+        );
         assert_ne!(a.estimators_, b.estimators_);
-        assert_ne!(a.estimators_[0], a.estimators_[1], "each tree has its own rows");
+        assert_ne!(
+            a.estimators_[0], a.estimators_[1],
+            "each tree has its own rows"
+        );
         // A tree counts the rows it drew once each: about 63% of them.
         let drawn: u32 = a.estimators_[0].n_node_samples()[0];
         assert!((230..=275).contains(&drawn), "{drawn} of 400 rows");
-        let half = fit(RandomForestClassifier::new().n_estimators(5).max_samples(0.5));
+        let half = fit(RandomForestClassifier::new()
+            .n_estimators(5)
+            .max_samples(0.5));
         assert!(half.estimators_[0].n_node_samples()[0] < 180);
     }
 
     #[test]
     fn the_regressor_averages_its_trees_and_scores_its_out_of_bag_rows() {
         let (train, test) = halves(&table(), "class");
-        let mut forest = RandomForestRegressor::new().n_estimators(60).oob_score(true);
+        let mut forest = RandomForestRegressor::new()
+            .n_estimators(60)
+            .oob_score(true);
         forest.fit(&train, "y");
         let mut one: DecisionTreeRegressor = DecisionTreeRegressor::new();
         one.fit(&train, "y");
         let (forest_test, tree_test) = (forest.score(&test, "y"), one.score(&test, "y"));
-        assert!(forest_test > tree_test, "forest {forest_test}, tree {tree_test}");
+        assert!(
+            forest_test > tree_test,
+            "forest {forest_test}, tree {tree_test}"
+        );
         let oob: f64 = forest.oob_score_.unwrap();
-        assert!((oob - forest_test).abs() < 0.05, "oob {oob}, test {forest_test}");
+        assert!(
+            (oob - forest_test).abs() < 0.05,
+            "oob {oob}, test {forest_test}"
+        );
         // The mean of the trees, by hand, for the first test row.
         let row: Dataset = Dataset::new(test.dataframe().slice(0, 1), "");
         let by_hand: f64 = forest
@@ -1045,12 +1211,16 @@ mod tests {
     #[test]
     fn learned_values_round_trip_and_settings_that_need_a_bootstrap_say_so() {
         let (train, test) = halves(&table(), "y");
-        let mut trained = RandomForestClassifier::new().n_estimators(4).oob_score(true);
+        let mut trained = RandomForestClassifier::new()
+            .n_estimators(4)
+            .oob_score(true);
         trained.fit(&train, "class");
         let mut weights: Vec<u8> = Vec::new();
         trained.write_weights(&mut weights).unwrap();
         let mut loaded: RandomForestClassifier = RandomForestClassifier::new();
-        loaded.try_load(trained.learned(), &weights, "class").unwrap();
+        loaded
+            .try_load(trained.learned(), &weights, "class")
+            .unwrap();
         assert_eq!(loaded.estimators_, trained.estimators_);
         assert_eq!(loaded.oob_score_, trained.oob_score_);
         assert_eq!(loaded.predict(&test), trained.predict(&test));
@@ -1065,8 +1235,14 @@ mod tests {
             model.try_train(&train, "class").unwrap_err().to_string()
         };
         let no_bootstrap = || RandomForestClassifier::new().bootstrap(false);
-        assert!(fit(no_bootstrap().oob_score(true)).starts_with("bootstrap(true) must be set: oob_score"));
-        assert!(fit(no_bootstrap().max_samples(0.5)).starts_with("bootstrap(true) must be set: max_samples"));
+        assert!(
+            fit(no_bootstrap().oob_score(true))
+                .starts_with("bootstrap(true) must be set: oob_score")
+        );
+        assert!(
+            fit(no_bootstrap().max_samples(0.5))
+                .starts_with("bootstrap(true) must be set: max_samples")
+        );
         assert!(matches!(
             RandomForestRegressor::new().try_predict(&test),
             Err(ModelError::NotFitted { .. })
@@ -1095,13 +1271,22 @@ mod tests {
         assert_eq!(mine.params()["class_weight"]["low"], 4.0);
         // Set weights change the draws, as scikit-learn's: each tree has 400 whole rows, a
         // "low" one drawn 4 times as often as a "high" one.
-        let classes = train.dataframe().column("class").unwrap().str().unwrap().clone();
+        let classes = train
+            .dataframe()
+            .column("class")
+            .unwrap()
+            .str()
+            .unwrap()
+            .clone();
         let low: f64 = classes.iter().filter(|c| *c == Some("low")).count() as f64;
         let want: f64 = 4.0 * low / (400.0 - low + 4.0 * low);
         for tree in &mine.estimators_ {
             let root: &[f64] = &tree.value()[..2];
             assert_eq!(root[0] + root[1], 400.0);
-            assert!((root[1] / 400.0 - want).abs() < 0.06, "{root:?} against {want}");
+            assert!(
+                (root[1] / 400.0 - want).abs() < 0.06,
+                "{root:?} against {want}"
+            );
         }
     }
 
@@ -1117,7 +1302,9 @@ mod tests {
     #[test]
     fn rows_without_an_out_of_bag_vote_count_as_the_first_class() {
         let x: Vec<f64> = (0..10).map(f64::from).collect();
-        let class: Vec<&str> = (0..10).map(|i| if i % 3 == 0 { "a" } else { "b" }).collect();
+        let class: Vec<&str> = (0..10)
+            .map(|i| if i % 3 == 0 { "a" } else { "b" })
+            .collect();
         let ds = Dataset::new(polars::df!("x" => x, "class" => class).unwrap(), "");
         let mut forest = RandomForestClassifier::new()
             .n_estimators(1)
@@ -1127,6 +1314,22 @@ mod tests {
         forest.try_train(&ds, "class").unwrap();
         assert_eq!(forest.oob_score_, Some(0.4));
     }
+
+    /// Rows of a class that weighs 0 are never drawn, so every tree leaves them out and `oob_score_`
+    /// scores them (always wrong: no tree predicts their class), as scikit-learn does.
+    #[test]
+    fn rows_of_a_class_that_weighs_zero_stay_in_the_out_of_bag_score() {
+        let x: Vec<f64> = (0..40).map(f64::from).collect();
+        let class: Vec<&str> = (0..40).map(|i| if i < 30 { "a" } else { "b" }).collect();
+        let ds = Dataset::new(polars::df!("x" => x, "class" => class).unwrap(), "");
+        let mut forest = RandomForestClassifier::new()
+            .n_estimators(20)
+            .oob_score(true)
+            .class_weight([("a", 1.0), ("b", 0.0)]);
+        forest.try_train(&ds, "class").unwrap();
+        assert_eq!(forest.oob_score_, Some(0.75)); // the 30 "a" rows right, the 10 "b" rows wrong
+    }
+
     /// scikit-learn 1.9's range over 20 seeds on this split
     /// (analysis/2026-11-18/new-features/extra-trees-parity.py): the test score and the mean
     /// node count of 50 trees.
@@ -1137,34 +1340,60 @@ mod tests {
         let a: Vec<f64> = i.iter().map(|i| (i * 37 % 101) as f64).collect();
         let b: Vec<f64> = i.iter().map(|i| (i * 53 % 17) as f64).collect();
         let c: Vec<f64> = i.iter().map(|i| (i * 11 % 7) as f64).collect();
-        let score: Vec<f64> = (0..n as usize).map(|k| a[k] + 3.0 * b[k] - 5.0 * c[k] + (i[k] * 29 % 13) as f64).collect();
-        let class: Vec<i64> = score.iter().map(|s| ((s / 40.0).floor() as i64).rem_euclid(3)).collect();
+        let score: Vec<f64> = (0..n as usize)
+            .map(|k| a[k] + 3.0 * b[k] - 5.0 * c[k] + (i[k] * 29 % 13) as f64)
+            .collect();
+        let class: Vec<i64> = score
+            .iter()
+            .map(|s| ((s / 40.0).floor() as i64).rem_euclid(3))
+            .collect();
         let y: Vec<f64> = score.iter().map(|s| s / 4.0).collect();
-        let ds: Dataset = Dataset::new(df!("a" => a, "b" => b, "c" => c, "class" => class, "y" => y).unwrap(), "");
+        let ds: Dataset = Dataset::new(
+            df!("a" => a, "b" => b, "c" => c, "class" => class, "y" => y).unwrap(),
+            "",
+        );
         let train: Dataset = Dataset::new(ds.dataframe().slice(0, 1500), "");
         let test: Dataset = Dataset::new(ds.dataframe().slice(1500, 500), "");
-        let nodes = |trees: &[Tree]| trees.iter().map(|t| t.node_count() as f64).sum::<f64>() / trees.len() as f64;
-        let within = |got: f64, (low, high): (f64, f64), slack: f64| {
-            assert!(got >= low - slack && got <= high + slack, "{got} not in [{low}, {high}]");
+        let nodes = |trees: &[Tree]| {
+            trees.iter().map(|t| t.node_count() as f64).sum::<f64>() / trees.len() as f64
         };
-        for (depth, scores, counts) in [(None, (0.89, 0.912), (1179.3, 1207.6)), (Some(6), (0.824, 0.86), (105.0, 111.6))] {
+        let within = |got: f64, (low, high): (f64, f64), slack: f64| {
+            assert!(
+                got >= low - slack && got <= high + slack,
+                "{got} not in [{low}, {high}]"
+            );
+        };
+        for (depth, scores, counts) in [
+            (None, (0.89, 0.912), (1179.3, 1207.6)),
+            (Some(6), (0.824, 0.86), (105.0, 111.6)),
+        ] {
             let mut model = ExtraTreesClassifier::new().n_estimators(50);
             if let Some(d) = depth {
                 model = model.max_depth(d);
             }
             model.try_train(&train.drop(&["y"]), "class").unwrap();
-            within(model.try_evaluate(&test.drop(&["y"]), "class", "").unwrap(), scores, 0.01);
+            within(
+                model.try_evaluate(&test.drop(&["y"]), "class", "").unwrap(),
+                scores,
+                0.01,
+            );
             within(nodes(&model.estimators_), counts, 0.03 * counts.1);
         }
-        for (depth, scores, counts) in [(None, (0.9784, 0.9796), (2997.1, 2997.6)), (Some(6), (0.961, 0.9657), (124.0, 125.6))] {
+        for (depth, scores, counts) in [
+            (None, (0.9784, 0.9796), (2997.1, 2997.6)),
+            (Some(6), (0.961, 0.9657), (124.0, 125.6)),
+        ] {
             let mut model = ExtraTreesRegressor::new().n_estimators(50);
             if let Some(d) = depth {
                 model = model.max_depth(d);
             }
             model.try_train(&train.drop(&["class"]), "y").unwrap();
-            within(model.try_evaluate(&test.drop(&["class"]), "y", "").unwrap(), scores, 0.003);
+            within(
+                model.try_evaluate(&test.drop(&["class"]), "y", "").unwrap(),
+                scores,
+                0.003,
+            );
             within(nodes(&model.estimators_), counts, 0.03 * counts.1);
         }
     }
-
 }

@@ -1,4 +1,4 @@
-"""Python's side of the classification bench (analysis/2026-12-20/): every rusmlai classifier's
+"""Python's side of the classification bench (benches/run.sh): every rusmlai classifier's
 counterpart, on Kaggle S6E12 (binary: `attrition`) and S6E4 (multiclass: `Irrigation_Need`).
 
     python3 bench-python/classification.py prep                            # the shared inputs, once
@@ -8,11 +8,13 @@ Built like bench-python/regression.py. `prep` holds out the rows whose `id` ends
 writes three inputs per dataset as Parquet to target/bench-classification/{dataset}/, so rusmlai
 (examples/bench_classification.rs) reads the very same rows: `onehot` (numbers, then each text
 column one-hot) for the linear models, `codes` (text columns as sorted ordinal codes) for the
-trees, forests, bagging, AdaBoost and stacking, `text` for the boosters (categories). The target
-stays text on rusmlai's side; here it is the class's place in sorted order (XGBoost takes only
-that), so the labels and their order are the same.
+trees, forests, bagging, AdaBoost and stacking, `text` for the boosters (categories: pandas
+`category` for scikit-learn, XGBoost and LightGBM, converted inside every timed call, as rusmlai
+encodes there; `cat_features` for CatBoost). The target is text on both sides, so both predict labels, not codes. XGBoost takes only 0..k-1, the class's
+place in sorted order, so its twin encodes inside the timed `fit` and decodes inside the timed
+`predict` and `score`.
 
-`run` times one model: a cold fit, then 5 more fits (3 past 20 s, 1 past 2 minutes;
+`run` times one model: a cold fit, then 3 more fits (2 past 20 s, none past 2 minutes;
 `BENCH_REPEATS` overrides it). Each fit is followed by separately timed `predict`, `score`,
 and, where available, `predict_proba` and `decision_function` calls on the test rows. It writes
 the medians, test accuracy, log loss (models with probabilities) and binary ROC AUC.
@@ -108,7 +110,7 @@ def make(name: str, jobs: int, text: list[str]):
         case "BaggingClassifier":
             return BaggingClassifier(DecisionTreeClassifier(random_state=SEED), n_jobs=jobs, random_state=SEED)
         case "AdaBoostClassifier":
-            return AdaBoostClassifier(random_state=SEED)
+            return AdaBoostClassifier(n_estimators=int(os.environ.get("BENCH_ADABOOST_ROUNDS", 50)), random_state=SEED)
         case "StackingClassifier":
             return StackingClassifier(
                 [("logistic", LogisticRegression(solver="newton-cholesky", random_state=SEED)),
@@ -136,15 +138,16 @@ def make(name: str, jobs: int, text: list[str]):
 def load(dataset: str, name: str, part: str) -> tuple[pd.DataFrame, pd.Series, list[str], list[str]]:
     target: str = DATASETS[dataset][1]
     table: pd.DataFrame = pd.read_parquet(data(dataset) / f"{INPUT[name]}_{part}.parquet")
-    labels: pd.Series = table.pop(target)
+    y: pd.Series = table.pop(target)  # text labels, as rusmlai's side reads them
     classes: list[str] = sorted(pd.read_parquet(data(dataset) / "codes_train.parquet", columns=[target])[target].unique())
-    y: pd.Series = labels.map({k: i for i, k in enumerate(classes)})
     text: list[str] = [c for c in table.columns if not pd.api.types.is_numeric_dtype(table[c])]
-    if name != "CatBoostClassifier":
-        for c in text:
-            # The train file's categories on both parts, so a code means one category in each.
-            table[c] = pd.Categorical(table[c], categories=sorted(pd.read_parquet(data(dataset) / f"{INPUT[name]}_train.parquet", columns=[c])[c].unique()))
     return table, y, text, classes
+
+
+def coded(table: pd.DataFrame, kinds: dict) -> pd.DataFrame:
+    """`table` with its text columns as the pandas categories `kinds`. Called inside every timed
+    call, because rusmlai encodes its text columns inside `fit` and each predict."""
+    return table.astype(kinds) if kinds else table
 
 
 def run(dataset: str, name: str, threads: str, out: str) -> None:
@@ -155,6 +158,11 @@ def run(dataset: str, name: str, threads: str, out: str) -> None:
     limits = threadpool_limits(1) if threads == "1" else None
     x, y, text, classes = load(dataset, name, "train")
     xt, yt, _, _ = load(dataset, name, "test")
+    names: np.ndarray = np.asarray(classes, dtype=object)
+    code: dict[str, int] = {k: i for i, k in enumerate(classes)}
+    xgb: bool = name == "XGBClassifier"
+    # CatBoost takes text itself; the other boosters take pandas categories.
+    encode: list[str] = [] if name == "CatBoostClassifier" else text
     fits: list[float] = []
     predicts: list[float] = []
     probabilities: list[float] = []
@@ -167,25 +175,28 @@ def run(dataset: str, name: str, threads: str, out: str) -> None:
     while len(fits) <= repeats:
         model = make(name, jobs, text)
         start: float = time.perf_counter()
-        model.fit(x, y)
+        table: pd.DataFrame = coded(x, dict.fromkeys(encode, "category"))
+        model.fit(table, y.map(code) if xgb else y)
         fits.append(time.perf_counter() - start)
+        # The categories fit found: one code per category on the train and test rows.
+        kinds: dict = {c: table[c].dtype for c in encode}
         start = time.perf_counter()
-        prediction = model.predict(xt)
+        prediction = names[model.predict(coded(xt, kinds))] if xgb else model.predict(coded(xt, kinds))
         predicts.append(time.perf_counter() - start)
         start = time.perf_counter()
-        model.score(xt, yt)
+        accuracy_score(yt, names[model.predict(coded(xt, kinds))]) if xgb else model.score(coded(xt, kinds), yt)
         scores.append(time.perf_counter() - start)
         if hasattr(model, "predict_proba"):
             start = time.perf_counter()
-            proba = model.predict_proba(xt)
+            proba = model.predict_proba(coded(xt, kinds))
             probabilities.append(time.perf_counter() - start)
         if hasattr(model, "decision_function"):
             start = time.perf_counter()
-            decision = model.decision_function(xt)
+            decision = model.decision_function(coded(xt, kinds))
             decisions.append(time.perf_counter() - start)
             del decision
         if len(fits) == 1:
-            repeats = int(os.environ.get("BENCH_REPEATS", 5 if fits[0] < 20 else 3 if fits[0] < 120 else 1))
+            repeats = int(os.environ.get("BENCH_REPEATS", 3 if fits[0] < 20 else 2 if fits[0] < 120 else 0))
         print(f"{dataset} {name} [{threads}] fit {fits[-1]:.3f} s, predict {predicts[-1]:.3f} s", file=sys.stderr)
     import sklearn
 
@@ -210,8 +221,8 @@ def run(dataset: str, name: str, threads: str, out: str) -> None:
         "probabilities": probabilities,
         "decisions": decisions,
         "scores": scores,
-        "accuracy": float(accuracy_score(yt, np.asarray(prediction).ravel().astype(int))),
-        "log_loss": float(log_loss(yt, proba, labels=list(range(len(classes))))) if proba is not None else None,
+        "accuracy": float(accuracy_score(yt, np.asarray(prediction).ravel())),
+        "log_loss": float(log_loss(yt, proba, labels=classes)) if proba is not None else None,
         "roc_auc": float(roc_auc_score(yt, proba[:, 1])) if proba is not None and len(classes) == 2 else None,
         "params": {k: repr(v) for k, v in model.get_params(deep=False).items()},
         "versions": {"python": sys.version.split()[0], "sklearn": sklearn.__version__},

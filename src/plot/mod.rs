@@ -18,10 +18,13 @@ pub mod error;
 pub(crate) mod heat;
 pub mod model;
 pub(crate) mod pair;
+#[doc(hidden)]
 pub mod result;
+#[doc(hidden)]
 pub mod spec;
 pub mod style;
 pub(crate) mod svg;
+pub(crate) mod swarm;
 pub(crate) mod xy;
 
 use std::{
@@ -30,7 +33,8 @@ use std::{
 };
 
 use polars::prelude::{
-    DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, PlSmallStr, SortOptions, lit, when,
+    DataFrame, DataType, Expr, IdxCa, IdxSize, IntoLazy, LazyFrame, PlSmallStr, SortOptions, lit,
+    when,
 };
 
 use crate::utils::col;
@@ -82,11 +86,18 @@ pub(crate) fn labels(
         // Only the categories with rows left (a hue whose y is all null has none), in metadata order.
         Ok(stats) => {
             let kept: std::collections::HashSet<&String> = present.iter().collect();
-            let mut labels: Vec<String> = stats.categories.iter().map(|(name, _)| name).filter(|name| kept.contains(name)).cloned().collect();
+            let mut labels: Vec<String> = stats
+                .categories
+                .iter()
+                .map(|(name, _)| name)
+                .filter(|name| kept.contains(name))
+                .cloned()
+                .collect();
             // A near-unique column keeps only its 1,000 most frequent categories: the rest
             // follow in sorted order, so their rows stay.
             if stats.categories.len() < stats.unique_count {
-                let listed: std::collections::HashSet<&String> = stats.categories.iter().map(|(name, _)| name).collect();
+                let listed: std::collections::HashSet<&String> =
+                    stats.categories.iter().map(|(name, _)| name).collect();
                 labels.extend(present.iter().filter(|p| !listed.contains(p)).cloned());
             }
             labels
@@ -176,14 +187,33 @@ pub(crate) fn rows(dataset: &Dataset, columns: &[&str]) -> LazyFrame {
         .reduce(|a, b| a.and(b));
     // -0.0 is 0.0, one group as in pandas (Polars' unique and text keep two). Polars drops a
     // `+ 0.0`, so the zero is written out.
-    let float = |c: &str| dataset.try_column_info(c).is_ok_and(|info| info.dtype.is_float());
+    let float = |c: &str| {
+        dataset
+            .try_column_info(c)
+            .is_ok_and(|info| info.dtype.is_float())
+    };
     let picked: Vec<Expr> = (names.iter())
         .map(|c| match float(c) {
-            true => when(col(*c).eq(lit(0.0))).then(lit(0.0).cast(dataset.try_column_info(c).map(|i| i.dtype.clone()).unwrap_or(DataType::Float64))).otherwise(col(*c)).alias(*c),
+            true => when(col(*c).eq(lit(0.0)))
+                .then(
+                    lit(0.0).cast(
+                        dataset
+                            .try_column_info(c)
+                            .map(|i| i.dtype.clone())
+                            .unwrap_or(DataType::Float64),
+                    ),
+                )
+                .otherwise(col(*c))
+                .alias(*c),
             false => col(*c),
         })
         .collect();
-    let rows: LazyFrame = dataset.dataframe.clone().lazy().select(picked).drop_nulls(None);
+    let rows: LazyFrame = dataset
+        .dataframe
+        .clone()
+        .lazy()
+        .select(picked)
+        .drop_nulls(None);
     match finite {
         Some(keep) => rows.filter(keep),
         None => rows,
@@ -215,7 +245,10 @@ pub(crate) fn sample(dataset: &Dataset, columns: &[&str]) -> Result<(DataFrame, 
     // The last run may be shorter than the others: its row counts too (a group of one row).
     let height: usize = rows.height();
     let picks: Vec<IdxSize> = (0..height.div_ceil(step))
-        .map(|run| (run * step + (seed.hash_one(run) % step.min(height - run * step) as u64) as usize) as IdxSize)
+        .map(|run| {
+            (run * step + (seed.hash_one(run) % step.min(height - run * step) as u64) as usize)
+                as IdxSize
+        })
         .collect();
     Ok((
         rows.take(&IdxCa::from_vec(PlSmallStr::EMPTY, picks))?,

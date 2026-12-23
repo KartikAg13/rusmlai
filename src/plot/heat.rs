@@ -1,8 +1,8 @@
 //! `heatmap` and `corrplot`: a grid of colored cells.
 
-use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit};
 #[cfg(test)]
 use polars::prelude::when;
+use polars::prelude::{DataFrame, DataType, Expr, IntoLazy, SortMultipleOptions, len, lit};
 
 use crate::utils::col;
 use crate::{
@@ -11,16 +11,15 @@ use crate::{
     error::OrFatal,
     metadata::dataset::{role::ColumnRole, stats::NumericStats},
     plot::{
-        own,
         VALUE,
         chart::{Body, Texts},
         error::PlotError,
-        f64s, labels, optional,
+        f64s, labels, optional, own,
         result::PlotResult,
         rows, slots,
         spec::{Estimator, PlotSpec},
         style::Style,
-        svg::{self, HEIGHT, Tick, WIDTH, extent},
+        svg::{self, HEIGHT, SMALL, TEXT, Tick, WIDTH, extent},
         unique,
     },
 };
@@ -380,15 +379,18 @@ impl Dataset {
     pub fn try_corrplot(&self) -> Result<Figure, PlotError> {
         // The missing stats in one parallel pass, not one column at a time below (an error
         // leaves each column to its own call, as before).
-        let _ = self.try_fill_stats();
+        let _ = self.try_fill_numeric_stats();
         let columns: Vec<String> = self
             .columns()
             .into_iter()
-            .filter(|name| self.try_numeric_stats(name).is_ok())
-            .filter(|name| self.try_role(name).is_ok_and(|role| role != ColumnRole::Identifier))
+            .filter(|name| self.is_number_column(name) && self.try_numeric_stats(name).is_ok())
+            .filter(|name| {
+                self.try_role(name)
+                    .is_ok_and(|role| role != ColumnRole::Identifier)
+            })
             .collect();
         if columns.is_empty() {
-            return Err(PlotError::EmptyResult("the numeric columns".to_string()));
+            return Err(PlotError::EmptyResult(String::new()));
         }
         let spec: PlotSpec = PlotSpec::Corrplot {
             columns: columns.clone(),
@@ -420,7 +422,14 @@ fn compute_heatmap(
     let columns: Vec<&str> = [Some(x), Some(y), value].into_iter().flatten().collect();
     let keys: Vec<Expr> = unique([x, y]).into_iter().map(col).collect();
     let agg: Expr = match value {
-        Some(value) => estimator.expr(value, dataset.try_column_info(value).ok().filter(|i| i.dtype.is_integer()).map(|i| i.dtype.is_unsigned_integer())),
+        Some(value) => estimator.expr(
+            value,
+            dataset
+                .try_column_info(value)
+                .ok()
+                .filter(|i| i.dtype.is_integer())
+                .map(|i| i.dtype.is_unsigned_integer()),
+        ),
         None => len(),
     };
     let value_name: String = own(dataset, VALUE);
@@ -456,7 +465,8 @@ fn compute_missing(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, 
     let height: usize = dataset.metadata.height;
     let size: usize = height.div_ceil(BANDS).max(1);
     let (row, band_name): (String, String) = (own(dataset, ROW), own(dataset, BAND));
-    let band: Expr = (col(row.as_str()).cast(DataType::Float64) / lit(size as f64)).cast(DataType::Int64);
+    let band: Expr =
+        (col(row.as_str()).cast(DataType::Float64) / lit(size as f64)).cast(DataType::Int64);
     let grouped: DataFrame = dataset
         .dataframe
         .clone()
@@ -466,7 +476,14 @@ fn compute_missing(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, 
         .agg(
             columns
                 .iter()
-                .map(|c| Ok(dataset.present(c)?.not().sum().cast(DataType::Float64).alias(c.as_str())))
+                .map(|c| {
+                    Ok(dataset
+                        .present(c)?
+                        .not()
+                        .sum()
+                        .cast(DataType::Float64)
+                        .alias(c.as_str()))
+                })
                 .collect::<Result<Vec<Expr>, PlotError>>()?,
         )
         .sort([band_name.as_str()], SortMultipleOptions::default())
@@ -514,16 +531,25 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
                 && stats.mean.abs() < 1e6 * stats.variance.sqrt().max(f64::MIN_POSITIVE);
             // A constant column has no correlation: NaN, as in pandas, not its rounding error
             // divided by itself (the cached variance of one value repeated is not always 0).
-            (finite && tame && dataset.try_column_info(c).ok()?.missing_count == 0)
-                .then_some((stats.mean, if stats.min == stats.max { f64::NAN } else { stats.variance }))
+            (finite && tame && dataset.try_column_info(c).ok()?.missing_count == 0).then_some((
+                stats.mean,
+                if stats.min == stats.max {
+                    f64::NAN
+                } else {
+                    stats.variance
+                },
+            ))
         })
         .collect();
     let freedom: f64 = dataset.metadata.height as f64 - 1.0;
     let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).collect();
     // Any other pair in Rust on the rows where both are finite (`pearson_of`).
     let values = |c: &str| -> Result<Vec<f64>, PlotError> {
-        let v = dataset.dataframe.column(c)?.cast(&DataType::Float64)?;
-        Ok(v.f64()?.iter().map(|v| v.filter(|v| v.is_finite()).unwrap_or(f64::NAN)).collect())
+        let v = dataset.column(c)?.cast(&DataType::Float64)?;
+        Ok(v.f64()?
+            .iter()
+            .map(|v| v.filter(|v| v.is_finite()).unwrap_or(f64::NAN))
+            .collect())
     };
     let mut slow: Vec<Option<Vec<f64>>> = vec![None; n];
     for &(i, j) in &pairs {
@@ -553,7 +579,8 @@ fn compute_corr(dataset: &Dataset, columns: &[String]) -> Result<PlotResult, Plo
                     let (a, b): (&str, &str) = (&columns[i], &columns[j]);
                     let ((mean_a, var_a), (mean_b, var_b)) = (whole[i]?, whole[j]?);
                     let d = |c: &str, mean: f64| col(c).cast(DataType::Float64) - lit(mean);
-                    let r: Expr = (d(a, mean_a) * d(b, mean_b)).sum() / lit(freedom * var_a.sqrt() * var_b.sqrt());
+                    let r: Expr = (d(a, mean_a) * d(b, mean_b)).sum()
+                        / lit(freedom * var_a.sqrt() * var_b.sqrt());
                     Some(r.alias(format!("{i},{j}")))
                 })
                 .collect::<Vec<Expr>>(),
@@ -598,9 +625,14 @@ pub(crate) fn pearson(a: &str, b: &str) -> Expr {
     };
     let constant = |c: &str| present(c).max().eq(present(c).min());
     let (da, db): (Expr, Expr) = (centered(a), centered(b));
-    let (aa, bb): (Expr, Expr) = ((da.clone() * da.clone()).sum(), (db.clone() * db.clone()).sum());
+    let (aa, bb): (Expr, Expr) = (
+        (da.clone() * da.clone()).sum(),
+        (db.clone() * db.clone()).sum(),
+    );
     let r: Expr = (da * db).sum() / (aa * bb).sqrt();
-    when(constant(a).or(constant(b))).then(lit(f64::NAN)).otherwise(r)
+    when(constant(a).or(constant(b)))
+        .then(lit(f64::NAN))
+        .otherwise(r)
 }
 
 /// [`pearson`] over the values of two columns, both finite in every row given. The cause of
@@ -636,7 +668,11 @@ pub(crate) fn near_of(values: &[f64]) -> (f64, Vec<f64>, f64) {
 /// 1e-250); gives that largest one.
 pub(crate) fn unit_of(d: &mut [f64]) -> f64 {
     let largest: f64 = d.iter().fold(f64::NAN, |m, v| m.max(v.abs()));
-    let up: f64 = if largest < 1e-250 { 2f64.powi(600) } else { 1.0 };
+    let up: f64 = if largest < 1e-250 {
+        2f64.powi(600)
+    } else {
+        1.0
+    };
     d.iter_mut().for_each(|v| *v = (*v * up) / (largest * up));
     largest
 }
@@ -672,14 +708,27 @@ pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// rounds to 0), and 2^600 for a range below 1e-250, whose mean is not a float ([0, 5e-324]).
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
-pub(crate) fn scaling() -> (fn(&Expr) -> Expr, fn(&Expr) -> Expr, fn(Expr) -> Expr, fn(Expr) -> Expr) {
+pub(crate) fn scaling() -> (
+    fn(&Expr) -> Expr,
+    fn(&Expr) -> Expr,
+    fn(Expr) -> Expr,
+    fn(Expr) -> Expr,
+) {
     fn h(f: &Expr) -> Expr {
-        let big: Expr = f.clone().max().abs().gt(lit(1e300)).or(f.clone().min().abs().gt(lit(1e300)));
+        let big: Expr = f.clone().max().abs().gt(lit(1e300)).or(f
+            .clone()
+            .min()
+            .abs()
+            .gt(lit(1e300)));
         // Above 0: a constant of 1e200 times 2^600 is inf, and inf − inf NaN (its regplot line
         // went missing); a range this small and above 0 has only tiny values.
         let range: Expr = f.clone().max() - f.clone().min();
         let tiny: Expr = range.clone().gt(lit(0.0)).and(range.lt(lit(1e-250)));
-        when(big).then(lit(0.5)).when(tiny).then(lit(2f64.powi(600))).otherwise(lit(1.0))
+        when(big)
+            .then(lit(0.5))
+            .when(tiny)
+            .then(lit(2f64.powi(600)))
+            .otherwise(lit(1.0))
     }
     fn near(f: &Expr) -> Expr {
         f.clone() * h(f) - f.clone().min() * h(f)
@@ -689,7 +738,9 @@ pub(crate) fn scaling() -> (fn(&Expr) -> Expr, fn(&Expr) -> Expr, fn(Expr) -> Ex
     }
     fn unit(d: Expr) -> Expr {
         let largest: Expr = d.clone().abs().max();
-        let up: Expr = when(largest.clone().lt(lit(1e-250))).then(lit(2f64.powi(600))).otherwise(lit(1.0));
+        let up: Expr = when(largest.clone().lt(lit(1e-250)))
+            .then(lit(2f64.powi(600)))
+            .otherwise(lit(1.0));
         (d * up.clone()) / (largest * up)
     }
     (near, h, mean, unit)
@@ -809,7 +860,7 @@ pub(crate) fn render_matrix(
             ));
             if show_values {
                 out.push_str(&format!(
-                    r##"<text x="{}" y="{}" font-family="sans-serif" font-size="11" fill="{}" text-anchor="middle">{}</text>"##,
+                    r##"<text x="{}" y="{}" font-family="sans-serif" font-size="{SMALL}" fill="{}" text-anchor="middle">{}</text>"##,
                     x + w / 2.0,
                     y + h / 2.0 + 4.0,
                     svg::text_on(&fill),
@@ -868,7 +919,7 @@ pub(crate) fn render_missing(
     };
     let theme = style.theme();
     let (card_w, card_h): (f64, f64) = style.size.unwrap_or((WIDTH, HEIGHT));
-    let (left, right): (f64, f64) = (72.0, 36.0);
+    let (left, right): (f64, f64) = (svg::LEFT, 36.0);
     let n: usize = x_labels.len().max(1);
     let cell_w: f64 = ((card_w - left - right) / n as f64).max(14.0);
     let tick: Tick = if svg::tilts(x_labels, cell_w) {
@@ -881,7 +932,7 @@ pub(crate) fn render_missing(
     } else {
         0.0
     };
-    let top: f64 = 100f64.max(92.0 + room);
+    let top: f64 = 112f64.max(104.0 + room);
     let plot_h: f64 = (card_h - top - 40.0).max(200.0);
     let width: f64 = (left + cell_w * n as f64 + right).max(card_w);
     let height: f64 = top + plot_h + 40.0;
@@ -925,7 +976,7 @@ pub(crate) fn render_missing(
         (top + plot_h, rows.to_string()),
     ] {
         out.push_str(&format!(
-            r##"<text x="{}" y="{y:.2}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="end">{label}</text>"##,
+            r##"<text x="{}" y="{y:.2}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="end">{label}</text>"##,
             left - 8.0,
             theme.tick
         ));
@@ -953,8 +1004,16 @@ mod tests {
     #[test]
     fn nan_counts_as_missing_in_both_charts() {
         // pandas: pd.DataFrame({"x": [1.0, np.nan, 3.0]}).isna().sum() == 1
-        let ds: Dataset = Dataset::new(df!("x" => [1.0, f64::NAN, 3.0], "y" => [Some(1), None, Some(2)]).unwrap(), "");
-        assert!(ds.try_missing().unwrap().svg().contains("2 of 2 columns have nulls"));
+        let ds: Dataset = Dataset::new(
+            df!("x" => [1.0, f64::NAN, 3.0], "y" => [Some(1), None, Some(2)]).unwrap(),
+            "",
+        );
+        assert!(
+            ds.try_missing()
+                .unwrap()
+                .svg()
+                .contains("2 of 2 columns have nulls")
+        );
         let matrix: String = ds.try_missing_matrix().unwrap().svg();
         assert!(matrix.contains("2 nulls in 2 of 2 columns"), "{matrix}");
     }
@@ -1013,11 +1072,17 @@ mod tests {
     fn corrplot_does_not_change_with_the_scale() {
         // corr([-s, 0, s], [0, -s, s]) is 0.5 at every s; squares of 1e200 overflow, of 1e-200 are 0.
         for s in [1.0, 1e100, 1e-100, 1e200, 1e-200] {
-            let ds: Dataset = Dataset::new(df!("a" => [-s, 0.0, s], "b" => [0.0, -s, s]).unwrap(), "");
-            let PlotResult::Matrix { grid, .. } = compute_corr(&ds, &["a", "b"].map(String::from)).unwrap() else {
+            let ds: Dataset =
+                Dataset::new(df!("a" => [-s, 0.0, s], "b" => [0.0, -s, s]).unwrap(), "");
+            let PlotResult::Matrix { grid, .. } =
+                compute_corr(&ds, &["a", "b"].map(String::from)).unwrap()
+            else {
                 unreachable!()
             };
-            assert!(grid[0][0] == 1.0 && (grid[0][1] - 0.5).abs() < 1e-15, "{s:e}: {grid:?}");
+            assert!(
+                grid[0][0] == 1.0 && (grid[0][1] - 0.5).abs() < 1e-15,
+                "{s:e}: {grid:?}"
+            );
         }
     }
 
@@ -1031,13 +1096,25 @@ mod tests {
             (vec![0.0, tiny, 2.0 * tiny], vec![tiny, 0.0, 3.0 * tiny]),
             (vec![1e-200, 3e-200, 2e-200], vec![1e200, 5e200, 2e200]),
             (vec![1e308; 300], (0..300).map(f64::from).collect()),
-            ((0..300).map(|i| if i % 2 == 0 { 1e308 } else { 9e307 }).collect(), (0..300).map(f64::from).collect()),
+            (
+                (0..300)
+                    .map(|i| if i % 2 == 0 { 1e308 } else { 9e307 })
+                    .collect(),
+                (0..300).map(f64::from).collect(),
+            ),
         ];
         for (a, b) in cases {
             let frame: DataFrame = df!("a" => &a, "b" => &b).unwrap();
-            let r: DataFrame = frame.lazy().select([pearson("a", "b").alias("r")]).collect().unwrap();
+            let r: DataFrame = frame
+                .lazy()
+                .select([pearson("a", "b").alias("r")])
+                .collect()
+                .unwrap();
             let (want, got): (f64, f64) = (f64s(&r, "r").unwrap()[0], pearson_of(&a, &b));
-            assert!(want.is_nan() && got.is_nan() || (want - got).abs() < 1e-12, "{a:?}: {want} vs {got}");
+            assert!(
+                want.is_nan() && got.is_nan() || (want - got).abs() < 1e-12,
+                "{a:?}: {want} vs {got}"
+            );
         }
     }
 
@@ -1048,12 +1125,18 @@ mod tests {
         let x: Vec<f64> = (0..18).map(f64::from).collect();
         let frame: DataFrame = df!("x" => &x, "c" => vec![2903.9257737729326; 18]).unwrap();
         let ds: Dataset = Dataset::new(frame.clone(), "");
-        let PlotResult::Matrix { grid, .. } = compute_corr(&ds, &["x", "c"].map(String::from)).unwrap() else {
+        let PlotResult::Matrix { grid, .. } =
+            compute_corr(&ds, &["x", "c"].map(String::from)).unwrap()
+        else {
             unreachable!()
         };
         assert!(grid[0][1].is_nan() && grid[1][1].is_nan(), "{grid:?}");
         assert!((grid[0][0] - 1.0).abs() < 1e-12);
-        let r: DataFrame = frame.lazy().select([pearson("x", "c").alias("r")]).collect().unwrap();
+        let r: DataFrame = frame
+            .lazy()
+            .select([pearson("x", "c").alias("r")])
+            .collect()
+            .unwrap();
         assert!(f64s(&r, "r").unwrap()[0].is_nan());
     }
 

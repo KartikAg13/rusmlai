@@ -2,97 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Getting started | rusmlai</title>
   <meta name="description" content="Install rusmlai, write a first program, and see what happens when it runs.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/index.html">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Getting started | rusmlai">
   <meta property="og:description" content="Install rusmlai, write a first program, and see what happens when it runs.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/index.html">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/index.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/index.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Getting started, a chapter of the rusmlai guide">
+  <meta property="og:image:alt" content="Getting started, a page of the rusmlai guide">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Getting started | rusmlai">
-  <meta name="twitter:description" content="Install rusmlai, write a first program, and see what happens when it runs.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/index.png">
-  <meta name="twitter:image:alt" content="Getting started, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="../style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../dots.js" defer></script>
   <script src="../site.js" defer></script>
 </head>
-<body style="--chapter: var(--c3)">
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="doc">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="../index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="index.html" aria-current="page">Guide</a></li>
-            <li><a href="notebooks.html">Notebooks</a></li>
-            <li><a href="data.html">Data</a></li>
-            <li><a href="charts.html">Charts</a></li>
-            <li><a href="preprocessing.html">Preprocessing</a></li>
-            <li><a href="models.html">Models</a></li>
-            <li><a href="selection.html">Model selection</a></li>
-            <li><a href="names.html">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html" aria-current="page">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <div class="docs">
-    <nav class="rail" aria-label="Guide chapters">
-      <h2>Guide</h2>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
       <ul>
-        <li><a href="index.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Getting started</a></li>
+        <li><a href="index.html" aria-current="page">Getting started</a></li>
         <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
         <li><a href="data.html">Loading data</a></li>
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
         <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
         <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
         <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html" aria-current="page">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 01 · Getting started</p>
-      <h1>Getting started</h1>
-      <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">From an empty folder to cached column stats, a first chart and a first model. Every example has a pandas / scikit-learn / seaborn version: switch with the Rust | Python tabs.</p>
+      <header class="chapter">
+        <h1>Getting started</h1>
+        <p id="chapter-lead" class="intro">From an empty folder to cached column stats, a first chart and a first model. Every example has a pandas / scikit-learn / seaborn version: switch with the Rust | Python tabs.</p>
+        <canvas class="glyph" data-shape="sheet" aria-hidden="true"></canvas>
+      </header>
 
 <section class="doc-section" aria-labelledby="install">
 <h2 id="install">Install</h2>
@@ -179,6 +205,22 @@ print(f"XGBoost R²: {xgb.score(X, y):.4f}")</code></pre>
 <p>Run either one with <code>cargo run</code>.</p>
 </section>
 
+<section class="doc-section" aria-labelledby="release-build">
+<h2 id="release-build">The fastest build</h2>
+
+<p>For real work, turn on link-time optimization (LTO). The compiler then optimizes your code, rusmlai and Polars together as one program. Add this to your project's <code>Cargo.toml</code> (in a workspace, the top one):</p>
+<pre><code class="toml">[profile.release]
+lto = "fat"
+codegen-units = 1</code></pre>
+<p>Then run the release build:</p>
+<pre><code class="bash">cargo run --release</code></pre>
+<ul>
+<li>The program runs faster. The build takes longer and needs more memory, each time you change something, so keep plain <code>cargo run</code> while you write code.</li>
+<li>If the build runs out of memory, <code>lto = "thin"</code> needs less and keeps most of the speed.</li>
+<li>Cargo reads these settings only from your own project, never from a library, so rusmlai can't turn them on for you.</li>
+</ul>
+</section>
+
 <section class="doc-section" aria-labelledby="what-happens">
 <h2 id="what-happens">What happens when it runs</h2>
 
@@ -188,6 +230,7 @@ print(f"XGBoost R²: {xgb.score(X, y):.4f}")</code></pre>
 <li><code>head</code>, <code>info</code> and <code>describe</code> print tables from those stats.</li>
 <li>Each chart saves itself as a PNG in <code>metadata/plots/</code> and prints its path. In a notebook it shows in the cell instead.</li>
 <li>The second run loads <code>metadata/train.json</code> and skips the stats. If the CSV changes, its size or change time does too, and the stats are computed again.</li>
+<li>Train a model on the CSV, and the run goes into the <a href="models.html#journal">training journal</a>, a page with the settings, scores and loss curve of every model you tried.</li>
 </ol>
 <p>After one run, the project folder holds:</p>
 <pre><code class="text">first-look/
@@ -196,7 +239,7 @@ print(f"XGBoost R²: {xgb.score(X, y):.4f}")</code></pre>
 ├── train.csv
 └── metadata/
     ├── train.json              column stats and roles
-    ├── train.plots.jsonl       the numbers behind each chart
+    ├── train.plots.jsonl       the numbers behind the histogram
     └── plots/
         ├── Students per course.png
         └── Exam scores.png</code></pre>
@@ -222,7 +265,7 @@ try:
     print(f"median {scores.median()}, IQR {scores.quantile(0.75) - scores.quantile(0.25)}")
 except KeyError as error:
     print(error, file=sys.stderr)</code></pre>
-<p>Each module has its own error type (<code>DatasetError</code>, <code>PlotError</code>, <code>PreprocessError</code>, <code>ModelError</code>, <code>SplitError</code>). A function that mixes them can return <code>Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt;</code>.</p>
+<p>Each module has its own error type (<code>DatasetError</code>, <code>MetadataError</code>, <code>SplitError</code>, <code>PlotError</code>, <code>PreprocessError</code>, <code>ModelError</code>). A function that mixes them can return <code>Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt;</code>.</p>
 <p>Warnings (a column left out of a fit, a cache file that could not be written) go to stderr once per run:</p>
 <pre><code class="rust">set_warnings(false);         // silence stderr warnings
 let seen = take_warnings();  // drain buffered warning messages</code></pre>
@@ -231,6 +274,7 @@ let seen = take_warnings();  // drain buffered warning messages</code></pre>
 warnings.simplefilter("ignore")                       # silence warnings
 with warnings.catch_warnings(record=True) as seen:    # collect warnings instead
     warnings.simplefilter("always")</code></pre>
+<p>The environment variable <code>RUSMLAI_WARNINGS=off</code> silences them without a change to the code.</p>
 </section>
 
       <nav class="pager" aria-label="Pages">
@@ -239,16 +283,21 @@ with warnings.catch_warnings(record=True) as seen:    # collect warnings instead
     </main>
   </div>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="index.html">Guide</a>
-      <a href="data.html">Data</a>
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
       <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
       <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
       <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="versions.html">Versions</a>
     </nav>
   </footer>
 </body>

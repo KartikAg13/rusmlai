@@ -13,14 +13,16 @@ fn table() -> Dataset {
     let x: Vec<f64> = (0..100).map(|i| f64::from((i * 37) % 23)).collect();
     let y: Vec<f64> = x.iter().map(|v| 2.0 * v + 1.0).collect();
     Dataset::new(
-        df!("row" => (0..100i64).collect::<Vec<_>>(), "same" => [7i64; 100], "x" => x, "y" => y).unwrap(),
+        df!("row" => (0..100i64).collect::<Vec<_>>(), "same" => [7i64; 100], "x" => x, "y" => y)
+            .unwrap(),
         "",
     )
 }
 
 /// A fresh folder of its own under the system temp folder.
 fn folder(name: &str) -> PathBuf {
-    let dir: PathBuf = std::env::temp_dir().join(format!("rusmlai-roles-{name}-{}", std::process::id()));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("rusmlai-roles-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -51,7 +53,10 @@ fn fit_leaves_out_identifiers_and_constants_unless_told_otherwise() {
     assert!(scores.iter().all(|s| (s - 1.0).abs() < 1e-9), "{scores:?}");
     let mut search = GridSearchCV::new(Ridge::new()).param_grid("alpha", [0.1, 1.0]);
     search.fit(&ds, "y");
-    assert_eq!(search.best_estimator_.as_ref().unwrap().feature_names_in_, ["x"]);
+    assert_eq!(
+        search.best_estimator_.as_ref().unwrap().feature_names_in_,
+        ["x"]
+    );
 
     // A role set by hand puts the column back.
     ds.set_role("row", ColumnRole::Feature);
@@ -76,28 +81,48 @@ fn to_csv_writes_the_stats_so_the_next_read_computes_nothing() {
     assert!(stats.is_file() && dir.join("metadata/clean.plots.jsonl").is_file());
     assert_eq!(ds.metadata.filepath.as_deref(), Some(path.as_os_str()));
     // Models of the dataset now cache next to the new file.
-    assert_eq!(ModelCache::of(&ds).unwrap().path, dir.join("metadata/clean.models.jsonl"));
+    assert_eq!(
+        ModelCache::of(&ds).unwrap().path,
+        dir.join("metadata/clean.models.jsonl")
+    );
 
     let written: SystemTime = fs::metadata(&stats).unwrap().modified().unwrap();
     let back: Dataset = read_csv(&path);
-    assert_eq!(fs::metadata(&stats).unwrap().modified().unwrap(), written, "read, not computed again");
+    assert_eq!(
+        fs::metadata(&stats).unwrap().modified().unwrap(),
+        written,
+        "read, not computed again"
+    );
     assert_eq!(back.shape(), ds.shape());
     assert_eq!(back.columns(), ds.columns());
     assert_eq!(back.try_numeric_stats("cgpa").unwrap().median, 7.4);
-    assert_eq!(back.role("age"), ColumnRole::Identifier, "a role set by hand is kept");
+    assert_eq!(
+        back.role("age"),
+        ColumnRole::Identifier,
+        "a role set by hand is kept"
+    );
     assert_eq!(back.role("id"), ColumnRole::Identifier);
 
     // A chart of the saved dataset goes into its new chart cache.
     ds.hist("cgpa", "", 10).svg();
-    assert_eq!(fs::read_to_string(dir.join("metadata/clean.plots.jsonl")).unwrap().lines().count(), 2);
+    assert_eq!(
+        fs::read_to_string(dir.join("metadata/clean.plots.jsonl"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn to_csv_keeps_no_stats_for_a_column_that_reads_back_as_another_type() {
     let dir: PathBuf = folder("types");
-    let day: Column = Column::new("day".into(), [19_000i32, 19_001, 19_000]).cast(&DataType::Date).unwrap();
-    let frame: DataFrame = DataFrame::new(3, vec![day, Column::new("n".into(), [1i64, 2, 3])]).unwrap();
+    let day: Column = Column::new("day".into(), [19_000i32, 19_001, 19_000])
+        .cast(&DataType::Date)
+        .unwrap();
+    let frame: DataFrame =
+        DataFrame::new(3, vec![day, Column::new("n".into(), [1i64, 2, 3])]).unwrap();
     let mut ds: Dataset = Dataset::new(frame, "");
     assert_eq!(ds.role("day"), ColumnRole::Datetime);
     let path: PathBuf = dir.join("days.csv");
@@ -110,7 +135,21 @@ fn to_csv_keeps_no_stats_for_a_column_that_reads_back_as_another_type() {
     assert_eq!(dto["columns"]["day"]["dtype"], "String");
     assert!(!dto["columns"]["n"]["stats"].is_null());
     let back: Dataset = read_csv(&path);
-    assert_eq!(back.try_categorical_stats("day").unwrap().mode, "2022-01-08");
+    assert_eq!(
+        back.try_categorical_stats("day").unwrap().mode,
+        "2022-01-08"
+    );
     assert_eq!(back.role("day"), ColumnRole::Datetime);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_role_set_by_hand_survives_to_csv_and_a_rename_after_read_csv() {
+    let dir: PathBuf = folder("chosen");
+    let mut ds: Dataset = table();
+    ds.set_role("x", ColumnRole::Feature);
+    let path: PathBuf = dir.join("t.csv");
+    ds.to_csv(&path);
+    let back: Dataset = read_csv(&path).rename(&[("x", "id")]);
+    assert_eq!(back.role("id"), ColumnRole::Feature);
 }

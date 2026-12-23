@@ -7,7 +7,8 @@
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    ChunkApply, Column, DataType, Expr, Field, Float64Chunked, IntoColumn, IntoSeries, Schema, lit, when,
+    ChunkApply, Column, DataType, Expr, Field, Float64Chunked, IntoColumn, IntoSeries, Schema, lit,
+    when,
 };
 
 use crate::{
@@ -35,7 +36,9 @@ fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
     let mut out: Vec<f64> = match step.is_finite() {
         true => (0..num).map(|i| i as f64 * step + start).collect(),
         // `stop - start` past the largest float: each point as a mix of the two ends.
-        false => (0..num).map(|i| lerp(start, stop, i as f64 / (num - 1) as f64)).collect(),
+        false => (0..num)
+            .map(|i| lerp(start, stop, i as f64 / (num - 1) as f64))
+            .collect(),
     };
     out[num - 1] = stop;
     out
@@ -47,7 +50,11 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
     if !diff.is_finite() {
         return a * (1.0 - t) + b * t; // b - a past the largest float
     }
-    if t >= 0.5 { b - diff * (1.0 - t) } else { a + diff * t }
+    if t >= 0.5 {
+        b - diff * (1.0 - t)
+    } else {
+        a + diff * t
+    }
 }
 
 /// numpy's `percentile(sorted, q)` for `q` in percent, with `method` `"linear"`,
@@ -76,11 +83,19 @@ pub(crate) fn percentile(sorted: &[f64], q: f64, method: &str) -> f64 {
 }
 
 /// A column's values as `f64` (at `rows`, else all), nulls and NaN left out.
-fn values(dataset: &Dataset, name: &str, rows: Option<&[usize]>) -> Result<Vec<f64>, PreprocessError> {
+fn values(
+    dataset: &Dataset,
+    name: &str,
+    rows: Option<&[usize]>,
+) -> Result<Vec<f64>, PreprocessError> {
     let column = dataset.column(name)?.strict_cast(&DataType::Float64)?; // "abc" fails, "1" reads as 1, as in scikit-learn
     let column = column.f64()?;
     Ok(match rows {
-        Some(rows) => rows.iter().filter_map(|r| column.get(*r)).filter(|v| !v.is_nan()).collect(),
+        Some(rows) => rows
+            .iter()
+            .filter_map(|r| column.get(*r))
+            .filter(|v| !v.is_nan())
+            .collect(),
         None => column.iter().flatten().filter(|v| !v.is_nan()).collect(),
     })
 }
@@ -210,7 +225,12 @@ impl KBinsDiscretizer {
     /// Default `Some(200_000)`.
     #[track_caller]
     pub fn subsample(mut self, subsample: Option<usize>) -> Self {
-        check(subsample != Some(0), "subsample", 0, "1 row or more, or None");
+        check(
+            subsample != Some(0),
+            "subsample",
+            0,
+            "1 row or more, or None",
+        );
         self.subsample = subsample;
         self
     }
@@ -226,13 +246,19 @@ impl KBinsDiscretizer {
     /// The edges of one column.
     fn edges(&self, name: &str, values: Vec<f64>) -> Result<Vec<f64>, PreprocessError> {
         // k-means sums in row order, like scikit-learn; the quantiles need the sorted values.
-        let unsorted: Vec<f64> = if self.strategy == "kmeans" { values.clone() } else { Vec::new() };
+        let unsorted: Vec<f64> = if self.strategy == "kmeans" {
+            values.clone()
+        } else {
+            Vec::new()
+        };
         let sorted: Vec<f64> = sorted(values);
         let (Some(&min), Some(&max)) = (sorted.first(), sorted.last()) else {
             return Ok(vec![f64::NEG_INFINITY, f64::INFINITY]);
         };
         if min == max {
-            warn(format_args!("column '{name}' is constant and is replaced with 0"));
+            warn(format_args!(
+                "column '{name}' is constant and is replaced with 0"
+            ));
             return Ok(vec![f64::NEG_INFINITY, f64::INFINITY]);
         }
         let k: usize = self.n_bins;
@@ -241,7 +267,10 @@ impl KBinsDiscretizer {
             return Err(PreprocessError::InvalidOption {
                 option: "n_bins",
                 value: k.to_string(),
-                expected: format!("at most the {} rows of column '{name}' with strategy \"kmeans\"", sorted.len()),
+                expected: format!(
+                    "at most the {} rows of column '{name}' with strategy \"kmeans\"",
+                    sorted.len()
+                ),
             });
         }
         let edges: Vec<f64> = match self.strategy.as_str() {
@@ -306,10 +335,21 @@ fn pairwise_sum(x: &[f64]) -> f64 {
 /// the centers move less than 1e-4 of the variance. Returns the sorted centers.
 /// Bin edges read back from JSON, where serde_json wrote the -inf and inf of a constant
 /// column as `null`: a first `null` is -inf, any other inf (edges sort, so NaN never is one).
-fn infinite_ends<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, Vec<f64>>, D::Error> {
+fn infinite_ends<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<IndexMap<String, Vec<f64>>, D::Error> {
     let map: IndexMap<String, Vec<Option<f64>>> = serde::Deserialize::deserialize(d)?;
-    let end = |(i, v): (usize, Option<f64>)| v.unwrap_or(if i == 0 { f64::NEG_INFINITY } else { f64::INFINITY });
-    Ok(map.into_iter().map(|(k, edges)| (k, edges.into_iter().enumerate().map(end).collect())).collect())
+    let end = |(i, v): (usize, Option<f64>)| {
+        v.unwrap_or(if i == 0 {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        })
+    };
+    Ok(map
+        .into_iter()
+        .map(|(k, edges)| (k, edges.into_iter().enumerate().map(end).collect()))
+        .collect())
 }
 
 fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
@@ -319,16 +359,26 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
     if largest.is_finite() && (largest > 1e100 || (largest > 0.0 && largest < 1e-100)) {
         let unit: f64 = 2f64.powi(largest.log2().floor() as i32);
         let scaled: Vec<f64> = values.iter().map(|v| v / unit).collect();
-        return kmeans_1d(&scaled, k).into_iter().map(|c| c * unit).collect();
+        return kmeans_1d(&scaled, k)
+            .into_iter()
+            .map(|c| c * unit)
+            .collect();
     }
     let n: usize = values.len();
-    let (min, max) = values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    let (min, max) = values
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(*v), hi.max(*v))
+        });
     let mean: f64 = pairwise_sum(values) / n as f64;
     let x: Vec<f64> = values.iter().map(|v| v - mean).collect();
     let squares: Vec<f64> = x.iter().map(|v| v * v).collect();
     let tol: f64 = pairwise_sum(&squares) / n as f64 * 1e-4;
     let uniform: Vec<f64> = linspace(min, max, k + 1);
-    let mut centers: Vec<f64> = uniform.windows(2).map(|w| (w[0] + w[1]) * 0.5 - mean).collect();
+    let mut centers: Vec<f64> = uniform
+        .windows(2)
+        .map(|w| (w[0] + w[1]) * 0.5 - mean)
+        .collect();
     let mut last: Vec<usize> = Vec::new();
     let mut labels: Vec<usize> = vec![0; n];
     for _ in 0..300 {
@@ -358,7 +408,8 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
             // first row 3%), and on [2, 1, 9, 0, 3]; an exact copy of its select would match all.
             order.sort_by(|a, b| far(b).total_cmp(&far(a)).then(b.cmp(a)));
             for (&j, &i) in empty.iter().zip(&order) {
-                (sums[labels[i]], counts[labels[i]]) = (sums[labels[i]] - x[i], counts[labels[i]] - 1);
+                (sums[labels[i]], counts[labels[i]]) =
+                    (sums[labels[i]] - x[i], counts[labels[i]] - 1);
                 (sums[j], counts[j]) = (x[i], 1);
             }
         }
@@ -381,6 +432,10 @@ fn kmeans_1d(values: &[f64], k: usize) -> Vec<f64> {
 }
 
 impl Transform for KBinsDiscretizer {
+    fn reads_stats(&self) -> bool {
+        false
+    }
+
     fn reads_numbers(&self) -> bool {
         true
     }
@@ -397,7 +452,9 @@ impl Transform for KBinsDiscretizer {
             // One draw of rows for every column, with replacement, as `resample` makes it.
             let rows: Option<Vec<usize>> = this.subsample.filter(|s| n > *s).map(|s| {
                 let mut rng: Mt19937 = Mt19937::new(this.random_state);
-                (0..s).map(|_| rng.interval((n - 1) as u64) as usize).collect()
+                (0..s)
+                    .map(|_| rng.interval((n - 1) as u64) as usize)
+                    .collect()
             });
             this.bin_edges_.clear();
             this.n_bins_.clear();
@@ -410,7 +467,9 @@ impl Transform for KBinsDiscretizer {
                     return Err(PreprocessError::InvalidOption {
                         option: "encode",
                         value: this.encode.clone(),
-                        expected: format!("\"ordinal\" or fewer bins: every bin of column '{name}' is narrower than 1e-8"),
+                        expected: format!(
+                            "\"ordinal\" or fewer bins: every bin of column '{name}' is narrower than 1e-8"
+                        ),
                     });
                 }
                 this.n_bins_.insert(name.clone(), edges.len() - 1);
@@ -423,10 +482,13 @@ impl Transform for KBinsDiscretizer {
     fn exprs(&self, inputs: &Exprs) -> Result<Exprs, PreprocessError> {
         let mut out: Exprs = IndexMap::new();
         for (name, expr) in inputs {
-            let edges: &Vec<f64> = self.bin_edges_.get(name).ok_or_else(|| PreprocessError::NotFitted {
-                transformer: "KBinsDiscretizer",
-                column: name.clone(),
-            })?;
+            let edges: &Vec<f64> =
+                self.bin_edges_
+                    .get(name)
+                    .ok_or_else(|| PreprocessError::NotFitted {
+                        transformer: "KBinsDiscretizer",
+                        column: name.clone(),
+                    })?;
             let x: Expr = expr.clone().strict_cast(DataType::Float64);
             // The number of inner edges at or below x: numpy's searchsorted(side="right").
             // A column whose bins were all narrower than 1e-8 keeps one edge and no inner
@@ -437,7 +499,9 @@ impl Transform for KBinsDiscretizer {
             });
             // A missing value (null or NaN) stays missing, never bin 0 or the last bin.
             let missing: Expr = x.clone().is_null().or(x.clone().is_nan());
-            let bin: Expr = when(missing).then(lit(polars::prelude::NULL).cast(DataType::Float64)).otherwise(bin);
+            let bin: Expr = when(missing)
+                .then(lit(polars::prelude::NULL).cast(DataType::Float64))
+                .otherwise(bin);
             if self.encode == "ordinal" {
                 out.insert(name.clone(), bin);
                 continue;
@@ -539,7 +603,11 @@ fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
     let y: f64 = slope * run + fp[j];
     if y.is_nan() {
         let y: f64 = slope * (x - xp[j + 1]) + fp[j + 1];
-        if y.is_nan() && fp[j] == fp[j + 1] { fp[j] } else { y }
+        if y.is_nan() && fp[j] == fp[j + 1] {
+            fp[j]
+        } else {
+            y
+        }
     } else {
         y
     }
@@ -573,7 +641,8 @@ impl QuantileTransformer {
     /// `"uniform"` (the default) or `"normal"`.
     #[track_caller]
     pub fn output_distribution(mut self, distribution: &str) -> Self {
-        self.output_distribution = one_of("output_distribution", distribution, &["uniform", "normal"]).or_fatal();
+        self.output_distribution =
+            one_of("output_distribution", distribution, &["uniform", "normal"]).or_fatal();
         self
     }
 
@@ -581,7 +650,12 @@ impl QuantileTransformer {
     /// Default `Some(10_000)`.
     #[track_caller]
     pub fn subsample(mut self, subsample: Option<usize>) -> Self {
-        check(subsample.is_none_or(|s| s >= 1), "subsample", 0, "1 row or more, or None");
+        check(
+            subsample.is_none_or(|s| s >= 1),
+            "subsample",
+            0,
+            "1 row or more, or None",
+        );
         self.subsample = subsample;
         self
     }
@@ -596,7 +670,12 @@ impl QuantileTransformer {
 
     /// One value of one column, scikit-learn's `_transform_col` forward. `reversed` and `back`
     /// are the negated quantiles and references, last first, made once per column.
-    fn map(x: f64, (quantiles, references): (&[f64], &[f64]), (reversed, back): (&[f64], &[f64]), normal: bool) -> f64 {
+    fn map(
+        x: f64,
+        (quantiles, references): (&[f64], &[f64]),
+        (reversed, back): (&[f64], &[f64]),
+        normal: bool,
+    ) -> f64 {
         if x.is_nan() || quantiles.is_empty() {
             return f64::NAN;
         }
@@ -615,7 +694,10 @@ impl QuantileTransformer {
         }
         if normal {
             let spacing: f64 = f64::EPSILON; // numpy's spacing(1)
-            let (min, max) = (normal_ppf(BOUNDS_THRESHOLD - spacing), normal_ppf(1.0 - (BOUNDS_THRESHOLD - spacing)));
+            let (min, max) = (
+                normal_ppf(BOUNDS_THRESHOLD - spacing),
+                normal_ppf(1.0 - (BOUNDS_THRESHOLD - spacing)),
+            );
             y = normal_ppf(y).clamp(min, max);
         }
         y
@@ -623,6 +705,10 @@ impl QuantileTransformer {
 }
 
 impl Transform for QuantileTransformer {
+    fn reads_stats(&self) -> bool {
+        false
+    }
+
     fn reads_numbers(&self) -> bool {
         true
     }
@@ -660,11 +746,16 @@ impl Transform for QuantileTransformer {
                 // scikit-learn warns and keeps NaN quantiles, so the column maps to NaN. Here no
                 // quantiles, because a saved NaN would read back as null.
                 if sorted.is_empty() {
-                    crate::error::warn(format!("QuantileTransformer: column `{name}` has no number; it maps to NaN"));
+                    crate::error::warn(format!(
+                        "QuantileTransformer: column `{name}` has no number; it maps to NaN"
+                    ));
                 }
                 let quantiles: Vec<f64> = match sorted.is_empty() {
                     true => Vec::new(),
-                    false => levels.iter().map(|q| percentile(&sorted, *q, "linear")).collect(),
+                    false => levels
+                        .iter()
+                        .map(|q| percentile(&sorted, *q, "linear"))
+                        .collect(),
                 };
                 this.quantiles_.insert(name, quantiles);
             }
@@ -677,16 +768,21 @@ impl Transform for QuantileTransformer {
         inputs
             .iter()
             .map(|(name, expr)| {
-                let quantiles: Vec<f64> = self.quantiles_.get(name).cloned().ok_or_else(|| PreprocessError::NotFitted {
-                    transformer: "QuantileTransformer",
-                    column: name.clone(),
+                let quantiles: Vec<f64> = self.quantiles_.get(name).cloned().ok_or_else(|| {
+                    PreprocessError::NotFitted {
+                        transformer: "QuantileTransformer",
+                        column: name.clone(),
+                    }
                 })?;
                 let references: Vec<f64> = self.references_.clone();
                 let reversed: Vec<f64> = quantiles.iter().rev().map(|q| -q).collect();
                 let back: Vec<f64> = references.iter().rev().map(|r| -r).collect();
                 let mapped: Expr = expr.clone().strict_cast(DataType::Float64).map(
                     move |column: Column| {
-                        let (ends, mirrored) = ((&quantiles[..], &references[..]), (&reversed[..], &back[..]));
+                        let (ends, mirrored) = (
+                            (&quantiles[..], &references[..]),
+                            (&reversed[..], &back[..]),
+                        );
                         let values: Float64Chunked = column
                             .f64()?
                             .apply_values(|x| QuantileTransformer::map(x, ends, mirrored, normal));
@@ -710,32 +806,73 @@ mod tests {
         let mut json: serde_json::Value = serde_json::to_value(KBinsDiscretizer::new()).unwrap();
         json["random_state"] = (1u64 << 32).into();
         let mut bins: KBinsDiscretizer = serde_json::from_value(json).unwrap();
-        assert!(bins.try_fit(&ds).unwrap_err().to_string().contains("4294967295"));
+        assert!(
+            bins.try_fit(&ds)
+                .unwrap_err()
+                .to_string()
+                .contains("4294967295")
+        );
         let mut json: serde_json::Value = serde_json::to_value(QuantileTransformer::new()).unwrap();
         json["random_state"] = (1u64 << 32).into();
         let mut quantiles: QuantileTransformer = serde_json::from_value(json).unwrap();
-        assert!(quantiles.try_fit(&ds).is_err());
+        assert!(quantiles.try_fit(&ds).is_err_and(|e| {
+            format!("{e:?}").starts_with(r#"InvalidOption { option: "random_state""#)
+        }));
     }
 
     #[test]
     fn number_text_bins_like_numbers_and_other_text_fails() {
         // scikit-learn reads ["1", "2", "10"] as numbers and raises on "abc".
         let text = |v: [&str; 3]| Dataset::new(polars::df!("x" => v).unwrap(), "");
-        let codes = |out: Dataset| -> Vec<Option<f64>> { out.dataframe.column("x").unwrap().f64().unwrap().iter().collect() };
+        let codes = |out: Dataset| -> Vec<Option<f64>> {
+            out.dataframe
+                .column("x")
+                .unwrap()
+                .f64()
+                .unwrap()
+                .iter()
+                .collect()
+        };
         let ordinal = || KBinsDiscretizer::new().n_bins(2).encode("ordinal");
-        assert_eq!(codes(ordinal().try_fit_transform(&text(["1", "2", "10"])).unwrap()), [Some(0.0), Some(1.0), Some(1.0)]);
-        assert!(ordinal().try_fit_transform(&text(["1", "abc", "10"])).is_err());
-        assert!(QuantileTransformer::new().n_quantiles(3).try_fit_transform(&text(["1", "abc", "10"])).is_err());
+        assert_eq!(
+            codes(
+                ordinal()
+                    .try_fit_transform(&text(["1", "2", "10"]))
+                    .unwrap()
+            ),
+            [Some(0.0), Some(1.0), Some(1.0)]
+        );
+        assert!(
+            ordinal()
+                .try_fit_transform(&text(["1", "abc", "10"]))
+                .is_err_and(
+                    |e| format!("{e:?}").starts_with(r#"Dataset(ColumnNotNumeric { column: "x""#)
+                )
+        );
+        assert!(
+            QuantileTransformer::new()
+                .n_quantiles(3)
+                .try_fit_transform(&text(["1", "abc", "10"]))
+                .is_err_and(
+                    |e| format!("{e:?}").starts_with(r#"Dataset(ColumnNotNumeric { column: "x""#)
+                )
+        );
         // NaN stays missing, like a null, never a bin.
         let ds: Dataset = Dataset::new(polars::df!("x" => [1.0, 2.0, f64::NAN, 10.0]).unwrap(), "");
-        assert_eq!(codes(ordinal().try_fit_transform(&ds).unwrap()), [Some(0.0), Some(1.0), None, Some(1.0)]);
+        assert_eq!(
+            codes(ordinal().try_fit_transform(&ds).unwrap()),
+            [Some(0.0), Some(1.0), None, Some(1.0)]
+        );
     }
 
     #[test]
     fn a_column_with_no_number_maps_to_nan_and_the_others_still_fit() {
         // scikit-learn: QuantileTransformer(n_quantiles=2) on x = [nan, nan], y = [1, 3] warns
         // and gives [[nan, 0], [nan, 1]]; a new x of 0.5 is NaN too.
-        let ds: Dataset = Dataset::new(polars::df!("x" => [f64::NAN, f64::NAN], "y" => [1.0, 3.0]).unwrap(), "");
+        let ds: Dataset = Dataset::new(
+            polars::df!("x" => [f64::NAN, f64::NAN], "y" => [1.0, 3.0]).unwrap(),
+            "",
+        );
         let mut q: QuantileTransformer = QuantileTransformer::new().n_quantiles(2);
         let out: Dataset = q.try_fit_transform(&ds).unwrap();
         assert_eq!(out.to_list("y"), [0.0, 1.0]);
@@ -744,7 +881,8 @@ mod tests {
         let out: Dataset = q.try_transform(&new).unwrap();
         assert!(out.to_list("x")[0].is_nan() && out.to_list("y") == [0.5]);
         // A saved transformer reads back and maps the same.
-        let back: QuantileTransformer = serde_json::from_value(serde_json::to_value(&q).unwrap()).unwrap();
+        let back: QuantileTransformer =
+            serde_json::from_value(serde_json::to_value(&q).unwrap()).unwrap();
         let out: Dataset = back.try_transform(&new).unwrap();
         assert!(out.to_list("x")[0].is_nan() && out.to_list("y") == [0.5]);
     }
@@ -754,58 +892,198 @@ mod tests {
         let x: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 10.0];
         // np.percentile(x, [0, 20, 40, 60, 80, 100], method=...)
         let levels: Vec<f64> = linspace(0.0, 100.0, 6);
-        let got = |m: &str| levels.iter().map(|q| percentile(&x, *q, m)).collect::<Vec<f64>>();
-        assert_eq!(got("averaged_inverted_cdf"), [1.0, 1.5, 2.5, 3.5, 7.0, 10.0]);
+        let got = |m: &str| {
+            levels
+                .iter()
+                .map(|q| percentile(&x, *q, m))
+                .collect::<Vec<f64>>()
+        };
+        assert_eq!(
+            got("averaged_inverted_cdf"),
+            [1.0, 1.5, 2.5, 3.5, 7.0, 10.0]
+        );
         assert_eq!(got("inverted_cdf"), [1.0, 1.0, 2.0, 3.0, 4.0, 10.0]);
         assert_eq!(got("linear"), [1.0, 1.8, 2.6, 3.4, 5.200000000000001, 10.0]);
     }
     /// The rows of `analysis/2026-11-18/new-features/binning-parity.py`: skewed, with ties.
     fn rows() -> Dataset {
         let n: usize = 3000;
-        let a: Vec<f64> = (0..n).map(|i| ((i * 37) % 1009) as f64 / 7.0 + (((i * 11) % 13) as f64).powi(2)).collect();
-        let b: Vec<f64> = (0..n).map(|i| (((i * 53) % 211) as f64 / 10.0 * 10.0).round() / 10.0).collect();
+        let a: Vec<f64> = (0..n)
+            .map(|i| ((i * 37) % 1009) as f64 / 7.0 + (((i * 11) % 13) as f64).powi(2))
+            .collect();
+        let b: Vec<f64> = (0..n)
+            .map(|i| (((i * 53) % 211) as f64 / 10.0 * 10.0).round() / 10.0)
+            .collect();
         Dataset::new(polars::df!("a" => a, "b" => b).unwrap(), "")
     }
 
     fn close(got: &[f64], want: &[f64], eps: f64) {
-        assert!(got.len() == want.len() && got.iter().zip(want).all(|(g, w)| g == w || (g - w).abs() < eps), "{got:?}\nwant {want:?}");
+        assert!(
+            got.len() == want.len()
+                && got
+                    .iter()
+                    .zip(want)
+                    .all(|(g, w)| g == w || (g - w).abs() < eps),
+            "{got:?}\nwant {want:?}"
+        );
     }
 
     #[test]
     fn bin_edges_are_scikit_learn_s_with_its_subsample() {
         type Case<'a> = (&'a str, [&'a [f64]; 2], [f64; 2]);
         let cases: [Case; 3] = [
-            ("quantile", [&[2.7142857142857144, 57.142857142857146, 98.0, 118.71428571428572, 144.57142857142856, 183.71428571428572, 288.0], &[0.0, 3.4, 6.2, 10.4, 13.7, 17.1, 21.0]], [7444.0, 7750.0]),
-            ("uniform", [&[2.7142857142857144, 50.26190476190476, 97.8095238095238, 145.35714285714286, 192.9047619047619, 240.45238095238093, 288.0], &[0.0, 3.5, 7.0, 10.5, 14.0, 17.5, 21.0]], [6035.0, 7509.0]),
-            ("kmeans", [&[2.7142857142857144, 46.1900080256822, 88.8306812014273, 130.10923870112882, 176.12022548514227, 229.97308853118716, 288.0], &[0.0, 3.405801583374568, 7.055688534278961, 10.55048202614379, 13.857647058823531, 17.45711161387632, 21.0]], [6742.0, 7495.0]),
+            (
+                "quantile",
+                [
+                    &[
+                        2.7142857142857144,
+                        57.142857142857146,
+                        98.0,
+                        118.71428571428572,
+                        144.57142857142856,
+                        183.71428571428572,
+                        288.0,
+                    ],
+                    &[0.0, 3.4, 6.2, 10.4, 13.7, 17.1, 21.0],
+                ],
+                [7444.0, 7750.0],
+            ),
+            (
+                "uniform",
+                [
+                    &[
+                        2.7142857142857144,
+                        50.26190476190476,
+                        97.8095238095238,
+                        145.35714285714286,
+                        192.9047619047619,
+                        240.45238095238093,
+                        288.0,
+                    ],
+                    &[0.0, 3.5, 7.0, 10.5, 14.0, 17.5, 21.0],
+                ],
+                [6035.0, 7509.0],
+            ),
+            (
+                "kmeans",
+                [
+                    &[
+                        2.7142857142857144,
+                        46.1900080256822,
+                        88.8306812014273,
+                        130.10923870112882,
+                        176.12022548514227,
+                        229.97308853118716,
+                        288.0,
+                    ],
+                    &[
+                        0.0,
+                        3.405801583374568,
+                        7.055688534278961,
+                        10.55048202614379,
+                        13.857647058823531,
+                        17.45711161387632,
+                        21.0,
+                    ],
+                ],
+                [6742.0, 7495.0],
+            ),
         ];
         let ds: Dataset = rows();
         for (strategy, edges, sums) in cases {
-            let mut bins = KBinsDiscretizer::new().n_bins(6).strategy(strategy).encode("ordinal").subsample(Some(500));
+            let mut bins = KBinsDiscretizer::new()
+                .n_bins(6)
+                .strategy(strategy)
+                .encode("ordinal")
+                .subsample(Some(500));
             let out: Dataset = bins.try_fit_transform(&ds).unwrap();
             close(&bins.bin_edges_["a"], edges[0], 1e-9);
             close(&bins.bin_edges_["b"], edges[1], 1e-9);
-            let totals: Vec<f64> = ["a", "b"].iter().map(|c| out.to_list(c).iter().sum()).collect();
+            let totals: Vec<f64> = ["a", "b"]
+                .iter()
+                .map(|c| out.to_list(c).iter().sum())
+                .collect();
             close(&totals, &sums, 0.0);
         }
-        let mut full = KBinsDiscretizer::new().n_bins(6).quantile_method("linear").encode("ordinal").subsample(None);
+        let mut full = KBinsDiscretizer::new()
+            .n_bins(6)
+            .quantile_method("linear")
+            .encode("ordinal")
+            .subsample(None);
         full.try_fit(&ds).unwrap();
-        close(&full.bin_edges_["a"], &[0.0, 56.42857142857143, 90.80952380952382, 120.0, 146.1904761904762, 184.88095238095244, 288.0], 1e-12);
-        close(&full.bin_edges_["b"], &[0.0, 3.4, 6.9, 10.5, 14.0, 17.5, 21.0], 1e-12);
+        close(
+            &full.bin_edges_["a"],
+            &[
+                0.0,
+                56.42857142857143,
+                90.80952380952382,
+                120.0,
+                146.1904761904762,
+                184.88095238095244,
+                288.0,
+            ],
+            1e-12,
+        );
+        close(
+            &full.bin_edges_["b"],
+            &[0.0, 3.4, 6.9, 10.5, 14.0, 17.5, 21.0],
+            1e-12,
+        );
     }
 
     #[test]
     fn quantiles_are_scikit_learn_s_with_its_subsample() {
         let ds: Dataset = rows();
-        let new: Dataset = Dataset::new(polars::df!("a" => [-5.0, 0.0, 77.7, 1e9], "b" => [0.0, 10.5, 21.0, 21.1]).unwrap(), "");
+        let new: Dataset = Dataset::new(
+            polars::df!("a" => [-5.0, 0.0, 77.7, 1e9], "b" => [0.0, 10.5, 21.0, 21.1]).unwrap(),
+            "",
+        );
         let cases = [
-            ("uniform", [0.0, 0.0, 0.494949494949495, 0.2892156862745098], [1436.0220121198313, 1550.4806299622553], [[0.0, 0.0, 0.24040871679760567, 1.0], [0.0, 0.5151515151515152, 1.0, 1.0]]),
-            ("normal", [-5.199337582605575, -5.199337582605575, -0.012660076940314008, -0.5556774532742532], [-191.46295015251582, 182.64545566096774], [[-5.199337582605575, -5.199337582605575, -0.7049884345282852, 5.19933758270342], [-5.199337582605575, 0.0379883512302825, 5.19933758270342, 5.19933758270342]]),
+            (
+                "uniform",
+                [0.0, 0.0, 0.494949494949495, 0.2892156862745098],
+                [1436.0220121198313, 1550.4806299622553],
+                [
+                    [0.0, 0.0, 0.24040871679760567, 1.0],
+                    [0.0, 0.5151515151515152, 1.0, 1.0],
+                ],
+            ),
+            (
+                "normal",
+                [
+                    -5.199337582605575,
+                    -5.199337582605575,
+                    -0.012660076940314008,
+                    -0.5556774532742532,
+                ],
+                [-191.46295015251582, 182.64545566096774],
+                [
+                    [
+                        -5.199337582605575,
+                        -5.199337582605575,
+                        -0.7049884345282852,
+                        5.19933758270342,
+                    ],
+                    [
+                        -5.199337582605575,
+                        0.0379883512302825,
+                        5.19933758270342,
+                        5.19933758270342,
+                    ],
+                ],
+            ),
         ];
         for (distribution, first, sums, unseen) in cases {
-            let mut q = QuantileTransformer::new().n_quantiles(100).subsample(Some(700)).output_distribution(distribution);
+            let mut q = QuantileTransformer::new()
+                .n_quantiles(100)
+                .subsample(Some(700))
+                .output_distribution(distribution);
             let out: Dataset = q.try_fit_transform(&ds).unwrap();
-            close(&[q.quantiles_["a"][1], q.quantiles_["b"][50]], &[7.0692640692640705, 10.203030303030305], 1e-12);
+            close(
+                &[q.quantiles_["a"][1], q.quantiles_["b"][50]],
+                &[7.0692640692640705, 10.203030303030305],
+                1e-12,
+            );
             let (a, b) = (out.to_list("a"), out.to_list("b"));
             close(&[a[0], b[0], a[1], b[1]], &first, 1e-9);
             close(&[a.iter().sum(), b.iter().sum()], &sums, 1e-7);
@@ -814,5 +1092,4 @@ mod tests {
             close(&mapped.to_list("b"), &unseen[1], 1e-9);
         }
     }
-
 }

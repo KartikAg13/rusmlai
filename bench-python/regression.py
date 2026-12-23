@@ -1,4 +1,4 @@
-"""Python's side of the regression bench (analysis/2026-12-02/regression/): every rusmlai
+"""Python's side of the regression bench (benches/run.sh): every rusmlai
 regressor's counterpart, trained on Kaggle S6E1 (`exam_score`).
 
     python3 bench-python/regression.py prep                    # writes the shared inputs, once
@@ -13,10 +13,11 @@ reads the very same rows and columns:
 - `codes`: the 4 numbers and the 7 text columns as ordinal codes (categories sorted), for the trees,
   the forests, bagging and stacking;
 - `text`: the 4 numbers and the 7 text columns as text, which the boosters take as categories
-  (pandas `category` for scikit-learn, XGBoost and LightGBM; `cat_features` for CatBoost).
+  (pandas `category` for scikit-learn, XGBoost and LightGBM, converted inside every timed call,
+  as rusmlai encodes there; `cat_features` for CatBoost).
 
-`run` times one model: a first fit (the "cold" fit, also a warm-up), then 5 more fits if the first
-took under 20 s, else 3 (`BENCH_REPEATS` overrides it; 0 is a smoke test). Each fit is followed by
+`run` times one model: a first fit (the "cold" fit, also a warm-up), then 3 more if it took
+under 20 s, 2 more under 2 minutes, else none (`BENCH_REPEATS` overrides it). Each fit is followed by
 separately timed `predict` and `score` calls on the test rows. The JSON records the times, test R²,
 RMSE and settings. One thread is `n_jobs=1` / `thread_count=1` with
 BLAS and OpenMP limited to 1 (`threadpool_limits`); all cores is `n_jobs=-1` / `thread_count=-1`.
@@ -145,11 +146,13 @@ def make(name: str, jobs: int):
 def load(name: str, part: str) -> tuple[pd.DataFrame, pd.Series]:
     table: pd.DataFrame = pd.read_parquet(DATA / f"{INPUT[name]}_{part}.parquet")
     y: pd.Series = table.pop(TARGET)
-    if INPUT[name] == "text" and name != "CatBoostRegressor":
-        for c in TEXT:
-            # The train file's categories on both parts, so a code means one category in each.
-            table[c] = pd.Categorical(table[c], categories=sorted(pd.read_parquet(DATA / f"{INPUT[name]}_train.parquet", columns=[c])[c].unique()))
     return table, y
+
+
+def coded(table: pd.DataFrame, kinds: dict) -> pd.DataFrame:
+    """`table` with its text columns as the pandas categories `kinds`. Called inside every timed
+    call, because rusmlai encodes its text columns inside `fit` and each predict."""
+    return table.astype(kinds) if kinds else table
 
 
 def run(name: str, threads: str, out: str) -> None:
@@ -161,6 +164,8 @@ def run(name: str, threads: str, out: str) -> None:
     x, y = load(name, "train")
     xt, yt = load(name, "test")
     template = make(name, jobs)
+    # CatBoost takes text itself; the other boosters take pandas categories.
+    encode: list[str] = TEXT if INPUT[name] == "text" and name != "CatBoostRegressor" else []
     fits: list[float] = []
     predicts: list[float] = []
     scores: list[float] = []
@@ -169,16 +174,19 @@ def run(name: str, threads: str, out: str) -> None:
     while len(fits) <= repeats:
         model = make(name, jobs)  # not clone(): it refuses CatBoost's cat_features
         start: float = time.perf_counter()
-        model.fit(x, y)
+        table: pd.DataFrame = coded(x, dict.fromkeys(encode, "category"))
+        model.fit(table, y)
         fits.append(time.perf_counter() - start)
+        # The categories fit found: one code per category on the train and test rows.
+        kinds: dict = {c: table[c].dtype for c in encode}
         start = time.perf_counter()
-        prediction = model.predict(xt)
+        prediction = model.predict(coded(xt, kinds))
         predicts.append(time.perf_counter() - start)
         start = time.perf_counter()
-        model.score(xt, yt)
+        model.score(coded(xt, kinds), yt)
         scores.append(time.perf_counter() - start)
         if len(fits) == 1:
-            repeats = int(os.environ.get("BENCH_REPEATS", 5 if fits[0] < 20 else 3))
+            repeats = int(os.environ.get("BENCH_REPEATS", 3 if fits[0] < 20 else 2 if fits[0] < 120 else 0))
         print(f"{name} [{threads}] fit {fits[-1]:.3f} s, predict {predicts[-1]:.3f} s", file=sys.stderr)
     import sklearn
 

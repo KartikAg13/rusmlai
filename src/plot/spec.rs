@@ -10,6 +10,7 @@ use crate::utils::col;
 /// How a bar or heatmap cell sums up its values: the `estimator` argument as a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Estimator {
     /// The mean.
     Mean,
@@ -36,13 +37,21 @@ impl Estimator {
             Self::Min => col(column).min(),
             Self::Max => col(column).max(),
             // On x − min, scaled at the ends of f64, as the stats are: [-1e200, 1e200] is no inf.
-            Self::Std => crate::metadata::dataset::stats::ColumnStats::spread(&col(column).cast(DataType::Float64), |v| v.std(1), 1),
+            Self::Std => crate::metadata::dataset::stats::ColumnStats::spread(
+                &col(column).cast(DataType::Float64),
+                |v| v.std(1),
+                1,
+            ),
             Self::Count => col(column).count(),
             // Integers add as integers (pandas sums in i64: 2^53 + 1 and -2^53 make 1, which
             // float64 loses); floats in f64, as the chart draws them.
             // `whole`: an integer column, `Some(true)` an unsigned one; 64 bits, or an Int32 group overflows.
             Self::Sum if whole.is_some() => {
-                let wide: DataType = if whole == Some(true) { DataType::UInt64 } else { DataType::Int64 };
+                let wide: DataType = if whole == Some(true) {
+                    DataType::UInt64
+                } else {
+                    DataType::Int64
+                };
                 col(column).cast(wide).sum().cast(DataType::Float64)
             }
             Self::Sum => col(column).cast(DataType::Float64).sum(),
@@ -90,6 +99,7 @@ const ESTIMATORS: [(&str, Estimator); 7] = [
 
 /// The cache key of a `bar` or `count` chart.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BarSpec {
     /// The column of the bars.
     pub x: String,
@@ -119,6 +129,7 @@ impl BarSpec {
 
 /// The cache key of a chart: one line of `{stem}.plots.jsonl` per key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum PlotSpec {
     /// A `bar` or `countplot`.
     Bar(BarSpec),

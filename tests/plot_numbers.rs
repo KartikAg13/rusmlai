@@ -247,26 +247,47 @@ fn end_labels_keep_their_distance_and_negative_values_stay_in_the_plot() {
 #[test]
 fn null_nan_and_inf_are_all_skipped_by_hand() {
     let data = || {
-        let y: Vec<Option<f64>> = vec![Some(1.0), None, Some(3.0), Some(f64::NAN), Some(5.0), Some(f64::INFINITY)];
-        Dataset::new(df!("g" => ["a", "a", "a", "a", "b", "b"], "y" => y).unwrap(), "")
+        let y: Vec<Option<f64>> = vec![
+            Some(1.0),
+            None,
+            Some(3.0),
+            Some(f64::NAN),
+            Some(5.0),
+            Some(f64::INFINITY),
+        ];
+        Dataset::new(
+            df!("g" => ["a", "a", "a", "a", "b", "b"], "y" => y).unwrap(),
+            "",
+        )
     };
     let ds: Dataset = data();
     ds.bar("g", "y", "", "mean").svg();
-    let (_, PlotResult::Series { labels, values, .. }) = only_result(&ds) else { panic!("bar") };
-    assert_eq!((labels, values), (vec!["a".to_string(), "b".to_string()], vec![2.0, 5.0]));
+    let (_, PlotResult::Series { labels, values, .. }) = only_result(&ds) else {
+        panic!("bar")
+    };
+    assert_eq!(
+        (labels, values),
+        (vec!["a".to_string(), "b".to_string()], vec![2.0, 5.0])
+    );
 
     let ds: Dataset = data();
     ds.bar("g", "y", "", "count").svg();
-    let (_, PlotResult::Series { values, .. }) = only_result(&ds) else { panic!("count") };
+    let (_, PlotResult::Series { values, .. }) = only_result(&ds) else {
+        panic!("count")
+    };
     assert_eq!(values, [2.0, 1.0]);
 
     let ds: Dataset = data();
     ds.hist("y", "", 10).svg();
-    let (_, PlotResult::Hist { counts, .. }) = only_result(&ds) else { panic!("hist") };
+    let (_, PlotResult::Hist { counts, .. }) = only_result(&ds) else {
+        panic!("hist")
+    };
     assert_eq!(counts.iter().flatten().sum::<f64>(), 3.0); // 1, 3 and 5
 
     let ds: Dataset = data();
     ds.boxplot("g", "y", "").svg();
-    let (_, PlotResult::Boxes { boxes, .. }) = only_result(&ds) else { panic!("boxplot") };
+    let (_, PlotResult::Boxes { boxes, .. }) = only_result(&ds) else {
+        panic!("boxplot")
+    };
     assert_eq!([boxes[0][0][2], boxes[1][0][2]], [2.0, 5.0]); // the medians
 }

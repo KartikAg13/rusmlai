@@ -1,7 +1,7 @@
 //! `src/models`: `LinearRegression`, plain and as Ridge, on the S6E1 design matrix (630,000 rows, 30
 //! features after `StandardScaler` and `OneHotEncoder`), and `LogisticRegression` on S6E2 (630,000
-//! rows, 13 scaled features): the matrices that `bench-python/models.py` and
-//! `bench-python/linear.py` give scikit-learn. The `cache_*` benches time the model cache. The
+//! rows, 13 scaled features): the matrices that `load` in `bench-python/common.py` gives
+//! `bench-python/linear.py`. The `cache_*` benches time the model cache. The
 //! trees (`tree`) run against `bench-python/trees.py`, the forests and bags (`forest`) against
 //! `bench-python/forests.py`, boosting, AdaBoost and the grid search (`boost`) against
 //! `bench-python/boosting.py`, and `XGB*` / `LGBM*` (`gbm`) against XGBoost and LightGBM in
@@ -9,13 +9,13 @@
 
 mod common;
 
-use std::{fs, hint::black_box, path::PathBuf, time::Duration};
+use std::{fs, hint::black_box, path::PathBuf};
 
 use criterion::{
     BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main, measurement::WallTime,
 };
-use rusmlai::{models::tree::Tree, polars::prelude::DataFrame};
 use rusmlai::{metadata::models::ModelCache, prelude::*, steps};
+use rusmlai::{models::tree::Tree, polars::prelude::DataFrame};
 
 const NUMERIC: [&str; 4] = ["age", "study_hours", "class_attendance", "sleep_hours"];
 const TEXT: [&str; 7] = [
@@ -29,7 +29,7 @@ const TEXT: [&str; 7] = [
 ];
 const TARGET: &str = "exam_score";
 
-/// scikit-learn's matrix in `bench-python/models.py`: scaled numbers and one-hot text.
+/// scikit-learn's matrix from `load` in `bench-python/common.py`: scaled numbers and one-hot text.
 fn preprocessing() -> ColumnTransformer {
     ColumnTransformer::new()
         .add("num", &NUMERIC, steps![StandardScaler::new()])
@@ -51,14 +51,20 @@ fn linear(c: &mut Criterion) {
         let _ = fs::remove_file(&cache);
     };
 
+    // The target has no stats: a fit computes them inside its timing.
+    let unread = || memory.drop(&[]).without_stats(TARGET);
     let mut g = c.benchmark_group("linear");
-    g.sample_size(20).measurement_time(Duration::from_secs(10));
+    g.sample_size(10).measurement_time(common::seconds(10));
     g.bench_function("fit/LinearRegression", |b| {
-        b.iter(|| {
-            let mut model: LinearRegression = LinearRegression::new();
-            model.fit(&memory, TARGET);
-            black_box(model)
-        })
+        b.iter_batched(
+            unread,
+            |data| {
+                let mut model: LinearRegression = LinearRegression::new();
+                model.fit(&data, TARGET);
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
     // A miss: the data hash, the training and one appended line.
     g.bench_function("fit/LinearRegression/cache_miss", |b| {
@@ -81,11 +87,15 @@ fn linear(c: &mut Criterion) {
         })
     });
     g.bench_function("fit/Ridge", |b| {
-        b.iter(|| {
-            let mut model: Ridge = Ridge::new();
-            model.fit(&memory, TARGET);
-            black_box(model)
-        })
+        b.iter_batched(
+            unread,
+            |data| {
+                let mut model: Ridge = Ridge::new();
+                model.fit(&data, TARGET);
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
     let mut fitted: LinearRegression = LinearRegression::new();
     fitted.fit(&memory, TARGET);
@@ -176,14 +186,20 @@ fn logistic(c: &mut Criterion) {
         .fit_transform(&raw);
     assert_eq!((features.height(), features.width()), (630_000, 14));
 
+    // The same table with no stats for the target, so each timed fit finds the classes.
+    let unread = || features.drop(&[]).without_stats("Heart Disease");
     let mut g = c.benchmark_group("logistic");
-    g.sample_size(20).measurement_time(Duration::from_secs(10));
+    g.sample_size(10).measurement_time(common::seconds(10));
     g.bench_function("fit/LogisticRegression", |b| {
-        b.iter(|| {
-            let mut model: LogisticRegression = LogisticRegression::new();
-            model.fit(&features, "Heart Disease");
-            black_box(model)
-        })
+        b.iter_batched(
+            unread,
+            |features| {
+                let mut model: LogisticRegression = LogisticRegression::new();
+                model.fit(&features, "Heart Disease");
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
     let mut fitted: LogisticRegression = LogisticRegression::new();
     fitted.fit(&features, "Heart Disease");
@@ -193,7 +209,8 @@ fn logistic(c: &mut Criterion) {
     g.bench_function("predict/LogisticRegression", |b| {
         b.iter(|| black_box(fitted.predict(&features)))
     });
-    // predict, predict_proba, the accuracy and the log loss, on a text target.
+    // predict and the accuracy on a text target, as scikit-learn's: nothing records an in-memory
+    // score, so there is no log loss.
     g.bench_function("score/LogisticRegression", |b| {
         b.iter(|| black_box(fitted.score(&features, "Heart Disease")))
     });
@@ -211,30 +228,31 @@ fn logistic(c: &mut Criterion) {
         cv.score(&features, "Heart Disease")
     );
     g.bench_function("fit/RidgeClassifier", |b| {
-        b.iter(|| {
-            let mut model: RidgeClassifier = RidgeClassifier::new();
-            model.fit(&features, "Heart Disease");
-            black_box(model)
-        })
+        b.iter_batched(
+            unread,
+            |features| {
+                let mut model: RidgeClassifier = RidgeClassifier::new();
+                model.fit(&features, "Heart Disease");
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
-    g.bench_function("predict/RidgeClassifier", |b| b.iter(|| black_box(ridge.predict(&features))));
+    g.bench_function("predict/RidgeClassifier", |b| {
+        b.iter(|| black_box(ridge.predict(&features)))
+    });
     g.bench_function("fit/LogisticRegressionCV", |b| {
-        b.iter(|| {
-            let mut model: LogisticRegressionCV = LogisticRegressionCV::new();
-            model.fit(&features, "Heart Disease");
-            black_box(model)
-        })
+        b.iter_batched(
+            unread,
+            |features| {
+                let mut model: LogisticRegressionCV = LogisticRegressionCV::new();
+                model.fit(&features, "Heart Disease");
+                black_box(model)
+            },
+            BatchSize::PerIteration,
+        )
     });
     g.finish();
-}
-
-/// The time criterion measures each tree bench for: 20 s, or `RUSMLAI_BENCH_SECONDS` for a
-/// quick look while tuning.
-fn seconds() -> Duration {
-    let seconds: Option<u64> = std::env::var("RUSMLAI_BENCH_SECONDS")
-        .ok()
-        .and_then(|s| s.parse().ok());
-    Duration::from_secs(seconds.unwrap_or(20))
 }
 
 /// With `RUSMLAI_FIXED=name:n`, runs the fit `name` n times and exits, for a count of CPU
@@ -265,7 +283,9 @@ fn bench_fit<M: Model>(
     target: &str,
     make: impl Fn() -> M,
 ) {
-    let fresh = || Dataset::new(frame.clone(), "");
+    // The target has no stats: a fit finds its classes or mean inside its timing, as
+    // scikit-learn's does.
+    let fresh = || Dataset::new(frame.clone(), "").without_stats(target);
     fixed(name, || make().fit(&fresh(), target));
     g.bench_function(name, |b| {
         b.iter_batched(
@@ -287,7 +307,10 @@ fn tree_tables() -> (DataFrame, DataFrame) {
         .add("cat", &TEXT, steps![OrdinalEncoder::new()])
         .remainder("passthrough");
     let source = |name: &str| {
-        let csv: String = format!("{}/tests/fixtures/{name}/train.csv", env!("CARGO_MANIFEST_DIR"));
+        let csv: String = format!(
+            "{}/tests/fixtures/{name}/train.csv",
+            env!("CARGO_MANIFEST_DIR")
+        );
         Dataset::new(common::load(&PathBuf::from(csv)), "").drop(&["id"])
     };
     let s6e1: DataFrame = ordinal.fit_transform(&source("s6e1")).dataframe().clone();
@@ -315,12 +338,18 @@ fn tree(c: &mut Criterion) {
             .remainder("passthrough")
             .fit_transform(&read_csv(&csv).drop(&["id"]))
     };
-    let (ds1, ds2): (Dataset, Dataset) = (Dataset::new(s6e1.clone(), ""), Dataset::new(s6e2.clone(), ""));
+    let (ds1, ds2): (Dataset, Dataset) = (
+        Dataset::new(s6e1.clone(), ""),
+        Dataset::new(s6e2.clone(), ""),
+    );
     let mut g = c.benchmark_group("tree");
-    g.sample_size(10).measurement_time(seconds());
+    g.sample_size(10).measurement_time(common::seconds(20));
     let regressors = [
         ("fit/DecisionTreeRegressor", DecisionTreeRegressor::new()),
-        ("fit/DecisionTreeRegressor/max_depth_8", DecisionTreeRegressor::new().max_depth(8)),
+        (
+            "fit/DecisionTreeRegressor/max_depth_8",
+            DecisionTreeRegressor::new().max_depth(8),
+        ),
     ];
     for (name, settings) in &regressors {
         let mut model: DecisionTreeRegressor = settings.clone();
@@ -336,13 +365,16 @@ fn tree(c: &mut Criterion) {
         bench_fit(&mut g, name, &s6e1, TARGET, || settings.clone());
     }
     // The same fit on a dataset that already holds its buckets: a refit, a search, a bag.
-    g.bench_function("fit/DecisionTreeRegressor/max_depth_8/cached_buckets", |b| {
-        b.iter(|| {
-            let mut model: DecisionTreeRegressor = DecisionTreeRegressor::new().max_depth(8);
-            model.fit(&ds1, TARGET);
-            black_box(model)
-        })
-    });
+    g.bench_function(
+        "fit/DecisionTreeRegressor/max_depth_8/cached_buckets",
+        |b| {
+            b.iter(|| {
+                let mut model: DecisionTreeRegressor = DecisionTreeRegressor::new().max_depth(8);
+                model.fit(&ds1, TARGET);
+                black_box(model)
+            })
+        },
+    );
     let mut full: DecisionTreeRegressor = DecisionTreeRegressor::new();
     full.fit(&ds1, TARGET);
     g.bench_function("predict/DecisionTreeRegressor", |b| {
@@ -378,7 +410,10 @@ fn tree(c: &mut Criterion) {
 
     let classifiers = [
         ("fit/DecisionTreeClassifier", DecisionTreeClassifier::new()),
-        ("fit/DecisionTreeClassifier/max_depth_8", DecisionTreeClassifier::new().max_depth(8)),
+        (
+            "fit/DecisionTreeClassifier/max_depth_8",
+            DecisionTreeClassifier::new().max_depth(8),
+        ),
     ];
     for (name, settings) in &classifiers {
         let mut model: DecisionTreeClassifier = settings.clone();
@@ -407,9 +442,12 @@ fn tree(c: &mut Criterion) {
 /// of `bench-python/forests.py`. 10 trees, not scikit-learn's 100, so that its side ends.
 fn forest(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
-    let (ds1, ds2): (Dataset, Dataset) = (Dataset::new(s6e1.clone(), ""), Dataset::new(s6e2.clone(), ""));
+    let (ds1, ds2): (Dataset, Dataset) = (
+        Dataset::new(s6e1.clone(), ""),
+        Dataset::new(s6e2.clone(), ""),
+    );
     let mut g = c.benchmark_group("forest");
-    g.sample_size(10).measurement_time(seconds());
+    g.sample_size(10).measurement_time(common::seconds(20));
 
     let regressor = || RandomForestRegressor::new().n_estimators(10);
     let mut fitted: RandomForestRegressor = regressor().oob_score(true);
@@ -421,7 +459,13 @@ fn forest(c: &mut Criterion) {
         fitted.score(&ds1, TARGET),
         fitted.oob_score_.unwrap()
     );
-    bench_fit(&mut g, "fit/RandomForestRegressor", &s6e1, TARGET, regressor);
+    bench_fit(
+        &mut g,
+        "fit/RandomForestRegressor",
+        &s6e1,
+        TARGET,
+        regressor,
+    );
     g.bench_function("predict/RandomForestRegressor", |b| {
         b.iter(|| black_box(fitted.predict(&ds1)))
     });
@@ -435,7 +479,13 @@ fn forest(c: &mut Criterion) {
         fitted.score(&ds2, HEART),
         fitted.oob_score_.unwrap()
     );
-    bench_fit(&mut g, "fit/RandomForestClassifier", &s6e2, HEART, classifier);
+    bench_fit(
+        &mut g,
+        "fit/RandomForestClassifier",
+        &s6e2,
+        HEART,
+        classifier,
+    );
     g.bench_function("predict/RandomForestClassifier", |b| {
         b.iter(|| black_box(fitted.predict(&ds2)))
     });
@@ -451,16 +501,24 @@ fn forest(c: &mut Criterion) {
         fitted.score(&ds2, HEART),
         fitted.oob_score_.unwrap()
     );
-    bench_fit(&mut g, "fit/RandomForestClassifier/balanced", &s6e2, HEART, || {
-        classifier().class_weight("balanced")
-    });
+    bench_fit(
+        &mut g,
+        "fit/RandomForestClassifier/balanced",
+        &s6e2,
+        HEART,
+        || classifier().class_weight("balanced"),
+    );
 
     // A bag of trees: each of the 10 copies takes its sample as row weights. The copies share
     // the buckets, which the first one makes.
     let bag = || BaggingClassifier::new(DecisionTreeClassifier::new());
     let mut fitted = bag();
     fitted.fit(&ds2, HEART);
-    let trees: Vec<Tree> = fitted.estimators_.iter().map(|copy| copy.tree_.clone()).collect();
+    let trees: Vec<Tree> = fitted
+        .estimators_
+        .iter()
+        .map(|copy| copy.tree_.clone())
+        .collect();
     eprintln!(
         "fit/BaggingClassifier: nodes {} train accuracy {:.6}",
         nodes(&trees),
@@ -470,7 +528,11 @@ fn forest(c: &mut Criterion) {
     let bag = || BaggingRegressor::new(DecisionTreeRegressor::new());
     let mut fitted = bag();
     fitted.fit(&ds1, TARGET);
-    let trees: Vec<Tree> = fitted.estimators_.iter().map(|copy| copy.tree_.clone()).collect();
+    let trees: Vec<Tree> = fitted
+        .estimators_
+        .iter()
+        .map(|copy| copy.tree_.clone())
+        .collect();
     eprintln!(
         "fit/BaggingRegressor: nodes {} train r2 {:.6}",
         nodes(&trees),
@@ -486,9 +548,12 @@ fn forest(c: &mut Criterion) {
 /// times the default, with early stopping, as a user gets it.
 fn boost(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
-    let (ds1, ds2): (Dataset, Dataset) = (Dataset::new(s6e1.clone(), ""), Dataset::new(s6e2.clone(), ""));
+    let (ds1, ds2): (Dataset, Dataset) = (
+        Dataset::new(s6e1.clone(), ""),
+        Dataset::new(s6e2.clone(), ""),
+    );
     let mut g = c.benchmark_group("boost");
-    g.sample_size(10).measurement_time(seconds());
+    g.sample_size(10).measurement_time(common::seconds(20));
     let leaves = |trees: &[Tree]| -> usize { trees.iter().map(Tree::n_leaves).sum() };
 
     let regressor = || HistGradientBoostingRegressor::new().early_stopping(false);
@@ -500,15 +565,27 @@ fn boost(c: &mut Criterion) {
         leaves(&fitted.estimators_),
         fitted.score(&ds1, TARGET)
     );
-    bench_fit(&mut g, "fit/HistGradientBoostingRegressor", &s6e1, TARGET, regressor);
+    bench_fit(
+        &mut g,
+        "fit/HistGradientBoostingRegressor",
+        &s6e1,
+        TARGET,
+        regressor,
+    );
     g.bench_function("predict/HistGradientBoostingRegressor", |b| {
         b.iter(|| black_box(fitted.predict(&ds1)))
     });
 
     // The 7 text columns as categories, not codes: a split sends a set of categories left.
     // scikit-learn's side gives them the pandas category dtype.
-    let csv: String = format!("{}/tests/fixtures/s6e1/train.csv", env!("CARGO_MANIFEST_DIR"));
-    let raw: DataFrame = Dataset::new(common::load(&PathBuf::from(csv)), "").drop(&["id"]).dataframe().clone();
+    let csv: String = format!(
+        "{}/tests/fixtures/s6e1/train.csv",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let raw: DataFrame = Dataset::new(common::load(&PathBuf::from(csv)), "")
+        .drop(&["id"])
+        .dataframe()
+        .clone();
     let mut fitted: HistGradientBoostingRegressor = regressor();
     fitted.fit(&Dataset::new(raw.clone(), ""), TARGET);
     eprintln!(
@@ -517,7 +594,13 @@ fn boost(c: &mut Criterion) {
         leaves(&fitted.estimators_),
         fitted.score(&Dataset::new(raw.clone(), ""), TARGET)
     );
-    bench_fit(&mut g, "fit/HistGradientBoostingRegressor/categorical", &raw, TARGET, regressor);
+    bench_fit(
+        &mut g,
+        "fit/HistGradientBoostingRegressor/categorical",
+        &raw,
+        TARGET,
+        regressor,
+    );
 
     let classifier = || HistGradientBoostingClassifier::new().early_stopping(false);
     let mut fitted: HistGradientBoostingClassifier = classifier();
@@ -528,7 +611,13 @@ fn boost(c: &mut Criterion) {
         leaves(&fitted.estimators_),
         fitted.score(&ds2, HEART)
     );
-    bench_fit(&mut g, "fit/HistGradientBoostingClassifier", &s6e2, HEART, classifier);
+    bench_fit(
+        &mut g,
+        "fit/HistGradientBoostingClassifier",
+        &s6e2,
+        HEART,
+        classifier,
+    );
     g.bench_function("predict_proba/HistGradientBoostingClassifier", |b| {
         b.iter(|| black_box(fitted.predict_proba(&ds2)))
     });
@@ -540,7 +629,13 @@ fn boost(c: &mut Criterion) {
         leaves(&early.estimators_),
         early.score(&ds2, HEART)
     );
-    bench_fit(&mut g, "fit/HistGradientBoostingClassifier/early_stopping", &s6e2, HEART, HistGradientBoostingClassifier::new);
+    bench_fit(
+        &mut g,
+        "fit/HistGradientBoostingClassifier/early_stopping",
+        &s6e2,
+        HEART,
+        HistGradientBoostingClassifier::new,
+    );
 
     let ada = || AdaBoostClassifier::new();
     let mut fitted: AdaBoostClassifier = ada();
@@ -576,8 +671,14 @@ fn leaves(trees: &[Tree]) -> usize {
 /// S6E1 as read, without `id`: the 7 text columns stay text, so a booster splits them as
 /// categories.
 fn raw_s6e1() -> DataFrame {
-    let csv: String = format!("{}/tests/fixtures/s6e1/train.csv", env!("CARGO_MANIFEST_DIR"));
-    Dataset::new(common::load(&PathBuf::from(csv)), "").drop(&["id"]).dataframe().clone()
+    let csv: String = format!(
+        "{}/tests/fixtures/s6e1/train.csv",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    Dataset::new(common::load(&PathBuf::from(csv)), "")
+        .drop(&["id"])
+        .dataframe()
+        .clone()
 }
 
 /// One booster regressor: its fit and predict on the codes of [`tree_tables`], and its fit on
@@ -592,13 +693,23 @@ fn boosted_regressor<M: Regressor>(
     let ds: Dataset = Dataset::new(codes.clone(), "");
     let mut fitted: M = make();
     fitted.fit(&ds, TARGET);
-    eprintln!("fit/{name}: leaves {} train r2 {:.6}", leaves(trees(&fitted)), fitted.score(&ds, TARGET));
+    eprintln!(
+        "fit/{name}: leaves {} train r2 {:.6}",
+        leaves(trees(&fitted)),
+        fitted.score(&ds, TARGET)
+    );
     bench_fit(g, &format!("fit/{name}"), codes, TARGET, &make);
-    g.bench_function(format!("predict/{name}"), |b| b.iter(|| black_box(fitted.predict(&ds))));
+    g.bench_function(format!("predict/{name}"), |b| {
+        b.iter(|| black_box(fitted.predict(&ds)))
+    });
     let ds: Dataset = Dataset::new(raw.clone(), "");
     let mut fitted: M = make();
     fitted.fit(&ds, TARGET);
-    eprintln!("fit/{name}/categorical: leaves {} train r2 {:.6}", leaves(trees(&fitted)), fitted.score(&ds, TARGET));
+    eprintln!(
+        "fit/{name}/categorical: leaves {} train r2 {:.6}",
+        leaves(trees(&fitted)),
+        fitted.score(&ds, TARGET)
+    );
     bench_fit(g, &format!("fit/{name}/categorical"), raw, TARGET, &make);
 }
 
@@ -613,9 +724,15 @@ fn boosted_classifier<M: Classifier>(
     let ds: Dataset = Dataset::new(s6e2.clone(), "");
     let mut fitted: M = make();
     fitted.fit(&ds, HEART);
-    eprintln!("fit/{name}: leaves {} train accuracy {:.6}", leaves(trees(&fitted)), fitted.score(&ds, HEART));
+    eprintln!(
+        "fit/{name}: leaves {} train accuracy {:.6}",
+        leaves(trees(&fitted)),
+        fitted.score(&ds, HEART)
+    );
     bench_fit(g, &format!("fit/{name}"), s6e2, HEART, &make);
-    g.bench_function(format!("predict_proba/{name}"), |b| b.iter(|| black_box(fitted.predict_proba(&ds))));
+    g.bench_function(format!("predict_proba/{name}"), |b| {
+        b.iter(|| black_box(fitted.predict_proba(&ds)))
+    });
 }
 
 /// `XGBRegressor` / `XGBClassifier` and `LGBMRegressor` / `LGBMClassifier` with their
@@ -625,11 +742,27 @@ fn gbm(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
     let raw: DataFrame = raw_s6e1();
     let mut g = c.benchmark_group("gbm");
-    g.sample_size(10).measurement_time(seconds());
-    boosted_regressor(&mut g, "XGBRegressor", (&s6e1, &raw), XGBRegressor::new, |m| &m.estimators_);
-    boosted_classifier(&mut g, "XGBClassifier", &s6e2, XGBClassifier::new, |m| &m.estimators_);
-    boosted_regressor(&mut g, "LGBMRegressor", (&s6e1, &raw), LGBMRegressor::new, |m| &m.estimators_);
-    boosted_classifier(&mut g, "LGBMClassifier", &s6e2, LGBMClassifier::new, |m| &m.estimators_);
+    g.sample_size(10).measurement_time(common::seconds(20));
+    boosted_regressor(
+        &mut g,
+        "XGBRegressor",
+        (&s6e1, &raw),
+        XGBRegressor::new,
+        |m| &m.estimators_,
+    );
+    boosted_classifier(&mut g, "XGBClassifier", &s6e2, XGBClassifier::new, |m| {
+        &m.estimators_
+    });
+    boosted_regressor(
+        &mut g,
+        "LGBMRegressor",
+        (&s6e1, &raw),
+        LGBMRegressor::new,
+        |m| &m.estimators_,
+    );
+    boosted_classifier(&mut g, "LGBMClassifier", &s6e2, LGBMClassifier::new, |m| {
+        &m.estimators_
+    });
     g.finish();
 }
 

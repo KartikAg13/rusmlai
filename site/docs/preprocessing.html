@@ -2,97 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Preprocessing | rusmlai</title>
   <meta name="description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/preprocessing.html">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Preprocessing | rusmlai">
   <meta property="og:description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/preprocessing.html">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/preprocessing.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/preprocessing.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Preprocessing, a chapter of the rusmlai guide">
+  <meta property="og:image:alt" content="Preprocessing, a page of the rusmlai guide">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Preprocessing | rusmlai">
-  <meta name="twitter:description" content="Every rusmlai transformer next to scikit-learn: what it does to the data, a simple and a full example.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/preprocessing.png">
-  <meta name="twitter:image:alt" content="Preprocessing, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="../style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../dots.js" defer></script>
   <script src="../site.js" defer></script>
 </head>
-<body style="--chapter: var(--c2)">
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="doc">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="../index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="index.html">Guide</a></li>
-            <li><a href="notebooks.html">Notebooks</a></li>
-            <li><a href="data.html">Data</a></li>
-            <li><a href="charts.html">Charts</a></li>
-            <li><a href="preprocessing.html" aria-current="page">Preprocessing</a></li>
-            <li><a href="models.html">Models</a></li>
-            <li><a href="selection.html">Model selection</a></li>
-            <li><a href="names.html">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <div class="docs">
-    <nav class="rail" aria-label="Guide chapters">
-      <h2>Guide</h2>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
       <ul>
         <li><a href="index.html">Getting started</a></li>
         <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
         <li><a href="data.html">Loading data</a></li>
         <li><a href="charts.html">Charts</a></li>
-        <li><a href="preprocessing.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Preprocessing</a></li>
+        <li><a href="preprocessing.html" aria-current="page">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
         <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
         <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
         <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html" aria-current="page">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 05 · Feature pipelines</p>
-      <h1>Preprocessing</h1>
-      <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">Scalers, an imputer, encoders and binning, with scikit-learn's names and defaults, then <code>ColumnTransformer</code> and <code>Pipeline</code> to put them together. Each one shows what it does to a small column.</p>
+      <header class="chapter">
+        <h1>Preprocessing</h1>
+        <p id="chapter-lead" class="intro">Scalers, an imputer, encoders and binning, with scikit-learn's names and defaults, then <code>ColumnTransformer</code> and <code>Pipeline</code> to put them together. Each one shows what it does to a small column.</p>
+        <canvas class="glyph" data-shape="bell" aria-hidden="true"></canvas>
+      </header>
 
 <section class="doc-section" aria-labelledby="fit-transform">
 <h2 id="fit-transform">How a transformer works</h2>
@@ -100,13 +126,14 @@
 <p>Every transformer has scikit-learn's three calls: <code>fit</code> learns from a <code>Dataset</code>, <code>transform</code> applies what it learned, <code>fit_transform</code> does both. What it learns ends in <code>_</code> (<code>mean_</code>, <code>scale_</code>, <code>categories_</code>).</p>
 <ul>
 <li>Most fits read the column stats that <code>read_csv</code> cached, so they make no pass over the rows.</li>
-<li>Every <code>transform</code> is Polars expressions in one query: no copy of a column into a Rust vector.</li>
+<li>Every <code>transform</code> is Polars expressions, so all the steps run as one query.</li>
+<li>To balance the classes while training, add <code>.sampler(...)</code> to a <code>Pipeline</code>: see <a href="selection.html#random-over-sampler">resampling</a>.</li>
 <li>Empty cells stay empty (except in <code>SimpleImputer</code>), never a silent 0.</li>
 <li>A fit that fails changes nothing: the transformer keeps what it had.</li>
 </ul>
 <p>The tables under each name show a small column before and after. The Simple tab is that column in code; the Nerdy tab runs it on the S6E1 file with more settings.</p>
 <ul class="chips" aria-label="All transformers">
-<li><a href="#standard-scaler">StandardScaler</a></li><li><a href="#min-max-scaler">MinMaxScaler</a></li><li><a href="#max-abs-scaler">MaxAbsScaler</a></li><li><a href="#robust-scaler">RobustScaler</a></li><li><a href="#simple-imputer">SimpleImputer</a></li><li><a href="#one-hot-encoder">OneHotEncoder</a></li><li><a href="#ordinal-encoder">OrdinalEncoder</a></li><li><a href="#label-encoder">LabelEncoder</a></li><li><a href="#count-encoder">CountEncoder</a></li><li><a href="#target-encoder">TargetEncoder</a></li><li><a href="#kbins-discretizer">KBinsDiscretizer</a></li><li><a href="#quantile-transformer">QuantileTransformer</a></li><li><a href="#column-transformer">ColumnTransformer</a></li><li><a href="#pipeline">Pipeline</a></li>
+<li><a href="#standard-scaler">StandardScaler</a></li><li><a href="#min-max-scaler">MinMaxScaler</a></li><li><a href="#max-abs-scaler">MaxAbsScaler</a></li><li><a href="#robust-scaler">RobustScaler</a></li><li><a href="#simple-imputer">SimpleImputer</a></li><li><a href="#one-hot-encoder">OneHotEncoder</a></li><li><a href="#ordinal-encoder">OrdinalEncoder</a></li><li><a href="#label-encoder">LabelEncoder</a></li><li><a href="#count-encoder">CountEncoder</a></li><li><a href="#target-encoder">TargetEncoder</a></li><li><a href="#kbins-discretizer">KBinsDiscretizer</a></li><li><a href="#quantile-transformer">QuantileTransformer</a></li><li><a href="#pca">PCA</a></li><li><a href="#column-transformer">ColumnTransformer</a></li><li><a href="#pipeline">Pipeline</a></li>
 </ul>
 </section>
 
@@ -156,6 +183,14 @@ print(scaler.mean_, scaler.scale_)
 spread_only = StandardScaler(with_mean=False).fit_transform(df[["study_hours"]])</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>Both settings</summary><dl>
+<div><dt><code>with_<wbr>mean</code></dt><dd><code>true</code> (the default) subtracts the mean.</dd></div>
+<div><dt><code>with_<wbr>std</code></dt><dd><code>true</code> (the default) divides by the std.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>mean_<wbr></code></dt><dd>Column to its mean, learned by <code>fit</code>.</dd></div>
+<div><dt><code>scale_<wbr></code></dt><dd>Column to its population std (1 for a constant column, or with <code>with_std(false)</code>; NaN for a column with no number), learned by <code>fit</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="min-max-scaler"><code>MinMaxScaler</code></h3>
 <p class="item-lede">Maps each column's minimum to 0 and its maximum to 1 (or to the range you set). Python: <code>sklearn.preprocessing.MinMaxScaler</code>.</p>
@@ -197,6 +232,14 @@ scaled = scaler.fit_transform(hours)
 print(f"min_ {scaler.min_}, scale_ {scaler.scale_}")</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>Both settings</summary><dl>
+<div><dt><code>feature_<wbr>range</code></dt><dd>The output range: two finite numbers, <code>min</code> smaller than <code>max</code>.</dd></div>
+<div><dt><code>clip</code></dt><dd><code>true</code> clips transformed values to <code>feature_range</code>. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>min_<wbr></code></dt><dd>Column to <code>feature_range.0 - data_min × scale_</code>, learned by <code>fit</code>.</dd></div>
+<div><dt><code>scale_<wbr></code></dt><dd>Column to <code>(feature_range.1 - feature_range.0) / (data_max - data_min)</code>, learned by <code>fit</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="max-abs-scaler"><code>MaxAbsScaler</code></h3>
 <p class="item-lede">Divides each column by its largest absolute value, so it lands in [-1, 1] and 0 stays 0. Python: <code>sklearn.preprocessing.MaxAbsScaler</code>.</p>
@@ -236,6 +279,10 @@ scaled = scaler.fit_transform(df.select_dtypes("number").drop(columns="id"))
 print(scaler.max_abs_)</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>max_<wbr>abs_<wbr></code></dt><dd>Column to its largest absolute value, learned by <code>fit</code>.</dd></div>
+<div><dt><code>scale_<wbr></code></dt><dd><code>max_abs_</code>, with 1 in place of 0.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="robust-scaler"><code>RobustScaler</code></h3>
 <p class="item-lede">Centers on the median and divides by the interquartile range, so one outlier barely moves the rest. Python: <code>sklearn.preprocessing.RobustScaler</code>.</p>
@@ -278,6 +325,16 @@ scaled = scaler.fit_transform(df[["study_hours", "sleep_hours"]])
 print(f"center {scaler.center_}, scale {scaler.scale_}")</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 4 settings</summary><dl>
+<div><dt><code>with_<wbr>centering</code></dt><dd><code>true</code> (the default) subtracts the median.</dd></div>
+<div><dt><code>with_<wbr>scaling</code></dt><dd><code>true</code> (the default) divides by the quantile range.</dd></div>
+<div><dt><code>quantile_<wbr>range</code></dt><dd>The quantiles of the scale, in percent: <code>0 &lt;= q_min &lt; q_max &lt;= 100</code>. Default (25, 75).</dd></div>
+<div><dt><code>unit_<wbr>variance</code></dt><dd><code>true</code> scales so that normal data gets a variance of 1. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>center_<wbr></code></dt><dd>Column to its median (0 with <code>with_centering(false)</code>), learned by <code>fit</code>.</dd></div>
+<div><dt><code>scale_<wbr></code></dt><dd>Column to its quantile range (1 below 10 ε, or with <code>with_scaling(false)</code>), learned by <code>fit</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 </section>
 
@@ -324,6 +381,17 @@ print(filled.columns.tolist())
 print(imputer.statistics_)</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 5 settings</summary><dl>
+<div><dt><code>strategy</code></dt><dd><code>"mean"</code>, <code>"median"</code>, <code>"most_frequent"</code> or <code>"constant"</code>.</dd></div>
+<div><dt><code>fill_<wbr>value</code></dt><dd>The value that <code>strategy("constant")</code> fills with, for example <code>0</code>, <code>-1.0</code> or <code>"none"</code>.</dd></div>
+<div><dt><code>missing_<wbr>values</code></dt><dd>The value that counts as missing besides null, for example <code>-1</code> or <code>"?"</code>. Default NaN.</dd></div>
+<div><dt><code>add_<wbr>indicator</code></dt><dd><code>true</code> adds a 0/1 column per column that had missing values in <code>fit</code>. Default <code>false</code>.</dd></div>
+<div><dt><code>keep_<wbr>empty_<wbr>features</code></dt><dd><code>true</code> keeps a column with no value in <code>fit</code> and fills it with 0 (with <code>"constant"</code>, its fill). Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>statistics_<wbr></code></dt><dd>Column to its fill value, learned by <code>fit</code> (scikit-learn’s <code>statistics_</code>).</dd></div>
+<div><dt><code>indicator_<wbr>features_<wbr></code></dt><dd>The columns that get a <code>missingindicator_{column}</code> column, learned by <code>fit</code> with <code>add_indicator(true)</code> (scikit-learn’s <code>indicator_.features_</code>).</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 </section>
 
@@ -372,6 +440,18 @@ wide = encoder.fit_transform(df[["course", "internet_access"]])
 print(wide.columns.tolist())</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 5 settings</summary><dl>
+<div><dt><code>categories</code></dt><dd>The categories of each column in output order: list <code>i</code> is for column <code>i</code>. With <code>handle_unknown("error")</code>, <code>fit</code> fails if the data has a category that is not in its list.</dd></div>
+<div><dt><code>handle_<wbr>unknown</code></dt><dd><code>"error"</code> (the default), <code>"ignore"</code> or <code>"infrequent_if_exist"</code>: what <code>transform</code> does with a category that <code>fit</code> never saw.</dd></div>
+<div><dt><code>drop</code></dt><dd><code>"first"</code> or <code>"if_binary"</code>: leave out one column per feature. Default: none.</dd></div>
+<div><dt><code>min_<wbr>frequency</code></dt><dd>Categories seen fewer times than this are rare: a count of 1 or more, or a share of the rows below 1.</dd></div>
+<div><dt><code>max_<wbr>categories</code></dt><dd>The most output columns per feature, the rare column included: the least frequent categories become rare.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>categories_<wbr></code></dt><dd>Column to its categories (sorted, or your order), learned by <code>fit</code>.</dd></div>
+<div><dt><code>infrequent_<wbr>categories_<wbr></code></dt><dd>Column to its rare categories, learned by <code>fit</code>; empty when none are rare.</dd></div>
+<div><dt><code>drop_<wbr>idx_<wbr></code></dt><dd>Column to the place in <code>categories_</code> of the category whose column is left out, learned by <code>fit</code> with <code>drop</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="ordinal-encoder"><code>OrdinalEncoder</code></h3>
 <p class="item-lede">One number per category, in the order you give (or sorted). Python: <code>sklearn.preprocessing.OrdinalEncoder</code>.</p>
@@ -419,6 +499,18 @@ codes = encoder.fit_transform(df[["sleep_quality", "facility_rating"]])
 print(encoder.categories_)</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>categories</code></dt><dd>The categories of each column in code order: list <code>i</code> is for column <code>i</code>. With <code>handle_unknown("error")</code>, <code>fit</code> fails if the data has a category that is not in its list.</dd></div>
+<div><dt><code>handle_<wbr>unknown</code></dt><dd><code>"error"</code> (the default) or <code>"use_encoded_value"</code>, which gives an unknown category the code set by <code>OrdinalEncoder::unknown_value</code>.</dd></div>
+<div><dt><code>unknown_<wbr>value</code></dt><dd>The code of an unknown category, for <code>handle_unknown("use_encoded_value")</code>. It can be <code>f64::NAN</code>.</dd></div>
+<div><dt><code>encoded_<wbr>missing_<wbr>value</code></dt><dd>The code of a null or NaN. By default it stays null (scikit-learn’s NaN).</dd></div>
+<div><dt><code>min_<wbr>frequency</code></dt><dd>Categories seen fewer times than this are rare: a count of 1 or more, or a share of the rows below 1.</dd></div>
+<div><dt><code>max_<wbr>categories</code></dt><dd>The most codes per feature, the rare code included.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>categories_<wbr></code></dt><dd>Column to its categories in code order, learned by <code>fit</code>.</dd></div>
+<div><dt><code>infrequent_<wbr>categories_<wbr></code></dt><dd>Column to its rare categories, learned by <code>fit</code>; empty when none are rare.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="label-encoder"><code>LabelEncoder</code></h3>
 <p class="item-lede">Codes a target column 0, 1, 2, ... and turns codes back into labels. Python: <code>sklearn.preprocessing.LabelEncoder</code>.</p>
@@ -460,6 +552,9 @@ back = encoder.inverse_transform(codes)
 print(encoder.classes_)  # ['easy' 'hard' 'moderate']</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>classes_<wbr></code></dt><dd>The sorted classes, learned by <code>fit</code>: class <code>i</code> has code <code>i</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="count-encoder"><code>CountEncoder</code></h3>
 <p class="item-lede">Replaces each category by how many rows have it (or its share). Python: <code>df[c].map(df[c].value_counts())</code>.</p>
@@ -496,6 +591,12 @@ out = df[["course", "study_method"]].apply(lambda c: c.map(c.value_counts(normal
 print(df["course"].value_counts(normalize=True))</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>Its one setting</summary><dl>
+<div><dt><code>normalize</code></dt><dd><code>true</code> gives the share of the non-null rows. Default <code>false</code>.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>counts_<wbr></code></dt><dd>Each column’s categories with their count (or share), most frequent first, learned by <code>fit</code>.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="target-encoder"><code>TargetEncoder</code></h3>
 <p class="item-lede">Replaces each category by the mean target of its rows, pulled toward the overall mean. Python: <code>sklearn.preprocessing.TargetEncoder</code>.</p>
@@ -547,6 +648,22 @@ encoder = TargetEncoder(cv=10, smooth=20.0, shuffle=True, random_state=7)
 encoded = encoder.fit_transform(train[columns], train["exam_score"])</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>target_<wbr>type</code></dt><dd>What the target is: <code>"auto"</code> (the default: scikit-learn’s <code>type_of_target</code>, where whole numbers, even as floats, are classes), <code>"continuous"</code>, <code>"binary"</code> or <code>"multiclass"</code>.</dd></div>
+<div><dt><code>smooth</code></dt><dd>The pull toward the overall mean, a number of 0 or more (0: the plain category mean). Default: scikit-learn’s <code>"auto"</code>, the empirical Bayes weight.</dd></div>
+<div><dt><code>cv</code></dt><dd>The folds of <code>fit_transform</code>, 2 or more. Default 5.</dd></div>
+<div><dt><code>shuffle</code></dt><dd>Shuffle the rows before the folds of <code>fit_transform</code>. Default <code>true</code>, as in scikit-learn.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the shuffle, 0 to 2^32 − 1 as in numpy. Default 42.</dd></div>
+<div><dt><code>columns</code></dt><dd>The columns to encode, of any type. Default: every text and boolean column.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The encoded columns, learned by <code>fit</code>.</dd></div>
+<div><dt><code>categories_<wbr></code></dt><dd>Each encoded column’s categories, sorted as text; a missing value is last, as <code>None</code>.</dd></div>
+<div><dt><code>encodings_<wbr></code></dt><dd>Each column’s encoding per class (one list for a binary or continuous target), in the order of <code>categories_</code>, learned on every row.</dd></div>
+<div><dt><code>target_<wbr>type_<wbr></code></dt><dd><code>"binary"</code>, <code>"multiclass"</code> or <code>"continuous"</code>.</dd></div>
+<div><dt><code>classes_<wbr></code></dt><dd>The target’s classes, sorted; empty for a continuous target.</dd></div>
+<div><dt><code>target_<wbr>mean_<wbr></code></dt><dd>The mean of the (encoded) target over every row, per class.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 </section>
 
@@ -595,6 +712,18 @@ binned = bins.fit_transform(df[["study_hours", "sleep_hours"]])
 print(bins.bin_edges_[0])</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>n_<wbr>bins</code></dt><dd>The number of bins of each column, 2 or more. Default 5.</dd></div>
+<div><dt><code>encode</code></dt><dd><code>"onehot"</code> (the default; also <code>"onehot-dense"</code>, the same here) or <code>"ordinal"</code>.</dd></div>
+<div><dt><code>strategy</code></dt><dd><code>"quantile"</code> (the default), <code>"uniform"</code> or <code>"kmeans"</code>.</dd></div>
+<div><dt><code>quantile_<wbr>method</code></dt><dd>numpy’s percentile method for <code>"quantile"</code>: <code>"averaged_inverted_cdf"</code> (the default), <code>"inverted_cdf"</code> or <code>"linear"</code>.</dd></div>
+<div><dt><code>subsample</code></dt><dd>Learn from at most this many rows, drawn with replacement; <code>None</code> uses every row. Default <code>Some(200_000)</code>.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the subsample, 0 to 2^32 − 1 (numpy’s). Default 42.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>bin_<wbr>edges_<wbr></code></dt><dd>Each column’s bin edges, from its smallest to its largest value, learned by <code>fit</code>.</dd></div>
+<div><dt><code>n_<wbr>bins_<wbr></code></dt><dd>Each column’s number of bins, learned by <code>fit</code> (fewer than <code>n_bins</code> when bins merged).</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 <h3 id="quantile-transformer"><code>QuantileTransformer</code></h3>
 <p class="item-lede">Replaces each value by its rank between 0 and 1 (or by a normal score): outliers become just the last rank. Python: <code>sklearn.preprocessing.QuantileTransformer</code>.</p>
@@ -636,6 +765,100 @@ q = QuantileTransformer(n_quantiles=500, output_distribution="normal", subsample
 normal = q.fit_transform(df[["study_hours", "class_attendance"]])</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 4 settings</summary><dl>
+<div><dt><code>n_<wbr>quantiles</code></dt><dd>The quantiles to keep, 1 or more. Default 1,000.</dd></div>
+<div><dt><code>output_<wbr>distribution</code></dt><dd><code>"uniform"</code> (the default) or <code>"normal"</code>.</dd></div>
+<div><dt><code>subsample</code></dt><dd>Learn from at most this many rows, drawn without replacement; <code>None</code> uses every row. Default <code>Some(10_000)</code>.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the subsample, 0 to 2^32 − 1 (numpy’s). Default 42.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>n_<wbr>quantiles_<wbr></code></dt><dd>The quantiles actually kept: <code>n_quantiles</code>, or the rows when there are fewer.</dd></div>
+<div><dt><code>quantiles_<wbr></code></dt><dd>Each column’s quantiles at <code>references_</code>, learned by <code>fit</code>; none for a column with no number (scikit-learn’s NaN quantiles), which maps to NaN.</dd></div>
+<div><dt><code>references_<wbr></code></dt><dd>The levels of the quantiles, <code>n_quantiles_</code> steps from 0 to 1.</dd></div>
+</dl></details>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+</section>
+
+<section class="doc-section" aria-labelledby="reduce">
+<h2 id="reduce">Fewer columns</h2>
+<h3 id="pca"><code>PCA</code></h3>
+<p class="item-lede">Turns many columns into a few that keep most of their variance. Scale the columns first. Python: <code>sklearn.decomposition.PCA</code>.</p>
+<ul><li>It picks the solver as scikit-learn does. On a large, wide table with a small <code>n_components</code> that is the random one, with scikit-learn's numbers for the same <code>random_state</code>. <code>.svd_solver("full")</code> is always exact.</li><li>Empty cells are an error, as in scikit-learn: put a <code>SimpleImputer</code> before it.</li></ul>
+<div class="code-tabs variants">
+  <div class="tablist" role="tablist" aria-label="PCA examples">
+    <button type="button" role="tab" id="pca-simple-tab" aria-controls="pca-simple" aria-selected="true" tabindex="0">Simple</button>
+    <button type="button" role="tab" id="pca-nerdy-tab" aria-controls="pca-nerdy" aria-selected="false" tabindex="-1">Nerdy</button>
+  </div>
+  <div role="tabpanel" id="pca-simple" aria-labelledby="pca-simple-tab" tabindex="0"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::prelude::*;
+
+let ds = Dataset::new(df!("x" =&gt; [1.0, 2.0, 3.0, 4.0, 5.0], "y" =&gt; [2.1, 3.9, 6.2, 7.8, 10.1]).unwrap(), "");
+let mut pca = PCA::new().n_components(1);
+let out: Dataset = pca.fit_transform(&amp;ds);
+println!("{:?} {:.4?}", out.columns(), pca.explained_variance_ratio_); // ["pca0"] [0.9996]</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+from sklearn.decomposition import PCA
+
+ds = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0, 5.0], "y": [2.1, 3.9, 6.2, 7.8, 10.1]})
+pca = PCA(n_components=1).set_output(transform="pandas")
+out = pca.fit_transform(ds)
+print(list(out.columns), pca.explained_variance_ratio_)  # ['pca0'] [0.9996]</code></pre>
+  </div></div>
+  <div role="tabpanel" id="pca-nerdy" aria-labelledby="pca-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
+<pre><code class="rust">use rusmlai::{prelude::*, steps};
+
+let ds: Dataset = read_csv("train.csv");
+let columns = ["age", "study_hours", "class_attendance", "sleep_hours"];
+
+// As many components as it takes to keep 90% of the variance, in a pipeline
+let prep = ColumnTransformer::new()
+    .add("num", &amp;columns, steps![StandardScaler::new(), PCA::new().n_components(0.9)]);
+let mut pipe = Pipeline::new(prep, LinearRegression::new());
+pipe.fit(&amp;ds, "exam_score");
+
+// Where do the bars get flat?
+let mut pca = PCA::new();
+pca.fit(&amp;StandardScaler::new().fit_transform(&amp;ds.select(&amp;columns)));
+pca.scree_plot();</code></pre>
+<pre class="py"><code class="python">import matplotlib.pyplot as plt
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+df = pd.read_csv("train.csv")
+columns = ["age", "study_hours", "class_attendance", "sleep_hours"]
+
+# As many components as it takes to keep 90% of the variance, in a pipeline
+prep = ColumnTransformer([("num", make_pipeline(StandardScaler(), PCA(n_components=0.9)), columns)])
+pipe = Pipeline([("prep", prep), ("model", LinearRegression())]).fit(df, df["exam_score"])
+
+# Where do the bars get flat?
+pca = PCA().fit(StandardScaler().fit_transform(df[columns]))
+plt.bar(pca.get_feature_names_out(), pca.explained_variance_ratio_)</code></pre>
+  </div></div>
+</div>
+<details class="settings"><summary>All 6 settings</summary><dl>
+<div><dt><code>n_<wbr>components</code></dt><dd>How many components to keep: <code>2</code>, <code>0.95</code> or <code>"mle"</code> (<code>NComponents</code>). Default: all, the smaller of the counts of rows and columns.</dd></div>
+<div><dt><code>whiten</code></dt><dd><code>true</code> divides each component by its standard deviation. Default <code>false</code>.</dd></div>
+<div><dt><code>svd_<wbr>solver</code></dt><dd>How <code>fit</code> finds the components. Default <code>"auto"</code>, scikit-learn’s rule: <code>"covariance_eigh"</code>, from the covariance: at most 1,000 columns and 10 rows or more per column. <code>"full"</code>, all the singular values, exactly: other tables of at most 500 rows and columns, and any <code>n_components</code> that is no count below 80% of the smaller of the two. <code>"randomized"</code>, only the components kept, from random numbers (Halko, Martinsson and Tropp): the rest. The first components are close to exact; choose <code>"full"</code> where the last digits matter.</dd></div>
+<div><dt><code>random_<wbr>state</code></dt><dd>The seed of the <code>"randomized"</code> solver. Default 42.</dd></div>
+<div><dt><code>n_<wbr>oversamples</code></dt><dd>How many directions the <code>"randomized"</code> solver follows beyond those it keeps: more are closer to exact and slower. Default 10.</dd></div>
+<div><dt><code>iterated_<wbr>power</code></dt><dd>How many times the <code>"randomized"</code> solver goes over the data to sharpen its directions. Not set, it is scikit-learn’s <code>"auto"</code>: 7 for fewer components than 10% of the smaller of rows and columns, else 4.</dd></div>
+</dl></details>
+<details class="settings"><summary>What <code>fit</code> learns</summary><dl>
+<div><dt><code>components_<wbr></code></dt><dd>A row per component, the largest variance first: its weight for each column. The largest weight of a row is positive, as in scikit-learn (the first of equal ones).</dd></div>
+<div><dt><code>explained_<wbr>variance_<wbr></code></dt><dd>The variance of each component kept.</dd></div>
+<div><dt><code>explained_<wbr>variance_<wbr>ratio_<wbr></code></dt><dd>Its share of the variance of all the columns (0 when no column varies).</dd></div>
+<div><dt><code>singular_<wbr>values_<wbr></code></dt><dd>The singular value of each: √(variance × (rows − 1)).</dd></div>
+<div><dt><code>mean_<wbr></code></dt><dd>The mean of each column, which <code>transform</code> takes off first.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The columns of the fit, in the order of <code>mean_</code> and of each row of <code>components_</code> (a list: a map would come back from a saved file sorted by name).</dd></div>
+<div><dt><code>n_<wbr>components_<wbr></code></dt><dd>How many components <code>fit</code> kept.</dd></div>
+<div><dt><code>n_<wbr>samples_<wbr></code></dt><dd>The rows of the fit.</dd></div>
+<div><dt><code>noise_<wbr>variance_<wbr></code></dt><dd>The mean variance of the components left out; 0 when all are kept.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 </section>
 
@@ -726,6 +949,11 @@ prep = ColumnTransformer([
 features = prep.fit_transform(df.drop(columns="id"))</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>All 3 settings</summary><dl>
+<div><dt><code>add</code></dt><dd>Runs <code>steps</code> in order on <code>columns</code>; see <code>ColumnTransformer</code> for the rules.</dd></div>
+<div><dt><code>remainder</code></dt><dd><code>"drop"</code> (the default) or <code>"passthrough"</code>: what happens to input columns no add reads.</dd></div>
+<div><dt><code>verbose_<wbr>feature_<wbr>names_<wbr>out</code></dt><dd><code>true</code> (the default) names outputs <code>{add}__{column}</code>; <code>false</code> keeps <code>{column}</code>, and a name that comes out twice fails <code>fit</code>. Later adds read outputs by the same names.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 
 <h3 id="pipeline"><code>Pipeline</code></h3>
@@ -781,6 +1009,9 @@ print(f"R² {pipe.score(test.drop(columns='exam_score'), test['exam_score']):.4f
 print(pipe.named_steps["model"].coef_)</code></pre>
   </div></div>
 </div>
+<details class="settings"><summary>Its one setting</summary><dl>
+<div><dt><code>sampler</code></dt><dd>Trains the model on rows that a <code>RandomOverSampler</code> or a <code>RandomUnderSampler</code> drew from the preprocessed ones, like a sampler step of imbalanced-learn’s <code>Pipeline</code>. The preprocessing learns from every row, and <code>predict</code> and <code>score</code> see every row as it is: only the model’s fit is resampled, in each fold of a cross-validation too.</dd></div>
+</dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
 
 </section>
@@ -791,16 +1022,21 @@ print(pipe.named_steps["model"].coef_)</code></pre>
     </main>
   </div>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="index.html">Guide</a>
-      <a href="data.html">Data</a>
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
       <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
       <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
       <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="versions.html">Versions</a>
     </nav>
   </footer>
 </body>

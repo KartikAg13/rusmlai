@@ -10,18 +10,18 @@
 
 mod common;
 
-use std::{hint::black_box, path::PathBuf, time::Duration};
+use std::{hint::black_box, path::PathBuf};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use polars::frame::DataFrame;
-use rusmlai::{
-    dataset::Dataset,
-    display::Figure,
-    plot::error::PlotError,
-};
+use rusmlai::{dataset::Dataset, display::Figure, plot::error::PlotError};
 
 /// A chart's name, the rows it reads (0: all 630,000) and the call.
-type Chart = (&'static str, usize, fn(&Dataset) -> Result<Figure, PlotError>);
+type Chart = (
+    &'static str,
+    usize,
+    fn(&Dataset) -> Result<Figure, PlotError>,
+);
 
 const CHARTS: &[Chart] = &[
     ("bar", 0, |d| d.try_bar("course", "exam_score", "", "mean")),
@@ -36,7 +36,9 @@ const CHARTS: &[Chart] = &[
     ("hist", 0, |d| d.try_hist("exam_score", "", 30)),
     ("hist_hue", 0, |d| d.try_hist("exam_score", "gender", 30)),
     ("boxplot", 0, |d| d.try_boxplot("course", "exam_score", "")),
-    ("stripplot", 2500, |d| d.try_stripplot("course", "exam_score", "")),
+    ("stripplot", 2500, |d| {
+        d.try_stripplot("course", "exam_score", "")
+    }),
     ("kdeplot", 0, |d| d.try_kdeplot("exam_score", "gender")),
     ("violinplot", 50_000, |d| {
         d.try_violinplot("course", "exam_score", "")
@@ -61,11 +63,22 @@ const CHARTS: &[Chart] = &[
         )
     }),
     // The chart modes (2026-12-21).
-    ("bar_horizontal", 0, |d| d.try_bar("course", "exam_score", "", "mean").map(Figure::horizontal)),
-    ("count_hue_stacked", 0, |d| d.try_bar("course", "", "gender", "").map(Figure::stacked)),
-    ("count_percent", 0, |d| d.try_bar("course", "", "", "").map(Figure::percent)),
-    ("hist_kde", 0, |d| d.try_hist("exam_score", "", 30).map(Figure::kde)),
-    ("describe_bar_column", 0, |d| d.try_describe_bar("exam_score", "")),
+    ("bar_horizontal", 0, |d| {
+        d.try_bar("course", "exam_score", "", "mean")
+            .map(Figure::horizontal)
+    }),
+    ("count_hue_stacked", 0, |d| {
+        d.try_bar("course", "", "gender", "").map(Figure::stacked)
+    }),
+    ("count_percent", 0, |d| {
+        d.try_bar("course", "", "", "").map(Figure::percent)
+    }),
+    ("hist_kde", 0, |d| {
+        d.try_hist("exam_score", "", 30).map(Figure::kde)
+    }),
+    ("describe_bar_column", 0, |d| {
+        d.try_describe_bar("exam_score", "")
+    }),
 ];
 
 fn rows(df: &DataFrame, n: usize) -> DataFrame {
@@ -77,8 +90,8 @@ fn charts(c: &mut Criterion) {
 
     let mut g = c.benchmark_group("plot");
     g.sample_size(10)
-        .warm_up_time(Duration::from_secs(1))
-        .measurement_time(Duration::from_secs(3));
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(common::seconds(3));
     for &(name, n, chart) in CHARTS {
         // In memory: no cache files, so nothing here touches the fixture's `metadata/` folder.
         let part: DataFrame = rows(&df, n);
@@ -111,8 +124,8 @@ fn png(c: &mut Criterion) {
 
     let mut g = c.benchmark_group("plot/png");
     g.sample_size(10)
-        .warm_up_time(Duration::from_secs(1))
-        .measurement_time(Duration::from_secs(3));
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(common::seconds(3));
     for &(name, n, chart) in CHARTS {
         let figure: Figure = chart(&Dataset::new(rows(&df, n), "")).unwrap();
         let path: PathBuf = dir.join(format!("{name}.png"));

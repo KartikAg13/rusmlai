@@ -2,97 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Jupyter notebooks | rusmlai</title>
   <meta name="description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/notebooks.html">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Jupyter notebooks | rusmlai">
   <meta property="og:description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/notebooks.html">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/notebooks.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/notebooks.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Jupyter notebooks, a chapter of the rusmlai guide">
+  <meta property="og:image:alt" content="Jupyter notebooks, a page of the rusmlai guide">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Jupyter notebooks | rusmlai">
-  <meta name="twitter:description" content="Use rusmlai in Jupyter through the evcxr Rust kernel.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/notebooks.png">
-  <meta name="twitter:image:alt" content="Jupyter notebooks, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="../style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../dots.js" defer></script>
   <script src="../site.js" defer></script>
 </head>
-<body style="--chapter: var(--c5)">
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="doc">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="../index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="index.html">Guide</a></li>
-            <li><a href="notebooks.html" aria-current="page">Notebooks</a></li>
-            <li><a href="data.html">Data</a></li>
-            <li><a href="charts.html">Charts</a></li>
-            <li><a href="preprocessing.html">Preprocessing</a></li>
-            <li><a href="models.html">Models</a></li>
-            <li><a href="selection.html">Model selection</a></li>
-            <li><a href="names.html">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <div class="docs">
-    <nav class="rail" aria-label="Guide chapters">
-      <h2>Guide</h2>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
       <ul>
         <li><a href="index.html">Getting started</a></li>
-        <li><a href="notebooks.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Jupyter notebooks</a></li>
+        <li><a href="notebooks.html" aria-current="page">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
         <li><a href="data.html">Loading data</a></li>
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
         <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
         <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
         <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html" aria-current="page">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 02 · Interactive notebooks</p>
-      <h1>Jupyter notebooks</h1>
-      <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">The <a href="https://github.com/evcxr/evcxr">evcxr</a> kernel compiles and runs Rust in JupyterLab one cell at a time. rusmlai detects the notebook runtime automatically: tables render as styled HTML and charts appear inline as hoverable SVGs.</p>
+      <header class="chapter">
+        <h1>Jupyter notebooks</h1>
+        <p id="chapter-lead" class="intro">The <a href="https://github.com/evcxr/evcxr">evcxr</a> kernel compiles and runs Rust in JupyterLab one cell at a time. rusmlai detects the notebook runtime automatically: tables render as styled HTML and charts appear inline as hoverable SVGs.</p>
+        <canvas class="glyph" data-shape="cells" aria-hidden="true"></canvas>
+      </header>
 
 <section class="doc-section" aria-labelledby="install">
         <h2 id="install">Install the kernel</h2>
@@ -103,7 +129,7 @@
 evcxr_jupyter --install</code></pre>
 
         <h3 id="install-launch">Verifying the Rust kernel</h3>
-        <p>Run <code>jupyter kernelspec list</code> to confirm <code>rust</code> appears, then start <code>jupyter lab</code> and create a notebook using the <strong>Rust</strong> kernel. Sample notebooks (<code>notebooks/s6e1.ipynb</code> and <code>s6e2.ipynb</code> in the repository) demonstrate every chart cell-by-cell.</p>
+        <p>Run <code>jupyter kernelspec list</code> to confirm <code>rust</code> appears, then start <code>jupyter lab</code> and create a notebook using the <strong>Rust</strong> kernel.</p>
       </section>
 
       <section class="doc-section" aria-labelledby="first-cell">
@@ -114,7 +140,7 @@ evcxr_jupyter --install</code></pre>
         <pre><code class="rust">:cache 5000
 :offline 1
 :linker mold
-:dep rusmlai = "0.9"</code></pre>
+:dep rusmlai = "1.0"</code></pre>
         <ul>
           <li><code>:cache 5000</code> retains up to 5,000 MiB of compiled artifacts across kernel restarts so later notebooks open immediately.</li>
           <li><code>:offline 1</code> prevents evcxr from re-resolving crates online; evcxr has no <code>Cargo.lock</code>, so a new patch release of Polars would otherwise force a full recompile.</li>
@@ -147,7 +173,7 @@ df.describe()</code></pre>
         <h2 id="charts">Charts</h2>
 
         <h3 id="charts-svg">Inline SVG with hover tooltips</h3>
-        <p>Every <code>Figure</code> implements evcxr’s display protocol plus <code>Drop</code>: when a chart expression goes out of scope at the end of a cell—even when terminated by a semicolon—it emits inline SVG HTML so <code>&lt;title&gt;</code> tooltips appear when you hover any bar, violin, heatmap cell, or scatter point.</p>
+        <p>Every <code>Figure</code> implements evcxr’s display protocol plus <code>Drop</code>: when a chart expression goes out of scope at the end of a cell, even one that ends in a semicolon, it emits inline SVG HTML so <code>&lt;title&gt;</code> tooltips appear when you hover any bar, violin, heatmap cell, or scatter point.</p>
         <pre><code class="rust">ds.boxplot("course", "exam_score", "")
     .title("Scores per course");</code></pre>
 <pre class="py"><code class="python">import seaborn as sns
@@ -170,7 +196,7 @@ set_palette("colorblind");</code></pre>
 sns.set_theme(style="whitegrid", palette="colorblind")</code></pre>
 
         <h3 id="defaults-override">Per-chart overrides</h3>
-        <p>Settings chained onto an individual chart—such as <code>.theme("dark")</code> or <code>.palette("viridis")</code>—always override the notebook defaults for that figure alone.</p>
+        <p>Settings chained onto one chart, such as <code>.theme("dark")</code> or <code>.palette("pastel")</code>, always override the notebook defaults for that figure alone.</p>
       </section>
 
       <section class="doc-section" aria-labelledby="problems">
@@ -189,16 +215,21 @@ sns.set_theme(style="whitegrid", palette="colorblind")</code></pre>
     </main>
   </div>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="index.html">Guide</a>
-      <a href="data.html">Data</a>
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
       <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
       <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
       <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="versions.html">Versions</a>
     </nav>
   </footer>
 </body>

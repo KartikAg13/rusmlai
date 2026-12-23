@@ -2,97 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Python names | rusmlai</title>
   <meta name="description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/names.html">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Python names | rusmlai">
   <meta property="og:description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/names.html">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/names.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/names.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Python names, a chapter of the rusmlai guide">
+  <meta property="og:image:alt" content="Python names, a page of the rusmlai guide">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Python names | rusmlai">
-  <meta name="twitter:description" content="Complete reference mapping pandas, seaborn, matplotlib, scikit-learn, statsmodels, XGBoost, LightGBM, and CatBoost calls to rusmlai.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/names.png">
-  <meta name="twitter:image:alt" content="Python names, a chapter of the rusmlai guide">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="../style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#chapter-lead" blocking="render">
+  <script src="../dots.js" defer></script>
   <script src="../site.js" defer></script>
 </head>
-<body style="--chapter: var(--c8)">
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="doc">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="../index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="index.html">Guide</a></li>
-            <li><a href="notebooks.html">Notebooks</a></li>
-            <li><a href="data.html">Data</a></li>
-            <li><a href="charts.html">Charts</a></li>
-            <li><a href="preprocessing.html">Preprocessing</a></li>
-            <li><a href="models.html">Models</a></li>
-            <li><a href="selection.html">Model selection</a></li>
-            <li><a href="names.html" aria-current="page">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="../index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="index.html">Guide</a>
+      <a href="charts.html">Charts</a>
+      <a href="models.html">Models</a>
+      <a href="names.html" aria-current="page">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <div class="docs">
-    <nav class="rail" aria-label="Guide chapters">
-      <h2>Guide</h2>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
       <ul>
         <li><a href="index.html">Getting started</a></li>
         <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
         <li><a href="data.html">Loading data</a></li>
         <li><a href="charts.html">Charts</a></li>
         <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
         <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
         <li><a href="selection.html">Model selection</a></li>
-        <li><a href="names.html" aria-current="page"><span class="marker" aria-hidden="true"></span>Python names</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html" aria-current="page">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <div class="docs">
+    <nav class="rail" aria-label="Guide">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="index.html">Getting started</a></li>
+        <li><a href="notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="data.html">Loading data</a></li>
+        <li><a href="charts.html">Charts</a></li>
+        <li><a href="preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="models.html">Models</a></li>
+        <li><a href="linear.html">Linear models</a></li>
+        <li><a href="trees.html">Trees</a></li>
+        <li><a href="ensembles.html">Ensembles</a></li>
+        <li><a href="selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="names.html" aria-current="page">Python names</a></li>
+        <li><a href="versions.html">Versions</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="article">
-      <p class="chapter-kicker">Chapter 08 · Rosetta stone</p>
-      <h1>Python names</h1>
-      <div class="axis" aria-hidden="true"></div>
-      <p id="chapter-lead" class="intro">If you already know the pandas, seaborn, matplotlib, scikit-learn, or XGBoost call, this page maps it directly to Rust. <code>df</code> is a pandas DataFrame and <code>ds</code> is a rusmlai <code>Dataset</code>.</p>
+      <header class="chapter">
+        <h1>Python names</h1>
+        <p id="chapter-lead" class="intro">You know the call in pandas, seaborn, scikit-learn or XGBoost. This page has the same call in Rust. <code>df</code> is a pandas DataFrame and <code>ds</code> is a rusmlai <code>Dataset</code>.</p>
+        <canvas class="glyph" data-shape="pairs" aria-hidden="true"></canvas>
+      </header>
 
 <p>Three conventions cover almost every difference: column lists are string slices (<code>&amp;["a", "b"]</code>), an empty string (<code>""</code>) stands in for Python’s <code>None</code> on optional arguments, and options chain after constructors or chart calls instead of using keyword arguments.</p>
 
@@ -114,7 +140,7 @@
               <tr><td><code>df.columns</code> / <code>df.dtypes</code></td><td><code>ds.columns()</code> / <code>ds.dtypes()</code></td></tr>
               <tr><td><code>df["exam_score"].median()</code></td><td><code>ds.try_numeric_stats("exam_score")?.median</code></td></tr>
               <tr><td><code>df["course"].value_counts()</code></td><td><code>ds.value_counts("course", false)</code></td></tr>
-              <tr><td><code>df["course"].mode()</code></td><td><code>ds.try_categorical_stats("course")?.mode</code></td></tr>
+              <tr><td><code>df["course"].mode()</code></td><td><code>&amp;ds.try_categorical_stats("course")?.mode</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -130,11 +156,21 @@
               <tr><td><code>df.dropna()</code></td><td><code>ds.dropna(&amp;[])</code></td></tr>
               <tr><td><code>df.fillna({"age": 20})</code></td><td><code>ds.fillna(&amp;[("age", Value::from(20))])</code></td></tr>
               <tr><td><code>df.groupby("course")["score"].mean()</code></td><td><code>ds.groupby(&amp;["course"], &amp;[("score", "mean")])</code></td></tr>
-              <tr><td><code>df.pivot_table(...)</code></td><td><code>ds.pivot_table(vals, idx, cols, "mean")</code></td></tr>
+              <tr><td><code>df.pivot_table("score", "course", "year")</code></td><td><code>ds.pivot_table("score", "course", "year", "mean")</code></td></tr>
               <tr><td><code>df.merge(other, on="id", how="left")</code></td><td><code>ds.merge(&amp;other, &amp;["id"], "left")</code></td></tr>
               <tr><td><code>pd.concat([a, b])</code></td><td><code>Dataset::concat(&amp;[&amp;a, &amp;b])</code></td></tr>
               <tr><td><code>pd.get_dummies(df, columns=["course"])</code></td><td><code>ds.get_dummies(&amp;["course"])</code></td></tr>
               <tr><td><code>df.assign(log_x=np.log1p(df["x"]))</code></td><td><code>ds.assign(&amp;[("log_x", col("x").log1p())])</code></td></tr>
+              <tr><td><code>df.query("age &gt;= 20")</code></td><td><code>ds.query(col("age").gt_eq(lit(20)))</code></td></tr>
+              <tr><td><code>df.sort_values("age", ascending=False)</code></td><td><code>ds.sort_values(&amp;["age"], &amp;[false])</code></td></tr>
+              <tr><td><code>df.isna() / df.ffill() / df.bfill()</code></td><td><code>ds.isna() / ds.ffill() / ds.bfill()</code></td></tr>
+              <tr><td><code>df.melt(id_vars=["id"], value_vars=["a", "b"])</code></td><td><code>ds.melt(&amp;["id"], &amp;["a", "b"])</code></td></tr>
+              <tr><td><code>df.shift(1) / df.diff(1)</code></td><td><code>ds.shift(1) / ds.diff(1)</code></td></tr>
+              <tr><td><code>df["course"].unique() / df.nunique()</code></td><td><code>ds.unique("course") / ds.nunique()</code></td></tr>
+              <tr><td><code>df.nlargest(5, "age") / df.nsmallest(5, "age")</code></td><td><code>ds.nlargest(5, "age") / ds.nsmallest(5, "age")</code></td></tr>
+              <tr><td><code>df.mean() / df.quantile(0.9) / df.corr()</code></td><td><code>ds.mean() / ds.quantile(0.9) / ds.corr()</code></td></tr>
+              <tr><td><code>df.rank() / df.clip(0, 100) / df.round(2)</code></td><td><code>ds.rank("average", true, false) / ds.clip(0.0, 100.0) / ds.round(2)</code></td></tr>
+              <tr><td><code>df.to_csv("clean.csv", index=False)</code></td><td><code>ds.to_csv("clean.csv")</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -179,6 +215,8 @@
               <tr><td><code>PrecisionRecallDisplay.from_estimator(m, X, y)</code></td><td><code>PrecisionRecallDisplay::from_estimator(&amp;m, &amp;ds, "y", "")</code></td></tr>
               <tr><td><code>PredictionErrorDisplay.from_estimator(m, X, y)</code></td><td><code>PredictionErrorDisplay::from_estimator(&amp;m, &amp;ds, "y", "residual_vs_predicted")</code></td></tr>
               <tr><td><code>CalibrationDisplay.from_estimator(m, X, y)</code></td><td><code>CalibrationDisplay::from_estimator(&amp;m, &amp;ds, "y", 5, "uniform", "")</code></td></tr>
+              <tr><td><code>DecisionBoundaryDisplay.from_estimator(m, X)</code></td><td><code>DecisionBoundaryDisplay::from_estimator(&amp;m, &amp;ds, "y", "")</code></td></tr>
+              <tr><td><code>LearningCurveDisplay.from_estimator(m, X, y)</code></td><td><code>LearningCurveDisplay::from_estimator(&amp;m, &amp;ds, "y", TrainSizes::default(), 5, "")</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -218,6 +256,24 @@
       <section class="doc-section" aria-labelledby="later">
         <h2 id="later">Models, preprocessing &amp; evaluation</h2>
 
+        <h3 id="later-prep">Preprocessing and pipelines</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">scikit-learn</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>StandardScaler().fit_transform(df[cols])</code></td><td><code>StandardScaler::new().fit_transform(&amp;ds.select(&amp;cols))</code></td></tr>
+              <tr><td><code>SimpleImputer(strategy="median")</code></td><td><code>SimpleImputer::new().strategy("median")</code></td></tr>
+              <tr><td><code>OneHotEncoder(handle_unknown="ignore")</code></td><td><code>OneHotEncoder::new().handle_unknown("ignore")</code></td></tr>
+              <tr><td><code>OrdinalEncoder(categories=[["poor", "good"]])</code></td><td><code>OrdinalEncoder::new().categories(&amp;[&amp;["poor", "good"]])</code></td></tr>
+              <tr><td><code>TargetEncoder().fit_transform(X, y)</code></td><td><code>TargetEncoder::new().fit_transform(&amp;ds, "y")</code></td></tr>
+              <tr><td><code>KBinsDiscretizer(n_bins=5, encode="ordinal")</code></td><td><code>KBinsDiscretizer::new().n_bins(5).encode("ordinal")</code></td></tr>
+              <tr><td><code>PCA(n_components=0.95)</code></td><td><code>PCA::new().n_components(0.95)</code></td></tr>
+              <tr><td><code>ColumnTransformer([("num", StandardScaler(), cols)])</code></td><td><code>ColumnTransformer::new().add("num", &amp;cols, steps![StandardScaler::new()])</code></td></tr>
+              <tr><td><code>Pipeline([("prep", prep), ("model", Ridge())])</code></td><td><code>Pipeline::new(prep, Ridge::new())</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
         <h3 id="later-linear">Linear models, <code>LinearRegression</code> &amp; <code>OlsSummary</code></h3>
         <div class="table-wrap">
           <table>
@@ -229,6 +285,7 @@
               <tr><td><code>Ridge(alpha=1.0)</code> / <code>RidgeCV(alphas=[...])</code></td><td><code>Ridge::new().alpha(1.0)</code> / <code>RidgeCV::new().alphas([...])</code></td></tr>
               <tr><td><code>Lasso(alpha=0.1)</code> / <code>ElasticNet(l1_ratio=0.5)</code></td><td><code>Lasso::new().alpha(0.1)</code> / <code>ElasticNet::new().l1_ratio(0.5)</code></td></tr>
               <tr><td><code>LogisticRegression(C=1.0)</code> / <code>RidgeClassifier()</code></td><td><code>LogisticRegression::new().C(1.0)</code> / <code>RidgeClassifier::new()</code></td></tr>
+              <tr><td><code>GaussianNB() / CategoricalNB()</code></td><td><code>GaussianNB::new() / CategoricalNB::new()</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -242,34 +299,70 @@
               <tr><td><code>xgb.fit(X, y, eval_set=[(X_val, y_val)])</code></td><td><code>xgb.fit_eval_set(&amp;train, "y", &amp;eval)</code></td></tr>
               <tr><td><code>xgb.save_model("exam.json")</code></td><td><code>xgb.save_model("exam.json")</code></td></tr>
               <tr><td><code>LGBMRegressor(num_leaves=31)</code> / <code>CatBoostRegressor(depth=6)</code></td><td><code>LGBMRegressor::new().num_leaves(31)</code> / <code>CatBoostRegressor::new().depth(6)</code></td></tr>
+              <tr><td><code>XGBRanker().fit(X, y, qid=df["query"])</code> / <code>LGBMRanker().fit(X, y, group=sizes)</code></td><td><code>XGBRanker::new("query").fit(&amp;ds, "y")</code> / <code>LGBMRanker::new("query").fit(&amp;ds, "y")</code></td></tr>
               <tr><td><code>HistGradientBoostingRegressor(max_leaf_nodes=63)</code></td><td><code>HistGradientBoostingRegressor::new().max_leaf_nodes(63)</code></td></tr>
               <tr><td><code>RandomForestRegressor(n_estimators=200)</code></td><td><code>RandomForestRegressor::new().n_estimators(200)</code></td></tr>
+              <tr><td><code>StackingRegressor([("ridge", Ridge()), ("lgbm", LGBMRegressor())])</code></td><td><code>StackingRegressor::new().add("ridge", Ridge::new()).add("lgbm", LGBMRegressor::new())</code></td></tr>
+              <tr><td><code>XGBRegressor(monotone_constraints={"study_hours": 1})</code></td><td><code>XGBRegressor::new().monotone_constraints(&amp;[("study_hours", 1)])</code></td></tr>
+              <tr><td><code>RandomForestRegressor(warm_start=True)</code></td><td><code>RandomForestRegressor::new().warm_start(true)</code></td></tr>
               <tr><td><code>train_test_split(df, test_size=0.2, random_state=42)</code></td><td><code>train_test_split(&amp;ds, 0.2, 42, "")</code></td></tr>
               <tr><td><code>cross_val_score(m, X, y, cv=5, scoring="roc_auc")</code></td><td><code>cross_val_score(&amp;m, &amp;ds, "y", 5, "roc_auc")</code></td></tr>
               <tr><td><code>GridSearchCV(m, {"max_depth": [4, 8]}, cv=5)</code></td><td><code>GridSearchCV::new(m).param_grid("max_depth", [4, 8]).cv(5)</code></td></tr>
+              <tr><td><code>RandomizedSearchCV(m, {"max_depth": [4, 8, 12]}, n_iter=2)</code></td><td><code>RandomizedSearchCV::new(m).param_distributions("max_depth", [4, 8, 12]).n_iter(2)</code></td></tr>
+              <tr><td><code>learning_curve(m, X, y, train_sizes=[0.1, 1.0])</code></td><td><code>learning_curve(&amp;m, &amp;ds, "y", [0.1, 1.0], 5, "")</code></td></tr>
+              <tr><td><code>cross_val_score(m, X, y, cv=GroupKFold(5), groups=df["shop"])</code></td><td><code>cross_val_score(&amp;m, &amp;ds, "y", GroupKFold::new("shop"), "")</code></td></tr>
+              <tr><td><code>TimeSeriesSplit(4) / ShuffleSplit(10) / RepeatedKFold(n_repeats=3)</code></td><td><code>TimeSeriesSplit::new().n_splits(4) / ShuffleSplit::new() / RepeatedKFold::new().n_repeats(3)</code></td></tr>
+              <tr><td><code>validation_curve(m, X, y, param_name="max_depth", param_range=[2, 6])</code></td><td><code>validation_curve(&amp;m, &amp;ds, "y", "max_depth", [2, 6], 5, "")</code></td></tr>
+              <tr><td><code>permutation_importance(m, X, y, n_repeats=5)</code></td><td><code>permutation_importance(&amp;m, &amp;ds, "y", "", 5, 42, 1.0)</code></td></tr>
+              <tr><td><code>shap.TreeExplainer(m)(X)</code></td><td><code>TreeExplainer::new(&amp;m).shap_values(&amp;ds)</code></td></tr>
+              <tr><td><code>shap.plots.beeswarm(explained)</code></td><td><code>explained.beeswarm()</code></td></tr>
+              <tr><td><code>RandomOverSampler().fit_resample(X, y)</code></td><td><code>RandomOverSampler::new().fit_resample(&amp;ds, "y")</code></td></tr>
+              <tr><td><code>skops.io.dump(model, path)</code></td><td><code>model.save_skops(path)</code></td></tr>
+              <tr><td><code>mlflow.sklearn.autolog()</code></td><td><code>ds.journal()</code></td></tr>
+              <tr><td><code>joblib.load("run-3.joblib")</code></td><td><code>model.load_run(&amp;train, "r03")</code></td></tr>
+              <tr><td><code>tree.tree_.node_count / tree.get_depth()</code></td><td><code>tree.tree_.node_count() / tree.get_depth()</code></td></tr>
               <tr><td><code>joblib.dump(model, "m.joblib")</code></td><td><code>model.save("m.model")</code> / <code>Model::load("m.model")</code></td></tr>
             </tbody>
           </table>
         </div>
-        <p>For every parameter setter and error type, run <code>cargo doc --open</code> in your project—every public item shows its Rust example right next to its Python twin.</p>
+        <h3 id="later-metrics">Metrics</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">scikit-learn</th><th scope="col">rusmlai</th></tr></thead>
+            <tbody>
+              <tr><td><code>r2_score(y, p) / root_mean_squared_error(y, p)</code></td><td><code>r2_score(&amp;y, &amp;p) / root_mean_squared_error(&amp;y, &amp;p)</code></td></tr>
+              <tr><td><code>accuracy_score(y, p) / f1_score(y, p, average="macro")</code></td><td><code>accuracy_score(&amp;y, &amp;p) / f1_score(&amp;y, &amp;p, "", "macro")</code></td></tr>
+              <tr><td><code>roc_auc_score(y, score) / log_loss(y, proba)</code></td><td><code>roc_auc_score(&amp;y, &amp;score) / log_loss(&amp;y, &amp;proba)</code></td></tr>
+              <tr><td><code>confusion_matrix(y, p, normalize="true")</code></td><td><code>confusion_matrix(&amp;y, &amp;p, "true")</code></td></tr>
+              <tr><td><code>classification_report(y, p)</code></td><td><code>classification_report(&amp;y, &amp;p)</code></td></tr>
+              <tr><td><code>ndcg_score([y], [score], k=10)</code></td><td><code>ndcg_score(&amp;y, &amp;score, &amp;query, Some(10))</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The guide lists every setting under each model and transformer. <code>cargo doc --open</code> shows the rest, error types included: every public item has a Rust example next to its Python twin.</p>
       </section>
 
       <nav class="pager" aria-label="Pages">
-        <a href="selection.html"><small>Previous</small><span>Model selection</span></a>
+        <a href="selection.html"><small>Previous</small><span>Model selection</span></a><a class="next" href="versions.html"><small>Next</small><span>Versions</span></a>
       </nav>
     </main>
   </div>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="index.html">Guide</a>
-      <a href="data.html">Data</a>
+      <a href="index.html">Getting started</a>
+      <a href="notebooks.html">Jupyter notebooks</a>
+      <a href="data.html">Loading data</a>
       <a href="charts.html">Charts</a>
+      <a href="preprocessing.html">Preprocessing</a>
       <a href="models.html">Models</a>
+      <a href="linear.html">Linear models</a>
+      <a href="trees.html">Trees</a>
+      <a href="ensembles.html">Ensembles</a>
       <a href="selection.html">Model selection</a>
       <a href="names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="versions.html">Versions</a>
     </nav>
   </footer>
 </body>

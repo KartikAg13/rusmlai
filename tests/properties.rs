@@ -131,7 +131,11 @@ fn partitions(folds: &[(Vec<IdxSize>, Vec<IdxSize>)], n: usize) -> Result<(), Te
         rest.sort_unstable();
         prop_assert_eq!(sorted, rest, "a fold trains on the rows it does not test");
     }
-    prop_assert!(seen.iter().all(|&k| k == 1), "every row is tested once: {:?}", seen);
+    prop_assert!(
+        seen.iter().all(|&k| k == 1),
+        "every row is tested once: {:?}",
+        seen
+    );
     Ok(())
 }
 
@@ -142,7 +146,10 @@ fn numbers(values: &[f64]) -> Series {
 /// Scores with ties (rounded to a step of 0.5) and binary labels holding both classes.
 fn scored() -> impl Strategy<Value = (Vec<f64>, Vec<i64>)> {
     (2usize..120).prop_flat_map(|n| {
-        (vec((-10i32..10).prop_map(|s| f64::from(s) / 2.0), n), vec(0i64..2, n))
+        (
+            vec((-10i32..10).prop_map(|s| f64::from(s) / 2.0), n),
+            vec(0i64..2, n),
+        )
             .prop_filter("both classes", |(_, y)| y.contains(&0) && y.contains(&1))
     })
 }

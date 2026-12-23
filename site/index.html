@@ -2,428 +2,442 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rusmlai: pandas, scikit-learn and seaborn names in Rust</title>
-  <meta name="description" content="A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn, seaborn and XGBoost. Polars underneath. Works in .rs programs and Jupyter notebooks.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>rusmlai: machine learning in Rust with the Python names you know</title>
+  <meta name="description" content="A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn, seaborn and XGBoost. It runs on Polars, in .rs programs and in Jupyter notebooks.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/">
-  <meta name="theme-color" content="#0e1015">
+  <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
-  <meta property="og:title" content="rusmlai: pandas, scikit-learn and seaborn names in Rust">
-  <meta property="og:description" content="A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn, seaborn and XGBoost. Polars underneath. Works in .rs programs and Jupyter notebooks.">
+  <meta property="og:title" content="rusmlai: machine learning in Rust with the Python names you know">
+  <meta property="og:description" content="A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn, seaborn and XGBoost. It runs on Polars, in .rs programs and in Jupyter notebooks.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/">
-  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/home.png">
+  <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/home.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="rusmlai, tabular machine learning in Rust">
+  <meta property="og:image:alt" content="rusmlai: dunes of cream sand under the words The pandas, scikit-learn and seaborn names you know, in Rust">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="rusmlai: pandas, scikit-learn and seaborn names in Rust">
-  <meta name="twitter:description" content="A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn, seaborn and XGBoost. Polars underneath. Works in .rs programs and Jupyter notebooks.">
-  <meta name="twitter:image" content="https://kartikag13.github.io/rusmlai/img/og/home.png">
-  <meta name="twitter:image:alt" content="rusmlai, tabular machine learning in Rust">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,400..800;1,9..144,0..100,0..1,400..800&display=swap">
   <link rel="stylesheet" href="style.css">
-  <script blocking="render">
-    document.documentElement.className = "js";
-    try { document.documentElement.dataset.lang = localStorage.getItem("rusmlai-lang") === "python" ? "python" : "rust"; } catch { document.documentElement.dataset.lang = "rust"; }
-    try {
-      const saved = localStorage.getItem("rusmlai-theme");
-      document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
-    } catch {
-      document.documentElement.dataset.theme = "dark";
-    }
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+      root.classList.add("js");
+      root.dataset.theme = saved("rusmlai-theme") === "light" ? "light" : "dark";
+      root.dataset.lang = saved("rusmlai-lang") === "python" ? "python" : "rust";
+      root.dataset.motion = saved("rusmlai-motion") || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+    })();
   </script>
-  <link rel="expect" href="#hero-fold" blocking="render">
   <script src="site.js" defer></script>
+  <script src="landing.js" defer></script>
 </head>
-<body>
-  <div class="scroll-progress" aria-hidden="true"></div>
+<body class="landing">
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="index.html">
-        <span>rusmlai</span>
-        <span class="wordmark-tag">v0.9</span>
-      </a>
-
-      <div class="header-controls">
-        <nav class="site-nav" aria-label="Primary">
-          <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">Menu</button>
-          <ul id="site-menu" class="site-menu">
-            <li><a href="docs/index.html">Guide</a></li>
-            <li><a href="docs/notebooks.html">Notebooks</a></li>
-            <li><a href="docs/data.html">Data</a></li>
-            <li><a href="docs/charts.html">Charts</a></li>
-            <li><a href="docs/preprocessing.html">Preprocessing</a></li>
-            <li><a href="docs/models.html">Models</a></li>
-            <li><a href="docs/selection.html">Model selection</a></li>
-            <li><a href="docs/names.html">Python names</a></li>
-            <li><a href="https://github.com/KartikAg13/rusmlai">GitHub</a></li>
-          </ul>
-        </nav>
-        <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to Vellum light theme">
-          <span class="theme-dot" aria-hidden="true"></span>
-          <span class="theme-label">Obsidian</span>
-        </button>
+  <header class="bar">
+    <a class="wordmark" href="index.html">rusmlai</a>
+    <nav class="bar-nav" aria-label="Main">
+      <a href="docs/index.html">Guide</a>
+      <a href="docs/charts.html">Charts</a>
+      <a href="docs/models.html">Models</a>
+      <a href="docs/names.html">Python names</a>
+      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+    </nav>
+    <div class="bar-tools">
+      <button class="tool search-button" type="button" data-search aria-keyshortcuts="/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg><span>Search</span><kbd>/</kbd></button>
+      <div class="seg lang-toggle" role="group" aria-label="Language of the examples">
+        <button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>
       </div>
+      <button class="tool theme-toggle" type="button" aria-label="Switch to the light theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="half" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+      <button class="tool menu-button" type="button" popovertarget="site-menu">Menu</button>
     </div>
   </header>
 
-  <main id="main-content" class="page">
-    <section class="hero" aria-labelledby="hero-heading">
-      <div class="hero-main">
-        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Polars 0.55 · faer linear algebra · quantized histogram trees</p>
-        <h1 id="hero-heading">The <em>pandas</em>, <em>scikit-learn</em> and <em>seaborn</em> names you know, in Rust.</h1>
-        <p class="lede">rusmlai reads a CSV, works out every column’s statistics once and keeps them next to the file. Then each chart, fit and score is one line. Polars does the heavy work, and the same code runs in a <code>.rs</code> program and in a Jupyter notebook.</p>
+  <div id="site-menu" class="sheet" popover>
+    <nav aria-label="All pages">
+      <h2>Start</h2>
+      <ul>
+        <li><a href="docs/index.html">Getting started</a></li>
+        <li><a href="docs/notebooks.html">Jupyter notebooks</a></li>
+      </ul>
+      <h2>Data</h2>
+      <ul>
+        <li><a href="docs/data.html">Loading data</a></li>
+        <li><a href="docs/charts.html">Charts</a></li>
+        <li><a href="docs/preprocessing.html">Preprocessing</a></li>
+      </ul>
+      <h2>Models</h2>
+      <ul>
+        <li><a href="docs/models.html">Models</a></li>
+        <li><a href="docs/linear.html">Linear models</a></li>
+        <li><a href="docs/trees.html">Trees</a></li>
+        <li><a href="docs/ensembles.html">Ensembles</a></li>
+        <li><a href="docs/selection.html">Model selection</a></li>
+      </ul>
+      <h2>Reference</h2>
+      <ul>
+        <li><a href="docs/names.html">Python names</a></li>
+        <li><a href="docs/versions.html">Versions</a></li>
+      </ul>
+    </nav>
+  </div>
+  <main id="main-content">
+    <section class="hero night" aria-labelledby="hero-heading">
+      <div class="hero-words">
+        <h1 id="hero-heading">The <b style="color: var(--c5)">pandas</b>, <b style="color: var(--c6)">scikit-learn</b> and <b style="color: var(--c8)">seaborn</b> names <br>you know, in <b style="color: var(--rust)">Rust</b>.</h1>
+        <p class="lede">Read a CSV, chart it, clean it and train on it, a line each. Polars does the heavy work.</p>
         <div class="actions">
           <button class="install" type="button" data-copy="cargo add rusmlai"><code>cargo add rusmlai</code><span>Copy</span></button>
-          <a class="btn-ghost" href="docs/index.html">Read the guide</a>
+          <a class="button" href="docs/index.html">Read the guide</a>
         </div>
-        <p id="hero-fold" class="status">Loading, cleaning, 18 data charts, 5 model evaluation displays, preprocessing, linear models, trees, forests, four boosting engines, metrics and ensembles work now. kNN, naive Bayes and unsupervised models come in 1.2.</p>
+        <p class="sand-note">The sand is a CSV: 699,689 rows, one grain each.</p>
       </div>
-
-      <aside class="hero-specimen" aria-label="At a glance">
-        <p class="specimen-title">rusmlai at a glance</p>
-        <dl class="specimen-grid">
-          <div class="specimen-stat">
-            <dt>Table readers</dt>
-            <dd><span>7</span> formats</dd>
-          </div>
-          <div class="specimen-stat">
-            <dt>Regressors</dt>
-            <dd><span>15</span> models</dd>
-          </div>
-          <div class="specimen-stat">
-            <dt>Boosting engines</dt>
-            <dd><span>4</span> libraries</dd>
-          </div>
-          <div class="specimen-stat">
-            <dt>Data &amp; model charts</dt>
-            <dd><span>23</span> SVG</dd>
-          </div>
-        </dl>
-        <div class="specimen-links">
-          <a href="docs/models.html#linear-regression">OLS + Summary</a>
-          <a href="docs/models.html#xgboost">XGBRegressor + Eval</a>
-          <a href="docs/preprocessing.html#pipeline">Pipeline</a>
-          <a href="docs/charts.html#model-charts">Model Plots</a>
-        </div>
-      </aside>
-    </section>
-
-    <figure class="cell">
-      <div class="cell-in">
-        <span class="prompt">In [<span data-run>1</span>]:</span>
-        <pre data-nocopy><code class="rust">let ds: Dataset = read_csv("train.csv");
-ds.countplot("course", "").palette("greens");</code></pre>
-<pre class="py" data-nocopy><code class="python">import pandas as pd
-import seaborn as sns
-
-df = pd.read_csv("train.csv")
-sns.countplot(df, x="course", hue="course", legend=False,
-              palette=["#199E70", "#3DCF9A", "#0E6B4A", "#7EE0C0", "#5BA88A", "#C4F0DE", "#2A8F6A"])</code></pre>
-        <button class="run" type="button">Run again</button>
-      </div>
-      <p class="cell-status" aria-live="polite"><b>read_csv</b> parsed 630,000 rows, computed stats for 13 columns and saved them to metadata/train.json. count() drew from those stats.</p>
-      <div class="chart">
-        <svg viewBox="0 0 720 469" role="img" aria-labelledby="hero-title hero-desc">
-          <title id="hero-title">Students per course</title>
-          <desc id="hero-desc">Bar chart of 630,000 students in 7 courses: b.tech 131,236, b.sc 111,554, b.com 110,932, bca 88,721, bba 75,644, ba 61,989, diploma 49,924.</desc>
-          <text class="title" x="36" y="48">Students per course</text>
-          <text class="subtitle" x="36" y="71">unique=7, mode='b.tech' (21%), entropy=1.90, n=630000, nulls=0</text>
-          <line class="grid" x1="72" x2="684" y1="132" y2="132"/>
-          <line class="grid" x1="72" x2="684" y1="195.55" y2="195.55"/>
-          <line class="grid" x1="72" x2="684" y1="297.27" y2="297.27"/>
-          <text class="ytick" x="64" y="136">131236</text>
-          <text class="ytick" x="64" y="199.5">100000</text>
-          <text class="ytick" x="64" y="301.3">50000</text>
-          <text class="ytick" x="64" y="403">0</text>
-          <text class="label" transform="translate(16 266) rotate(-90)">count</text>
-          <g class="bar" style="--c: var(--k1)"><path d="M90 399V136.00Q90 132.00 94 132.00H137Q141 132.00 141 136.00V399Z"/><title>b.tech: 131236</title></g><text class="value" x="115.5" y="124">131236</text><text class="xtick" x="115.5" y="420">b.tech</text>
-          <g class="bar" style="--c: var(--k2)"><path d="M177.5 399V176.04Q177.5 172.04 181.5 172.04H224.5Q228.5 172.04 228.5 176.04V399Z"/><title>b.sc: 111554</title></g><text class="value" x="203" y="164.04">111554</text><text class="xtick" x="203" y="420">b.sc</text>
-          <g class="bar" style="--c: var(--k3)"><path d="M265 399V177.31Q265 173.31 269 173.31H312Q316 173.31 316 177.31V399Z"/><title>b.com: 110932</title></g><text class="value" x="290.5" y="165.31">110932</text><text class="xtick" x="290.5" y="420">b.com</text>
-          <g class="bar" style="--c: var(--k4)"><path d="M352.5 399V222.50Q352.5 218.50 356.5 218.50H399.5Q403.5 218.50 403.5 222.50V399Z"/><title>bca: 88721</title></g><text class="value" x="378" y="210.5">88721</text><text class="xtick" x="378" y="420">bca</text>
-          <g class="bar" style="--c: var(--k5)"><path d="M440 399V249.10Q440 245.10 444 245.10H487Q491 245.10 491 249.10V399Z"/><title>bba: 75644</title></g><text class="value" x="465.5" y="237.1">75644</text><text class="xtick" x="465.5" y="420">bba</text>
-          <g class="bar" style="--c: var(--k6)"><path d="M527.5 399V276.88Q527.5 272.88 531.5 272.88H574.5Q578.5 272.88 578.5 276.88V399Z"/><title>ba: 61989</title></g><text class="value" x="553" y="264.88">61989</text><text class="xtick" x="553" y="420">ba</text>
-          <g class="bar" style="--c: var(--k7)"><path d="M615 399V301.43Q615 297.43 619 297.43H662Q666 297.43 666 301.43V399Z"/><title>diploma: 49924</title></g><text class="value" x="640.5" y="289.43">49924</text><text class="xtick" x="640.5" y="420">diploma</text>
-          <line class="base" x1="72" x2="684" y1="399" y2="399"/>
-          <text class="label" x="378" y="452">course</text>
-        </svg>
-      </div>
-      <figcaption>The Kaggle Playground S6E1 training set. Hover a bar for its value, as in a notebook.</figcaption>
-    </figure>
-
-    <section class="section" aria-labelledby="spotlight">
-      <div class="section-head">
-        <span class="section-num">01 / Modeling spotlight</span>
-      </div>
-      <h2 id="spotlight">From OLS regression to XGBoost in ten lines</h2>
-      <p>Linear models take clean numeric columns through a <code>ColumnTransformer</code> and <code>Pipeline</code>. Gradient boosters like <code>XGBRegressor</code> read text categories and missing values directly and support early stopping on a held-out eval set.</p>
-
-      <div class="code-tabs">
-        <div class="tablist" role="tablist" aria-label="Model examples">
-          <button type="button" role="tab" id="tab-ols" aria-selected="true" tabindex="0">LinearRegression + Summary</button>
-          <button type="button" role="tab" id="tab-xgb" aria-selected="false" tabindex="-1">XGBRegressor + Early Stopping</button>
-        </div>
-
-        <div role="tabpanel" aria-labelledby="tab-ols" tabindex="0">
-          <div class="tabpanel-body">
-            <h3>LinearRegression inside a preprocessing Pipeline</h3>
-            <p>Encode text columns and fill missing numbers in a <code>ColumnTransformer</code>, wrap it in <code>Pipeline::new</code>, and fit with one call. On numeric features, call <code>summary</code> for statsmodels-style t-values, p-values, AIC, and R².</p>
-            <pre><code class="rust">use rusmlai::{prelude::*, steps};
-
-let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
-let (train, test) = train_test_split(&amp;ds, 0.2, 42, "");
-
-let prep = ColumnTransformer::new()
-    .add("num", &amp;["study_hours", "class_attendance", "sleep_hours"],
-         steps![SimpleImputer::new().strategy("median"), StandardScaler::new()])
-    .add("cat", &amp;["course", "sleep_quality", "study_method"],
-         steps![OneHotEncoder::new().handle_unknown("ignore")]);
-
-let mut pipe = Pipeline::new(prep, LinearRegression::new());
-pipe.fit(&amp;train, "exam_score");
-
-println!("R²: {:.4}, intercept: {:.3}", pipe.score(&amp;test, "exam_score"), pipe.model.intercept_);
-
-// Statistical table (t, P&gt;|t|, 95% CI, AIC, BIC) on numeric features:
-let clean = ds.select(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"]).dropna(&amp;[]);
-let mut ols = LinearRegression::new();
-ols.fit(&amp;clean, "exam_score");
-let summary: OlsSummary = ols.summary(&amp;clean, "exam_score");</code></pre>
-<pre class="py"><code class="python">import pandas as pd
-import statsmodels.api as sm
-from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-
-df = pd.read_csv("train.csv").drop(columns=["id"])
-train, test = train_test_split(df, test_size=0.2, random_state=42)
-
-prep = ColumnTransformer([
-    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
-     ["study_hours", "class_attendance", "sleep_hours"]),
-    ("cat", OneHotEncoder(handle_unknown="ignore"),
-     ["course", "sleep_quality", "study_method"]),
-])
-
-pipe = Pipeline([("prep", prep), ("model", LinearRegression())])
-pipe.fit(train.drop(columns="exam_score"), train["exam_score"])
-
-r2 = pipe.score(test.drop(columns="exam_score"), test["exam_score"])
-print(f"R²: {r2:.4f}, intercept: {pipe['model'].intercept_:.3f}")
-
-# Statistical table (t, P&gt;|t|, 95% CI, AIC, BIC) on numeric features:
-clean = df[["study_hours", "class_attendance", "sleep_hours", "exam_score"]].dropna()
-ols = sm.OLS(clean["exam_score"], sm.add_constant(clean.drop(columns="exam_score"))).fit()
-print(ols.summary())</code></pre>
-            <p class="more"><a href="docs/models.html#linear-regression">Read the complete LinearRegression guide</a></p>
-          </div>
-        </div>
-
-        <div role="tabpanel" aria-labelledby="tab-xgb" hidden="until-found">
-          <div class="tabpanel-body">
-            <h3>XGBRegressor with early stopping and JSON export</h3>
-            <p><code>XGBRegressor</code> splits missing values and text columns directly, stops at the best validation round via <code>fit_eval_set</code>, and exports to native XGBoost JSON.</p>
-            <pre><code class="rust">use rusmlai::prelude::*;
-
-let ds: Dataset = read_csv("train.csv").drop(&amp;["id"]);
-let (train, rest) = train_test_split(&amp;ds, 0.3, 42, "");
-let (eval, test) = train_test_split(&amp;rest, 0.5, 42, "");
-
-let mut xgb = XGBRegressor::new()
-    .n_estimators(500)
-    .max_depth(6)
-    .learning_rate(0.05)
-    .subsample(0.8)
-    .colsample_bytree(0.8)
-    .early_stopping_rounds(20);
-
-xgb.fit_eval_set(&amp;train, "exam_score", &amp;eval);
-let r2: f64 = xgb.score(&amp;test, "exam_score");
-println!("stopped at {} rounds, test R²: {r2:.4}", xgb.n_iter_);</code></pre>
-<pre class="py"><code class="python">import pandas as pd
-from sklearn.model_selection import train_test_split
-from xgboost import XGBRegressor
-
-df = pd.read_csv("train.csv").drop(columns=["id"])
-df = df.astype({c: "category" for c in df.select_dtypes(exclude="number")})
-train, rest = train_test_split(df, test_size=0.3, random_state=42)
-eval_rows, test = train_test_split(rest, test_size=0.5, random_state=42)
-
-xgb = XGBRegressor(
-    n_estimators=500,
-    max_depth=6,
-    learning_rate=0.05,
-    subsample=0.8,
-    colsample_bytree=0.8,
-    early_stopping_rounds=20,
-    enable_categorical=True,
-)
-
-xgb.fit(train.drop(columns="exam_score"), train["exam_score"],
-        eval_set=[(eval_rows.drop(columns="exam_score"), eval_rows["exam_score"])], verbose=False)
-r2 = xgb.score(test.drop(columns="exam_score"), test["exam_score"])
-print(f"stopped at {xgb.best_iteration + 1} rounds, test R²: {r2:.4f}")</code></pre>
-            <p class="more"><a href="docs/models.html#xgboost">Read the complete XGBRegressor guide</a></p>
-          </div>
-        </div>
+      <div class="dunes">
+        <img src="img/film/dunes.webp" width="1920" height="610" alt="" fetchpriority="high">
+        <button class="motion-button" type="button" data-motion-button hidden></button>
       </div>
     </section>
 
-    <section class="section" aria-labelledby="names">
-      <div class="section-head">
-        <span class="section-num">02 / Familiar naming</span>
-      </div>
-      <h2 id="names">Write it the way you would in Python</h2>
-      <p>Methods keep their pandas, scikit-learn, seaborn and XGBoost names, and defaults follow scikit-learn. Rust adds the types and the <code>&amp;</code>. A model takes the table and the name of the target column. An empty string means “not used”, the way <code>hue=None</code> does.</p>
-
-      <div class="subsection-grid">
-        <div class="sub-card">
-          <h3>Tables &amp; cleaning (pandas)</h3>
-          <p>One-pass statistics on load, plus 40+ cleaning, grouping and joining methods.</p>
-          <div class="table-wrap">
-            <table class="names">
-              <thead><tr><th scope="col">pandas</th><th scope="col">rusmlai</th></tr></thead>
-              <tbody>
-                <tr><td><code>pd.read_csv("train.csv")</code></td><td><code>read_csv("train.csv")</code></td></tr>
-                <tr><td><code>df.describe()</code></td><td><code>ds.describe()</code></td></tr>
-                <tr><td><code>df.drop(columns=["id"])</code></td><td><code>ds.drop(&amp;["id"])</code></td></tr>
-                <tr><td><code>df.groupby("course")["exam_score"].mean()</code></td><td><code>ds.groupby(&amp;["course"], &amp;[("exam_score", "mean")])</code></td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="sub-card">
-          <h3>Charts &amp; styling (seaborn)</h3>
-          <p>18 data plots and 5 model evaluation displays with chainable matplotlib-like modifiers.</p>
-          <div class="table-wrap">
-            <table class="names">
-              <thead><tr><th scope="col">seaborn / matplotlib</th><th scope="col">rusmlai</th></tr></thead>
-              <tbody>
-                <tr><td><code>sns.countplot(df, x="course")</code></td><td><code>ds.countplot("course", "")</code></td></tr>
-                <tr><td><code>sns.histplot(df, x="exam_score", bins=30)</code></td><td><code>ds.hist("exam_score", "", 30)</code></td></tr>
-                <tr><td><code>sns.boxplot(df, x="course", y="exam_score")</code></td><td><code>ds.boxplot("course", "exam_score", "")</code></td></tr>
-                <tr><td><code>plt.title("Scores")</code></td><td><code>.title("Scores")</code></td></tr>
-              </tbody>
-            </table>
-          </div>
+    <section class="part names-part" aria-labelledby="names">
+      <div class="part-text">
+        <h2 id="names">You already know the names</h2>
+        <p>Methods and settings keep their Python names, and nearly every default its value. Rust adds the types and the <code>&amp;</code>, options chain, and an empty string means “not used”.</p>
+        <div class="finder">
+          <label for="find-name">Find a Python call</label>
+          <input id="find-name" type="search" placeholder="groupby, boxplot, GridSearchCV" autocomplete="off" spellcheck="false">
+          <p class="tries"><button type="button" data-find="merge">merge</button> <button type="button" data-find="heatmap">heatmap</button> <button type="button" data-find="cross_val_score">cross_val_score</button> <button type="button" data-find="PCA">PCA</button></p>
+          <p id="find-status" role="status"></p>
         </div>
       </div>
-
-      <h3 style="margin-top: 2rem;">Models, validation &amp; boosting (scikit-learn &amp; XGBoost)</h3>
-      <div class="table-wrap">
-        <table class="names">
-          <thead><tr><th scope="col">Python (scikit-learn / xgboost)</th><th scope="col">rusmlai</th></tr></thead>
+      <div class="table-wrap pairs">
+        <table>
+          <thead><tr><th scope="col">Python</th><th scope="col">rusmlai</th></tr></thead>
           <tbody>
+            <tr><td><code>pd.read_csv("train.csv")</code></td><td><code>read_csv("train.csv")</code></td></tr>
+            <tr><td><code>df.drop(columns=["id"])</code></td><td><code>ds.drop(&amp;["id"])</code></td></tr>
+            <tr><td><code>df.groupby("course")["score"].mean()</code></td><td><code>ds.groupby(&amp;["course"], &amp;[("score", "mean")])</code></td></tr>
+            <tr><td><code>sns.boxplot(df, x="course", y="exam_score")</code></td><td><code>ds.boxplot("course", "exam_score", "")</code></td></tr>
             <tr><td><code>train_test_split(df, test_size=0.2, random_state=42)</code></td><td><code>train_test_split(&amp;ds, 0.2, 42, "")</code></td></tr>
-            <tr><td><code>LinearRegression().fit(X, y)</code></td><td><code>LinearRegression::new().fit(&amp;train, "exam_score")</code></td></tr>
-            <tr><td><code>XGBRegressor(n_estimators=200, learning_rate=0.05).fit(X, y)</code></td><td><code>XGBRegressor::new().n_estimators(200).learning_rate(0.05).fit(&amp;train, "exam_score")</code></td></tr>
-            <tr><td><code>RandomForestRegressor(n_estimators=200).fit(X, y)</code></td><td><code>RandomForestRegressor::new().n_estimators(200).fit(&amp;train, "exam_score")</code></td></tr>
-            <tr><td><code>cross_val_score(model, X, y, cv=5, scoring="roc_auc")</code></td><td><code>cross_val_score(&amp;model, &amp;ds, "target", 5, "roc_auc")</code></td></tr>
+            <tr><td><code>RandomForestRegressor(n_estimators=200)</code></td><td><code>RandomForestRegressor::new().n_estimators(200)</code></td></tr>
+            <tr><td><code>GridSearchCV(m, {"max_depth": [4, 8]}, cv=5)</code></td><td><code>GridSearchCV::new(m).param_grid("max_depth", [4, 8]).cv(5)</code></td></tr>
           </tbody>
         </table>
       </div>
-      <p class="more"><a href="docs/names.html">See every name</a></p>
     </section>
 
-    <section class="section" aria-labelledby="charts">
-      <div class="section-head">
-        <span class="section-num">03 / Visualization</span>
+    <section class="part charts-part" aria-labelledby="charts">
+      <div class="part-text">
+        <h2 id="charts">Every chart is one call</h2>
+        <p>Each is an SVG with its numbers on hover. In a Jupyter notebook it shows under the cell. In a program it saves itself as a PNG next to your data.</p>
       </div>
-      <h2 id="charts">One line per chart, and options that chain</h2>
-      <p>Eighteen data charts and five model evaluation charts, drawn as SVG with values on hover. In a notebook a chart shows itself. In a program it saves itself as a PNG next to your data. All of these came from the same 630,000-row file.</p>
-
-      <h3 style="margin-top: 2rem;">Distributions &amp; density</h3>
-      <div class="gallery">
-        <figure>
-          <img src="img/score-shapes-by-course.png" width="1440" height="938" loading="lazy" alt="Violin plots of exam score for each of the seven courses, sorted by median, each in its own palette color.">
-          <figcaption><code>ds.violinplot("course", "exam_score", "").sort("value")</code></figcaption>
-        </figure>
-        <figure>
-          <img src="img/score-density-by-sleep-quality.png" width="1440" height="938" loading="lazy" alt="Three overlapping density curves of exam score, one for each sleep quality: poor, average and good.">
-          <figcaption><code>ds.kdeplot("exam_score", "sleep_quality")</code></figcaption>
-        </figure>
-      </div>
-
-      <h3 style="margin-top: 2.5rem;">Aggregations &amp; correlations</h3>
-      <div class="gallery">
-        <figure>
-          <img src="img/mean-score-by-course-and-study-method.png" width="1440" height="938" loading="lazy" alt="Heatmap of mean exam score by course and study method, in the viridis color scale with the value in each cell.">
-          <figcaption><code>ds.heatmap("course", "study_method", "exam_score", "mean").cmap("viridis")</code></figcaption>
-        </figure>
-        <figure>
-          <img src="img/what-correlates-with-the-score.png" width="1440" height="938" loading="lazy" alt="Correlation matrix of the numeric columns in a blue to red color scale.">
-          <figcaption><code>ds.drop(&amp;["id"]).corrplot().cmap("coolwarm")</code></figcaption>
-        </figure>
-      </div>
-      <p class="more"><a href="docs/charts.html">See all 18 data charts and 5 model displays</a></p>
-    </section>
-
-    <section class="section" aria-labelledby="cache">
-      <div class="section-head">
-        <span class="section-num">04 / Columnar metadata cache</span>
-      </div>
-      <h2 id="cache">The second read skips the work</h2>
-      <p>The first <code>read_csv</code> computes every statistic in one pass and writes it to a small file next to the CSV. Later reads check the file’s size and modification time and load the stats back.</p>
-
-      <h3 style="margin-top: 1.75rem;">What reads the cached stats</h3>
-      <p>Every subsequent <code>describe()</code>, <code>StandardScaler</code>, <code>SimpleImputer</code>, or cached chart reads <code>metadata/train.json</code> instead of scanning 630,000 rows again.</p>
-
-    </section>
-
-
-    <section class="section" aria-labelledby="status">
-      <div class="section-head">
-        <span class="section-num">05 / Status &amp; roadmap</span>
-      </div>
-      <h2 id="status">Where rusmlai stands</h2>
-      <div class="split">
-        <div>
-          <h3>Works now in 0.9</h3>
-          <ul>
-            <li>CSV, TSV, Parquet, Excel, SQLite, PostgreSQL and MySQL readers, with column statistics cached next to the file</li>
-            <li>pandas methods for cleaning and reshaping: <code>dropna</code>, <code>fillna</code>, <code>merge</code>, <code>groupby</code>, <code>pivot_table</code>, <code>assign</code> and 40+ more</li>
-            <li>18 data charts and 5 model diagnostic displays (<code>ConfusionMatrixDisplay</code>, <code>RocCurveDisplay</code>, <code>PredictionErrorDisplay</code>, etc.)</li>
-            <li>Scalers, imputers, <code>TargetEncoder</code>, <code>ColumnTransformer</code> and <code>Pipeline</code></li>
-            <li><code>LinearRegression</code> (with <code>OlsSummary</code>), <code>Ridge</code>, <code>Lasso</code>, <code>ElasticNet</code>, <code>LogisticRegression*</code>, trees, forests, Extra Trees, bagging, AdaBoost and histogram boosting</li>
-            <li><code>XGBRegressor</code> / <code>XGBClassifier</code>, <code>LGBM*</code> and <code>CatBoost*</code> with each library’s names and defaults</li>
-            <li><code>GridSearchCV</code>, <code>cross_val_score</code>, <code>cross_val_predict</code>, stacking and <code>HillClimbing</code></li>
-            <li>A cache of every fitted model, an offline training journal, and <code>save</code> / <code>load</code> / <code>save_model</code></li>
-          </ul>
+      <div class="code-tabs explorer">
+        <div class="tablist" role="tablist" aria-label="Charts" aria-orientation="vertical">
+          <button type="button" role="tab" id="x-boxplot-tab" aria-controls="x-boxplot" aria-selected="true" tabindex="0">boxplot</button>
+          <button type="button" role="tab" id="x-stripplot-tab" aria-controls="x-stripplot" aria-selected="false" tabindex="-1">stripplot</button>
+          <button type="button" role="tab" id="x-pairplot-tab" aria-controls="x-pairplot" aria-selected="false" tabindex="-1">pairplot</button>
+          <button type="button" role="tab" id="x-kdeplot-tab" aria-controls="x-kdeplot" aria-selected="false" tabindex="-1">kdeplot</button>
+          <button type="button" role="tab" id="x-violinplot-tab" aria-controls="x-violinplot" aria-selected="false" tabindex="-1">violinplot</button>
+          <button type="button" role="tab" id="x-corrplot-tab" aria-controls="x-corrplot" aria-selected="false" tabindex="-1">corrplot</button>
+          <button type="button" role="tab" id="x-pie-tab" aria-controls="x-pie" aria-selected="false" tabindex="-1">pie</button>
+          <button type="button" role="tab" id="x-prediction_error-tab" aria-controls="x-prediction_error" aria-selected="false" tabindex="-1">PredictionErrorDisplay</button>
         </div>
-        <div>
-          <h3>Coming in 1.0 &amp; 1.2</h3>
-          <ul>
-            <li><code>LearningCurveDisplay</code> and additional scikit-learn parameter parity</li>
-            <li>Monotone and interaction constraints, DART, and GOSS on gradient boosters</li>
-            <li>kNN and naive Bayes (1.2)</li>
-            <li><code>KMeans</code>, <code>PCA</code> and other unsupervised models (1.2)</li>
-          </ul>
+        <div role="tabpanel" id="x-boxplot" aria-labelledby="x-boxplot-tab"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #1C83AF"><img src="img/charts/boxplot-full.svg" width="720" height="469" loading="lazy" alt="Box plots of exam score by sleep quality, split by gender, with a line at the mean."></figure>
+<pre><code class="rust">ds.boxplot("sleep_quality", "exam_score", "gender")
+    .title("Scores by sleep quality and gender")
+    .order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#1C83AF", "#39A9DB", "#9AD6F0"])
+    .hline(62.51, "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.boxplot(df, x="sleep_quality", y="exam_score", hue="gender",
+                 order=["poor", "average", "good"], palette=["#1C83AF", "#39A9DB", "#9AD6F0"])
+ax.set_title("Scores by sleep quality and gender")
+ax.axhline(62.51, linestyle="--", label="mean")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-stripplot" aria-labelledby="x-stripplot-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #E06A35"><img src="img/charts/stripplot-full.svg" width="720" height="469" loading="lazy" alt="Strip plot of 1,500 students colored by sleep quality."></figure>
+<pre><code class="rust">ds.stripplot("exam_difficulty", "exam_score", "sleep_quality")
+    .title("Every dot is a student")
+    .order(&amp;["easy", "moderate", "hard"])
+    .hue_order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#B7410E", "#E06A35", "#F3B08F"])
+    .sample(1500);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.stripplot(df.sample(1500, random_state=42), x="exam_difficulty", y="exam_score",
+                   hue="sleep_quality", order=["easy", "moderate", "hard"],
+                   hue_order=["poor", "average", "good"],
+                   palette=["#B7410E", "#E06A35", "#F3B08F"])
+ax.set_title("Every dot is a student")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-pairplot" aria-labelledby="x-pairplot-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #516C4A"><img src="img/charts/pairplot-full.svg" width="720" height="612" loading="lazy" alt="Pair grid of four columns colored by exam difficulty."></figure>
+<pre><code class="rust">ds.pairplot(&amp;["study_hours", "class_attendance", "sleep_hours", "exam_score"], "exam_difficulty")
+    .title("Four columns, two by two")
+    .hue_order(&amp;["easy", "moderate", "hard"])
+    .palette("rusmlai");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+columns = ["study_hours", "class_attendance", "sleep_hours", "exam_score", "exam_difficulty"]
+grid = sns.pairplot(df[columns].sample(1000, random_state=42), hue="exam_difficulty",
+                    hue_order=["easy", "moderate", "hard"], palette=["#516C4A", "#F6E1C0", "#BB3402"])
+grid.figure.suptitle("Four columns, two by two")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-kdeplot" aria-labelledby="x-kdeplot-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #436DA6"><img src="img/charts/kdeplot-full.svg" width="720" height="469" loading="lazy" alt="Three density curves of exam score, one per sleep quality, from 0 to 100."></figure>
+<pre><code class="rust">ds.kdeplot("exam_score", "sleep_quality")
+    .title("Score density by sleep quality")
+    .hue_order(&amp;["poor", "average", "good"])
+    .colors(&amp;["#436DA6", "#7FA3D6", "#C2D5EF"])
+    .xlim(0.0, 100.0)
+    .vline(62.51, "mean");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.kdeplot(df, x="exam_score", hue="sleep_quality", hue_order=["poor", "average", "good"],
+                 palette=["#436DA6", "#7FA3D6", "#C2D5EF"])
+ax.set_title("Score density by sleep quality")
+ax.set_xlim(0, 100)
+ax.axvline(62.51, linestyle="--", label="mean")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-violinplot" aria-labelledby="x-violinplot-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #B783AB"><img src="img/charts/violinplot-full.svg" width="720" height="469" loading="lazy" alt="Violins of exam score for easy, moderate and hard exams in three shades of plum."></figure>
+<pre><code class="rust">ds.violinplot("exam_difficulty", "exam_score", "")
+    .title("Score shapes by exam difficulty")
+    .order(&amp;["easy", "moderate", "hard"])
+    .color_map(&amp;[("easy", "#D7B5CF"), ("moderate", "#B783AB"), ("hard", "#955A89")])
+    .ylim(0.0, 100.0);</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+ax = sns.violinplot(df, x="exam_difficulty", y="exam_score", hue="exam_difficulty",
+                    order=["easy", "moderate", "hard"],
+                    palette={"easy": "#D7B5CF", "moderate": "#B783AB", "hard": "#955A89"})
+ax.set_title("Score shapes by exam difficulty")
+ax.set_ylim(0, 100)</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-corrplot" aria-labelledby="x-corrplot-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #B40426"><img src="img/charts/corrplot-full.svg" width="720" height="469" loading="lazy" alt="Correlation matrix of five columns in a blue to red scale."></figure>
+<pre><code class="rust">ds.select(&amp;["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"])
+    .corrplot()
+    .title("What correlates with the score")
+    .cmap("coolwarm");</code></pre>
+<pre class="py"><code class="python">import seaborn as sns
+
+columns = ["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"]
+ax = sns.heatmap(df[columns].corr(), annot=True, fmt=".2f", cmap="coolwarm", vmin=-1, vmax=1)
+ax.set_title("What correlates with the score")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-pie" aria-labelledby="x-pie-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #9A6618"><img src="img/charts/pie-full.svg" width="720" height="469" loading="lazy" alt="Pie chart of the four biggest courses and one Other slice."></figure>
+<pre><code class="rust">ds.pie("course")
+    .title("The four biggest courses")
+    .top(4)
+    .colors(&amp;["#9A6618", "#C0851F", "#DDA94F", "#F0D199", "#F8E8C8"]);</code></pre>
+<pre class="py"><code class="python">import pandas as pd
+
+counts = df["course"].value_counts()
+top = pd.concat([counts[:4], pd.Series({"Other": counts[4:].sum()})])
+top.plot.pie(colors=["#9A6618", "#C0851F", "#DDA94F", "#F0D199", "#F8E8C8"],
+             title="The four biggest courses")</code></pre>
+        </div></div>
+        <div role="tabpanel" id="x-prediction_error" aria-labelledby="x-prediction_error-tab" hidden="until-found"><div class="tabpanel-body">
+<figure class="chart" style="--tint: #E8C547"><img src="img/charts/prediction_error-full.svg" width="720" height="469" loading="lazy" alt="Actual against predicted exam score for 2,000 test rows, in sky blue."></figure>
+<pre><code class="rust">PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "actual_vs_predicted")
+    .title("Actual against predicted score")
+    .sample(2000)
+    .color("#3AAADB");</code></pre>
+<pre class="py"><code class="python">from sklearn.metrics import PredictionErrorDisplay
+
+display = PredictionErrorDisplay.from_estimator(reg, Xr_test, yr_test, kind="actual_vs_predicted",
+                                                subsample=2000, scatter_kwargs={"color": "#3AAADB"})
+display.ax_.set_title("Actual against predicted score")</code></pre>
+        </div></div>
+      </div>
+      <p class="more"><a href="docs/charts.html">All the charts, with their code</a></p>
+    </section>
+
+    <section class="tree-part night" aria-labelledby="models">
+      <h2 id="models">Change the model. Keep the line.</h2>
+      <p class="wall-line"><code><span class="one-rust">let mut model = <b data-model>XGBClassifier::new()</b>;
+model.fit(&amp;train, <span data-target>"attrition"</span>);</span><span class="one-py">model = <b data-model-py>XGBClassifier()</b>
+model.fit(X_train, y_train)</span></code> <a href="docs/ensembles.html#xgboost">Read about XGBClassifier</a></p>
+      <figure class="tree">
+        <img src="img/film/tree.webp" width="1920" height="910" loading="lazy" alt="Grains run down a decision tree and split at every fork, from one trunk to 64 leaves. Green grains stay, cream ones quit.">
+        <figcaption>The first tree an XGBClassifier grew. Every grain is one of 699,689 employees, every fork a question about them. The cream ones quit.</figcaption>
+      </figure>
+      <div class="wall" role="group" aria-label="Pick a model">
+          <button type="button" data-href="docs/linear.html#linear-regression" data-kind="" aria-pressed="false">LinearRegression</button>
+          <button type="button" data-href="docs/linear.html#ridge" data-kind="" aria-pressed="false">Ridge</button>
+          <button type="button" data-href="docs/linear.html#lasso" data-kind="" aria-pressed="false">Lasso</button>
+          <button type="button" data-href="docs/linear.html#elastic-net" data-kind="" aria-pressed="false">ElasticNet</button>
+          <button type="button" data-href="docs/linear.html#ridge-cv" data-kind="" aria-pressed="false">RidgeCV</button>
+          <button type="button" data-href="docs/linear.html#logistic-regression" data-kind="class" aria-pressed="false">LogisticRegression</button>
+          <button type="button" data-href="docs/linear.html#logistic-regression-cv" data-kind="class" aria-pressed="false">LogisticRegressionCV</button>
+          <button type="button" data-href="docs/linear.html#ridge-classifier" data-kind="class" aria-pressed="false">RidgeClassifier</button>
+          <button type="button" data-href="docs/linear.html#gaussian-nb" data-kind="class" aria-pressed="false">GaussianNB</button>
+          <button type="button" data-href="docs/linear.html#categorical-nb" data-kind="class" aria-pressed="false">CategoricalNB</button>
+          <button type="button" data-href="docs/trees.html#decision-tree" data-kind="" aria-pressed="false">DecisionTreeRegressor</button>
+          <button type="button" data-href="docs/trees.html#decision-tree" data-kind="class" aria-pressed="false">DecisionTreeClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#random-forest" data-kind="" aria-pressed="false">RandomForestRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#random-forest" data-kind="class" aria-pressed="false">RandomForestClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#extra-trees" data-kind="" aria-pressed="false">ExtraTreesRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#extra-trees" data-kind="class" aria-pressed="false">ExtraTreesClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#bagging" data-kind="" aria-pressed="false">BaggingRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#hist-gradient-boosting" data-kind="" aria-pressed="false">HistGradientBoostingRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#hist-gradient-boosting" data-kind="class" aria-pressed="false">HistGradientBoostingClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#adaboost" data-kind="class" aria-pressed="false">AdaBoostClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#xgboost" data-kind="" aria-pressed="false">XGBRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#xgboost" data-kind="class" aria-pressed="true">XGBClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#rankers" data-kind="rank" aria-pressed="false">XGBRanker</button>
+          <button type="button" data-href="docs/ensembles.html#lightgbm" data-kind="" aria-pressed="false">LGBMRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#lightgbm" data-kind="class" aria-pressed="false">LGBMClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#rankers" data-kind="rank" aria-pressed="false">LGBMRanker</button>
+          <button type="button" data-href="docs/ensembles.html#catboost" data-kind="" aria-pressed="false">CatBoostRegressor</button>
+          <button type="button" data-href="docs/ensembles.html#catboost" data-kind="class" aria-pressed="false">CatBoostClassifier</button>
+          <button type="button" data-href="docs/ensembles.html#stacking" data-kind="class" aria-pressed="false">StackingClassifier</button>
         </div>
+    </section>
+
+    <section class="part explain-part" aria-labelledby="explain">
+      <figure class="chart"><img src="img/charts/beeswarm-simple.svg" width="720" height="542" loading="lazy" alt="Beeswarm of the SHAP values of an XGBRegressor: study_hours moves the predicted score the most."></figure>
+      <div class="part-text">
+        <h2 id="explain">Ask it why</h2>
+        <p>SHAP values say how far each column moved each prediction, up or down. Every dot is one row of the table.</p>
+<pre><code class="rust">TreeExplainer::new(&amp;model)
+    .shap_values(&amp;test.sample(2000, 42))
+    .beeswarm();</code></pre>
+<pre class="py"><code class="python">import shap
+
+explained = shap.TreeExplainer(model)(X_test.sample(2000, random_state=42))
+shap.plots.beeswarm(explained)</code></pre>
+        <p class="more"><a href="docs/selection.html#shap">What a model relies on</a></p>
+      </div>
+    </section>
+
+    <section class="part memory-part" aria-labelledby="memory">
+      <div class="part-text">
+        <h2 id="memory">It works things out once</h2>
+        <p>What rusmlai computes goes into a <code>metadata</code> folder next to your CSV. Read the file again, draw the same histogram or train the same model, and it loads the answer. Change the CSV, and it notices.</p>
+        <p>Every model you train also goes into a <a href="docs/models.html#journal">training journal</a>, a page you can open and send.</p>
+      </div>
+      <dl class="files">
+        <div><dt><code>train.json</code></dt><dd>The stats and the role of every column. <code>describe</code>, the scalers and the chart subtitles read them from here.</dd></div>
+        <div><dt><code>train.plots.jsonl</code></dt><dd>The numbers behind bars, histograms, box plots and heatmaps.</dd></div>
+        <div><dt><code>models/</code></dt><dd>The weights of the models you trained, found again by their settings and their data.</dd></div>
+        <div><dt><code>train.journal.html</code></dt><dd>One page with a card per run: settings, loss curve, scores, and the line that brings the model back.</dd></div>
+      </dl>
+      <figure class="peek">
+        <pre data-nocopy><code class="json">"age": {
+  "dtype": "Int64",
+  "null_count": 0,
+  "missing_count": 0,
+  "stats": {
+    "Numeric": {
+      "mean": 20.545820634920634,
+      "median": 21.0,
+      "std": 2.260237522426872,
+      "variance": 5.108673657786365,
+      "min": 17.0,
+      "max": 24.0,
+      "quantile_25": 19.0,
+      "quantile_75": 23.0,
+      "unique_count": 8
+    }
+  },
+  "role": "Feature"
+}</code></pre>
+        <figcaption>One column in <code>train.json</code></figcaption>
+      </figure>
+    </section>
+
+    <section class="part agree-part" aria-labelledby="agree">
+      <div class="part-text">
+        <h2 id="agree">Held to Python’s answers</h2>
+        <p>The tests compare rusmlai with the library each name comes from, on the same fixed rows.</p>
+        <p>Forests are the exception: they draw their own random numbers, so they agree in score and not tree for tree.</p>
+        <p class="more"><a href="docs/versions.html#python-versions">The Python versions it is checked against</a></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">In rusmlai</th><th scope="col">What has to match</th><th scope="col">Python library</th></tr></thead>
+          <tbody>
+            <tr><td><code>LinearRegression</code>, <code>Ridge</code>, <code>Lasso</code></td><td>every coefficient</td><td>scikit-learn</td></tr>
+            <tr><td><code>summary</code></td><td>t, p, AIC, BIC and R²</td><td>statsmodels</td></tr>
+            <tr><td><code>XGBRegressor</code>, <code>XGBClassifier</code></td><td>the trees, node for node</td><td>XGBoost</td></tr>
+            <tr><td><code>LGBMRegressor</code>, <code>LGBMClassifier</code></td><td>the trees, node for node</td><td>LightGBM</td></tr>
+            <tr><td><code>CatBoostRegressor</code>, <code>CatBoostClassifier</code></td><td>the splits, with its random parts off</td><td>CatBoost</td></tr>
+            <tr><td><code>train_test_split</code>, <code>KFold</code></td><td>the rows a seed picks</td><td>scikit-learn</td></tr>
+            <tr><td><code>RandomOverSampler</code></td><td>the rows it repeats</td><td>imbalanced-learn</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="part export-part" aria-labelledby="export">
+      <div class="part-text">
+        <h2 id="export">Train in Rust, load in Python</h2>
+        <p><code>save_model</code> writes a booster in its own library’s format. <code>save_skops</code> writes Python’s own fitted object, alone or inside a pipeline, and Python opens it with skops.</p>
+      </div>
+      <div class="handover">
+        <figure><figcaption>Rust</figcaption>
+<pre><code class="rust">let mut booster = XGBRegressor::new().n_estimators(300);
+booster.fit(&amp;numbers_only, "exam_score");
+booster.save_model("exam.json");</code></pre></figure>
+        <figure><figcaption>Python</figcaption>
+<pre><code class="python">import xgboost
+
+loaded = xgboost.Booster(model_file="exam.json")</code></pre></figure>
+      </div>
+      <p class="more"><a href="docs/models.html#save-load">Save, load and export</a></p>
+    </section>
+
+    <section class="close-part night" aria-labelledby="start">
+      <h2 id="start"><img src="img/film/word.webp" width="1500" height="420" loading="lazy" alt="rusmlai 1.0"></h2>
+      <div class="actions">
+        <button class="install" type="button" data-copy="cargo add rusmlai"><code>cargo add rusmlai</code><span>Copy</span></button>
+        <a class="button" href="docs/index.html#first-program">Write a first program</a>
+      </div>
+      <p>You need Rust 1.100 or newer. The first build compiles Polars and takes a few minutes. After that, builds take seconds.</p>
+      <nav class="chapters" aria-label="Guide pages">
+        <a href="docs/data.html"><b>Loading data</b>CSV, Parquet, Excel and SQL, then clean and reshape</a>
+        <a href="docs/charts.html"><b>Charts</b>For your data and for your models, simple and detailed</a>
+        <a href="docs/preprocessing.html"><b>Preprocessing</b>Scale, fill, encode, bin, and put it in a pipeline</a>
+        <a href="docs/linear.html"><b>Linear models</b>Least squares to logistic regression, and naive Bayes</a>
+        <a href="docs/trees.html"><b>Trees</b>One decision tree, for numbers or classes</a>
+        <a href="docs/ensembles.html"><b>Ensembles</b>Forests, boosting, ranking, stacking and blending</a>
+        <a href="docs/selection.html"><b>Model selection</b>Splits, cross-validation, searches and metrics</a>
+        <a href="docs/notebooks.html"><b>Jupyter notebooks</b>The same code, one cell at a time</a>
+      </nav>
+      <div class="machine">
+        <h3>The laptop it is built and tested on</h3>
+        <dl class="chapters">
+          <div><dt>Laptop</dt><dd>Dell Vostro 3400, Fedora Linux 45</dd></div>
+          <div><dt>Processor</dt><dd>Intel Core i5-1135G7, 4 cores, 8 threads, up to 4.2 GHz</dd></div>
+          <div><dt>Memory and storage</dt><dd>16 GB, 512 GB NVMe SSD</dd></div>
+          <div><dt>Graphics</dt><dd>Intel Iris Xe and NVIDIA GeForce MX330. rusmlai uses neither.</dd></div>
+        </dl>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <span>rusmlai, tabular machine learning in Rust</span>
+  <footer class="foot">
+    <p>rusmlai is open source, on <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>.</p>
     <nav aria-label="Footer">
-      <a href="docs/index.html">Guide</a>
-      <a href="docs/data.html">Data</a>
+      <a href="docs/index.html">Getting started</a>
+      <a href="docs/notebooks.html">Jupyter notebooks</a>
+      <a href="docs/data.html">Loading data</a>
       <a href="docs/charts.html">Charts</a>
+      <a href="docs/preprocessing.html">Preprocessing</a>
       <a href="docs/models.html">Models</a>
+      <a href="docs/linear.html">Linear models</a>
+      <a href="docs/trees.html">Trees</a>
+      <a href="docs/ensembles.html">Ensembles</a>
       <a href="docs/selection.html">Model selection</a>
       <a href="docs/names.html">Python names</a>
-      <a href="https://github.com/KartikAg13/rusmlai">GitHub</a>
+      <a href="docs/versions.html">Versions</a>
     </nav>
   </footer>
 </body>

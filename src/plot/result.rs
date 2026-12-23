@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// The cached numbers of a chart, not its SVG. A missing group is NaN, never 0.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum PlotResult {
     /// One value per group: a bar chart without hue, a pie, `missing`.
     Series {

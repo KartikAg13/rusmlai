@@ -11,12 +11,12 @@ use thiserror::Error;
 use crate::{
     dataset::{Dataset, error::DatasetError},
     error::OrFatal,
-    models::folds::Mt19937,
     metadata::{
         Metadata,
         dataset::{DatasetCache, info::ColumnInfo},
         plot::PlotCache,
     },
+    models::folds::Mt19937,
 };
 
 /// What can fail while splitting a dataset.
@@ -28,7 +28,7 @@ pub enum SplitError {
     Dataset(#[from] DatasetError),
 
     /// A Polars query failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 
     /// `test_size` is not a fraction between 0 and 1.
@@ -174,7 +174,12 @@ pub fn try_train_test_split(
     if random_state > u64::from(u32::MAX) {
         let value: String = random_state.to_string();
         let expected: &str = crate::models::folds::SEEDS;
-        return Err(DatasetError::InvalidOption { option: "random_state", value, expected }.into());
+        return Err(DatasetError::InvalidOption {
+            option: "random_state",
+            value,
+            expected,
+        }
+        .into());
     }
     let mut rng: Mt19937 = Mt19937::new(random_state);
     let (train_rows, test_rows): (Vec<IdxSize>, Vec<IdxSize>) = if stratify.is_empty() {
@@ -251,10 +256,17 @@ fn stratified(
 /// more for the classes with the largest remainders, ties drawn by `rng` as `rng.choice` does.
 fn approximate_mode(counts: &[usize], draws: usize, rng: &mut Mt19937) -> Vec<usize> {
     let total: f64 = counts.iter().sum::<usize>() as f64;
-    let continuous: Vec<f64> = counts.iter().map(|c| *c as f64 / total * draws as f64).collect();
+    let continuous: Vec<f64> = counts
+        .iter()
+        .map(|c| *c as f64 / total * draws as f64)
+        .collect();
     let mut floored: Vec<usize> = continuous.iter().map(|c| c.floor() as usize).collect();
     let mut need: usize = draws.saturating_sub(floored.iter().sum());
-    let remainder: Vec<f64> = continuous.iter().zip(&floored).map(|(c, f)| c - *f as f64).collect();
+    let remainder: Vec<f64> = continuous
+        .iter()
+        .zip(&floored)
+        .map(|(c, f)| c - *f as f64)
+        .collect();
     let mut values: Vec<f64> = remainder.clone();
     values.sort_by(|a, b| b.total_cmp(a));
     values.dedup();
@@ -262,7 +274,9 @@ fn approximate_mode(counts: &[usize], draws: usize, rng: &mut Mt19937) -> Vec<us
         if need == 0 {
             break;
         }
-        let tied: Vec<usize> = (0..remainder.len()).filter(|i| remainder[*i] == value).collect();
+        let tied: Vec<usize> = (0..remainder.len())
+            .filter(|i| remainder[*i] == value)
+            .collect();
         // `rng.choice(tied, add, replace=False)` is `tied[permutation(len)[:add]]`.
         let mut order: Vec<usize> = (0..tied.len()).collect();
         rng.shuffle(&mut order);
@@ -280,7 +294,9 @@ pub(crate) fn class_keys(dataset: &Dataset, column: &str) -> Result<DataFrame, D
     // -0.0 == 0.0: numpy's unique sees one class where the text would show two. (Polars
     // drops a `+ 0.0` as a no-op, so the zero is written out.)
     if dataset.column(column)?.dtype().is_float() {
-        value = when(value.clone().eq(lit(0.0))).then(lit(0.0)).otherwise(value);
+        value = when(value.clone().eq(lit(0.0)))
+            .then(lit(0.0))
+            .otherwise(value);
     }
     // `as_text`: Polars casts no duration to text.
     let frame: DataFrame = dataset.lazy().select([value]).collect()?;
@@ -293,7 +309,7 @@ pub(crate) fn class_keys(dataset: &Dataset, column: &str) -> Result<DataFrame, D
 pub(crate) fn take(dataset: &Dataset, rows: Vec<IdxSize>) -> Result<Dataset, SplitError> {
     // The roles of the whole table, found now if no one asked yet: 45 rows of a 60-row id
     // column are too few to look like one, so the split would otherwise depend on that.
-    if let Err(e) = dataset.try_fill_stats() {
+    if let Err(e) = dataset.try_fill_roles() {
         crate::error::warn(format_args!("the columns' roles could not be found: {e}"));
     }
     let dataframe: DataFrame = dataset
@@ -304,7 +320,11 @@ pub(crate) fn take(dataset: &Dataset, rows: Vec<IdxSize>) -> Result<Dataset, Spl
         .iter()
         .map(|column| {
             // The role of the whole table: a sample of an id column is still an id.
-            let parent = dataset.metadata.dataset_cache.columns.get(column.name().as_str());
+            let parent = dataset
+                .metadata
+                .dataset_cache
+                .columns
+                .get(column.name().as_str());
             let info: ColumnInfo = match parent {
                 Some(parent) => ColumnInfo::new(column).with_role_of(parent),
                 None => ColumnInfo::new(column),
@@ -354,7 +374,10 @@ impl Rng {
 
 #[cfg(test)]
 mod tests {
-    use polars::{df, prelude::{NamedFrom, Series}};
+    use polars::{
+        df,
+        prelude::{NamedFrom, Series},
+    };
 
     use super::*;
 
@@ -398,30 +421,59 @@ mod tests {
     fn the_rows_are_scikit_learn_s() {
         // scikit-learn 1.9.1: train_test_split(np.arange(n), stratify=y, test_size, random_state).
         let split = |y: Option<Vec<i64>>, text: Option<Vec<&str>>, size: f64, seed: u64| {
-            let n: usize = y.as_ref().map_or(text.as_ref().map_or(10, Vec::len), Vec::len);
+            let n: usize = y
+                .as_ref()
+                .map_or(text.as_ref().map_or(10, Vec::len), Vec::len);
             let mut frame: DataFrame = df!("id" => (0..n as i32).collect::<Vec<i32>>()).unwrap();
             let stratify: &str = match (y, text) {
-                (Some(y), _) => frame.with_column(Series::new("y".into(), y).into()).map(|_| "y").unwrap(),
-                (_, Some(t)) => frame.with_column(Series::new("y".into(), t).into()).map(|_| "y").unwrap(),
+                (Some(y), _) => frame
+                    .with_column(Series::new("y".into(), y).into())
+                    .map(|_| "y")
+                    .unwrap(),
+                (_, Some(t)) => frame
+                    .with_column(Series::new("y".into(), t).into())
+                    .map(|_| "y")
+                    .unwrap(),
                 _ => "",
             };
-            let (train, test) = try_train_test_split(&Dataset::new(frame, ""), size, seed, stratify).unwrap();
-            let rows = |d: &Dataset| d.dataframe.column("id").unwrap().i32().unwrap().into_no_null_iter().collect::<Vec<i32>>();
+            let (train, test) =
+                try_train_test_split(&Dataset::new(frame, ""), size, seed, stratify).unwrap();
+            let rows = |d: &Dataset| {
+                d.dataframe
+                    .column("id")
+                    .unwrap()
+                    .i32()
+                    .unwrap()
+                    .into_no_null_iter()
+                    .collect::<Vec<i32>>()
+            };
             (rows(&train), rows(&test))
         };
-        assert_eq!(split(None, None, 0.3, 42), (vec![0, 7, 2, 9, 4, 3, 6], vec![8, 1, 5]));
+        assert_eq!(
+            split(None, None, 0.3, 42),
+            (vec![0, 7, 2, 9, 4, 3, 6], vec![8, 1, 5])
+        );
         let y: Vec<i64> = vec![0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2];
-        assert_eq!(split(Some(y), None, 0.25, 42), (vec![1, 3, 10, 4, 5, 9, 7, 8, 0], vec![11, 6, 2]));
+        assert_eq!(
+            split(Some(y), None, 0.25, 42),
+            (vec![1, 3, 10, 4, 5, 9, 7, 8, 0], vec![11, 6, 2])
+        );
         // Classes by value (2, 3, 10), not as text.
         let y: Vec<i64> = vec![10, 10, 2, 2, 2, 10, 10, 2, 10, 2, 2, 10, 3, 3];
-        assert_eq!(split(Some(y), None, 0.5, 3), (vec![1, 10, 13, 0, 7, 8, 9], vec![12, 6, 5, 2, 4, 3, 11]));
+        assert_eq!(
+            split(Some(y), None, 0.5, 3),
+            (vec![1, 10, 13, 0, 7, 8, 9], vec![12, 6, 5, 2, 4, 3, 11])
+        );
         // 2^53 + 1 and 2^53 as labels: np.unique's order, not the order they first appear in.
         let n: i64 = 1 << 53;
         let y: Vec<i64> = [n + 1, n].repeat(4);
         assert_eq!(split(Some(y), None, 0.5, 42).1, [5, 1, 4, 0]);
         // Three tied remainders: the extra rows go where numpy's draw sends them.
         let y: Vec<&str> = vec!["b", "a", "c", "a", "b", "c", "a", "b", "c"];
-        assert_eq!(split(None, Some(y), 4.0, 0), (vec![0, 6, 7, 8, 2], vec![3, 4, 5, 1]));
+        assert_eq!(
+            split(None, Some(y), 4.0, 0),
+            (vec![0, 6, 7, 8, 2], vec![3, 4, 5, 1])
+        );
     }
 
     #[test]
@@ -429,9 +481,13 @@ mod tests {
         // scikit-learn: random_state must be in [0, 4294967295].
         let ds: Dataset = twelve();
         assert!(try_train_test_split(&ds, 0.25, u64::from(u32::MAX), "").is_ok());
-        let error = try_train_test_split(&ds, 0.25, 1 << 32, "").unwrap_err().to_string();
+        let error = try_train_test_split(&ds, 0.25, 1 << 32, "")
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("4294967295"), "{error}");
-        assert!(ds.try_sample(3, 1 << 32).is_err());
+        assert!(ds.try_sample(3, 1 << 32).is_err_and(|e| {
+            format!("{e:?}").starts_with(r#"InvalidOption { option: "random_state""#)
+        }));
     }
 
     #[test]

@@ -1,6 +1,5 @@
-// rusmlai site: syntax highlighting, copy buttons, theme switcher, responsive nav,
-// scroll-progress/reveal fallbacks, ARIA tabs, dynamic section/subsection TOC,
-// interactive notebook cell, and sticky notes.
+// Every page of rusmlai's site: code colors, copy buttons, the theme and language switches, tabs, the
+// table of contents, search, live charts and the sticky notes. No dependencies.
 
 const escapeHtml = (text) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -10,7 +9,7 @@ const RUST_RE =
 const RUST_KINDS = ["c", "s", "k", "t", "n", "m"];
 
 const PY_RE =
-  /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(import|from|as|def|return|for|in|if|else|elif|with|True|False|None|and|or|not|assert|print)\b|\b([A-Z][A-Za-z0-9_]*)\b|\b(\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)\b/g;
+  /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(import|from|as|def|return|for|in|if|else|elif|with|True|False|None|and|or|not|assert|print)\b|\b([A-Z][A-Za-z][A-Za-z0-9_]*)\b|\b(\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)\b/g;
 const PY_KINDS = ["c", "s", "k", "t", "n"];
 
 function highlight(code, regex, kinds) {
@@ -32,197 +31,123 @@ for (const code of document.querySelectorAll("pre code.python")) {
   highlight(code, PY_RE, PY_KINDS);
 }
 
-// Accessible scrollable code regions + Copy buttons
+const root = document.documentElement;
+const store = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the choice lasts for this page
+  }
+};
+
+// Copy
 async function copyText(text, button, label) {
+  const before = label.dataset.label ?? (label.dataset.label = label.textContent);
   try {
     await navigator.clipboard.writeText(text);
     label.textContent = "Copied";
   } catch {
-    label.textContent = "Select and copy";
+    label.textContent = "Select it";
   }
   button.dataset.done = "";
   setTimeout(() => {
-    label.textContent = "Copy";
+    label.textContent = before;
     delete button.dataset.done;
   }, 1600);
 }
-
-let preIndex = 0;
-for (const pre of document.querySelectorAll("pre:not([data-nocopy])")) {
-  preIndex += 1;
-  pre.setAttribute("tabindex", "0");
-  if (!pre.hasAttribute("aria-label") && !pre.hasAttribute("aria-labelledby")) {
-    const lang = pre.querySelector("code")?.className || "code";
-    pre.setAttribute("role", "region");
-    pre.setAttribute("aria-label", `${lang} snippet ${preIndex}`);
-  }
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", () => copyText(button.dataset.copy, button, button.querySelector("span") || button));
+}
+function copyButton(source) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "copy";
   button.textContent = "Copy";
-  button.addEventListener("click", () => {
-    const target = pre.querySelector("code");
-    copyText(target ? target.textContent : pre.textContent, button, button);
-  });
-  pre.append(button);
+  button.addEventListener("click", () => copyText(source().querySelector("code").textContent, button, button));
+  return button;
 }
 
-for (const button of document.querySelectorAll("[data-copy]")) {
-  button.addEventListener("click", () =>
-    copyText(button.dataset.copy, button, button.querySelector("span") || button),
-  );
+// Rust | Python: a Python twin (pre.py) follows each Rust example. The switch in the bar and the one
+// on every example are the same switch.
+const LANG_KEY = "rusmlai-lang";
+const langSwitch = '<button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>';
+function setLang(lang, keep) {
+  root.dataset.lang = lang;
+  for (const b of document.querySelectorAll("[data-lang]")) if (b !== root) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+  if (keep) store(LANG_KEY, lang);
 }
+for (const pre of document.querySelectorAll("pre")) {
+  pre.tabIndex = 0;
+  const py = pre.nextElementSibling;
+  if (pre.classList.contains("py") || pre.hasAttribute("data-nocopy")) continue;
+  const wrap = document.createElement("div");
+  pre.before(wrap);
+  if (py?.matches("pre.py")) {
+    wrap.className = "code-pair";
+    const bar = document.createElement("div");
+    bar.className = "pair-bar";
+    bar.innerHTML = `<div class="seg" role="group" aria-label="Language of this example">${langSwitch}</div>`;
+    bar.append(copyButton(() => (root.dataset.lang === "python" ? py : pre)));
+    wrap.append(bar, pre, py);
+  } else {
+    wrap.className = "solo";
+    wrap.append(pre, copyButton(() => pre));
+  }
+}
+if (!document.querySelector("pre.py, .one-py")) document.querySelector(".lang-toggle")?.remove();
+setLang(root.dataset.lang === "python" ? "python" : "rust", false);
+document.addEventListener("click", (event) => {
+  const b = event.target.closest(".seg [data-lang]");
+  if (!b || b.dataset.lang === root.dataset.lang) return;
+  // What was clicked stays under the pointer: the examples above it change height
+  const before = b.getBoundingClientRect().top;
+  setLang(b.dataset.lang, true);
+  if (!b.closest(".bar")) scrollBy({ top: b.getBoundingClientRect().top - before, behavior: "instant" });
+});
 
-// Theme toggle (Obsidian dark vs Archival Vellum light)
+// Theme: the new one spreads from the button
 const THEME_KEY = "rusmlai-theme";
-const themeBtn = document.querySelector(".theme-toggle");
-
-function currentTheme() {
-  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+const themeButton = document.querySelector(".theme-toggle");
+function setTheme(theme) {
+  root.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#FFFFFF" : "#15171C";
+  themeButton?.setAttribute("aria-label", `Switch to the ${theme === "light" ? "dark" : "light"} theme`);
+  dispatchEvent(new Event("rusmlai-theme"));
 }
-
-function applyTheme(theme, persist = false) {
-  document.documentElement.dataset.theme = theme;
-  if (persist) {
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Ignore blocked storage
-    }
+setTheme(root.dataset.theme === "light" ? "light" : "dark");
+themeButton?.addEventListener("click", () => {
+  const next = root.dataset.theme === "light" ? "dark" : "light";
+  store(THEME_KEY, next);
+  if (!document.startViewTransition || root.dataset.motion !== "on") {
+    setTheme(next);
+    return;
   }
-  if (themeBtn) {
-    const isLight = theme === "light";
-    themeBtn.setAttribute("aria-pressed", String(isLight));
-    const label = themeBtn.querySelector(".theme-label");
-    if (label) label.textContent = isLight ? "Vellum" : "Obsidian";
-    themeBtn.setAttribute(
-      "aria-label",
-      isLight ? "Switch to Obsidian dark theme" : "Switch to Vellum light theme",
-    );
+  const box = themeButton.getBoundingClientRect();
+  root.style.setProperty("--tx", `${box.x + box.width / 2}px`);
+  root.style.setProperty("--ty", `${box.y + box.height / 2}px`);
+  root.classList.add("theming");
+  document.startViewTransition(() => setTheme(next)).finished.finally(() => root.classList.remove("theming"));
+});
+// Motion: the system's setting, unless the reader picked one here
+const MOTION_KEY = "rusmlai-motion";
+document.querySelector(".foot")?.insertAdjacentHTML("beforeend", '<button type="button" data-motion-button></button>');
+function setMotion(on, keep) {
+  root.dataset.motion = on ? "on" : "off";
+  for (const b of document.querySelectorAll("[data-motion-button]")) {
+    b.hidden = false;
+    b.textContent = b.closest(".foot") ? `Turn motion ${on ? "off" : "on"}` : on ? "Pause" : "Play";
+    if (!b.closest(".foot")) b.setAttribute("aria-label", `${on ? "Pause" : "Play"} the moving sand`);
   }
+  if (keep) store(MOTION_KEY, on ? "on" : "off");
+  dispatchEvent(new Event("rusmlai-motion"));
 }
-
-if (themeBtn) {
-  applyTheme(currentTheme(), false);
-  themeBtn.addEventListener("click", () => {
-    applyTheme(currentTheme() === "light" ? "dark" : "light", true);
-  });
-}
-
-// Responsive navigation bar (measures natural inline width; toggles native popover on narrow)
-const header = document.querySelector(".site-header");
-const headerInner = header?.querySelector(".header-inner");
-const siteMenu = document.getElementById("site-menu");
-
-if (header && headerInner && siteMenu) {
-  let lastWidth = 0;
-
-  function syncNavLayout() {
-    let wasOpen = false;
-    try {
-      wasOpen = siteMenu.matches(":is(:popover-open, .\\:popover-open)");
-    } catch {
-      wasOpen = false;
-    }
-    header.classList.add("is-measuring", "is-wide");
-    siteMenu.removeAttribute("popover");
-    const fits = headerInner.scrollWidth <= headerInner.clientWidth + 1;
-    header.classList.toggle("is-wide", fits);
-    if (!fits) {
-      siteMenu.setAttribute("popover", "auto");
-      if (wasOpen) {
-        try {
-          siteMenu.showPopover();
-        } catch {
-          // Ignore if unsupported
-        }
-      }
-    }
-    requestAnimationFrame(() => header.classList.remove("is-measuring"));
-    lastWidth = headerInner.clientWidth;
-  }
-
-  syncNavLayout();
-  let navRaf = 0;
-  const ro = new ResizeObserver(() => {
-    if (navRaf) return;
-    navRaf = requestAnimationFrame(() => {
-      navRaf = 0;
-      const isWide = header.classList.contains("is-wide");
-      const nowWidth = headerInner.clientWidth;
-      if (isWide || nowWidth > lastWidth) {
-        syncNavLayout();
-      } else {
-        lastWidth = nowWidth;
-      }
-    });
-  });
-  ro.observe(headerInner);
-  ro.observe(siteMenu);
-}
-
-// Scroll progress fallback (only if native scroll() timeline is unsupported)
-const progressEl = document.querySelector(".scroll-progress");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-if (progressEl && !reducedMotion && !CSS.supports("animation-timeline", "scroll()")) {
-  const updateProgress = () => {
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    progressEl.style.transform = `scaleX(${ratio})`;
-  };
-  updateProgress();
-  window.addEventListener("scroll", updateProgress, { passive: true });
-  window.addEventListener("resize", updateProgress, { passive: true });
-}
-
-// Scroll-entry reveal fallback (only when CSS view() + entry range aren't supported)
-if (
-  !reducedMotion &&
-  !CSS.supports("(animation-timeline: view()) and (animation-range: entry)") &&
-  "IntersectionObserver" in window
-) {
-  document.documentElement.classList.add("js-io");
-  const revealTargets = document.querySelectorAll(
-    ".section > h2, .section > p, .sub-card, .table-wrap, .gallery figure, .split > div, .doc-section > h2, .doc-section > h3, .doc-section > pre, .doc-section > .code-pair, .doc-section > .morph, .doc-section > .note, .doc-section > .callout, .doc-section > details.ref-panel, .doc-section > .code-tabs, figure.chart-figure",
-  );
-  const fillTargets = document.querySelectorAll(".speed .fill");
-
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          if (entry.target.classList.contains("fill")) {
-            entry.target.classList.remove("fill-pending");
-            entry.target.classList.add("fill-visible");
-          } else {
-            entry.target.classList.remove("reveal-pending");
-            entry.target.classList.add("reveal-visible");
-          }
-          io.unobserve(entry.target);
-        }
-      }
-    },
-    { threshold: 0.06, rootMargin: "0px 0px -24px 0px" },
-  );
-
-  revealTargets.forEach((el) => {
-    const rect = el.getBoundingClientRect();
-    if (rect.top > window.innerHeight * 0.94) {
-      el.classList.add("reveal-pending");
-      io.observe(el);
-    }
-  });
-
-  fillTargets.forEach((el, idx) => {
-    const rect = el.getBoundingClientRect();
-    if (rect.top > window.innerHeight * 0.95) {
-      el.classList.add("fill-pending");
-      el.style.animationDelay = `${(idx % 6) * 55}ms`;
-      io.observe(el);
-    }
-  });
-}
+setMotion(root.dataset.motion === "on", false);
+document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-motion-button]")) setMotion(root.dataset.motion !== "on", true);
+});
+addEventListener("storage", (event) => {
+  if (event.key === THEME_KEY) setTheme(event.newValue === "light" ? "light" : "dark");
+});
 
 // Accessible ARIA Tabs (with hidden="until-found", beforematch, and keyboard navigation)
 for (const container of document.querySelectorAll(".code-tabs")) {
@@ -250,15 +175,15 @@ for (const container of document.querySelectorAll(".code-tabs")) {
     if (moveFocus) {
       nextTab.focus();
     }
-    nextTab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    tablist.scrollTo?.({ left: nextTab.offsetLeft - 20, behavior: "instant" });
   }
 
   tabs.forEach((tab, idx) => {
     tab.addEventListener("click", () => selectTab(tab, false));
     tab.addEventListener("keydown", (event) => {
       let nextIdx = idx;
-      if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
-      else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIdx = (idx + 1) % tabs.length;
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIdx = (idx - 1 + tabs.length) % tabs.length;
       else if (event.key === "Home") nextIdx = 0;
       else if (event.key === "End") nextIdx = tabs.length - 1;
       else return;
@@ -274,150 +199,253 @@ for (const container of document.querySelectorAll(".code-tabs")) {
   });
 }
 
-// Docs chapter enhancements: heading anchor links, right-hand "On this page" TOC & scroll-spy
+// The guide: a link on every heading, and the page's contents beside it
 const article = document.querySelector(".article");
-const docsContainer = document.querySelector(".docs");
-const railItems = document.querySelectorAll(".rail li");
-railItems.forEach((li, i) => li.style.setProperty("--i", i));
-
-if (article && docsContainer) {
+if (article) {
   const headings = [...article.querySelectorAll("h2[id], h3[id]")];
-
-  headings.forEach((h) => {
-    if (!h.querySelector(".anchor-link")) {
-      const a = document.createElement("a");
-      a.className = "anchor-link";
-      a.href = `#${h.id}`;
-      a.setAttribute("aria-label", `Link to ${h.textContent.trim()}`);
-      a.textContent = "#";
-      h.append(a);
-    }
+  const labels = headings.map((h) => h.textContent.replace(/\s+/g, " ").trim());
+  const items = headings
+    .map((h, i) => `<li><a${h.tagName === "H3" ? ' class="toc-sub"' : ""} href="#${h.id}">${escapeHtml(labels[i]).replace(/([a-z])(?=[A-Z])/g, "$1<wbr>")}</a></li>`)
+    .join("");
+  headings.forEach((h, i) => {
+    const a = document.createElement("a");
+    a.className = "anchor-link";
+    a.href = `#${h.id}`;
+    a.setAttribute("aria-label", `Link to ${labels[i]}`);
+    a.textContent = "#";
+    h.append(a);
   });
-
-  const getHeadingLabel = (h) => {
-    const clone = h.cloneNode(true);
-    clone.querySelector(".anchor-link")?.remove();
-    return clone.textContent.replace(/\s+/g, " ").trim();
-  };
-
-  if (headings.length > 0) {
-    const tocListHtml = headings
-      .map((h) => {
-        const label = getHeadingLabel(h);
-        const cls = h.tagName === "H3" ? ' class="toc-sub"' : "";
-        return `<li><a${cls} href="#${h.id}" data-toc-id="${h.id}">${escapeHtml(label)}</a></li>`;
-      })
-      .join("");
-
-    // Desktop right-rail TOC
-    const tocAside = document.createElement("aside");
-    tocAside.className = "toc";
-    tocAside.setAttribute("aria-label", "On this page");
-    tocAside.innerHTML = `<p class="toc-title">On this page</p><ul>${tocListHtml}</ul>`;
-    docsContainer.append(tocAside);
-
-    // Tablet/Mobile inline collapsible TOC right after .intro
-    const mobileToc = document.createElement("details");
-    mobileToc.className = "ref-panel mobile-toc";
-    mobileToc.innerHTML = `<summary>On this page (${headings.length} sections)</summary><div class="ref-body"><ul style="margin:0.5rem 0 0;padding-left:1.1rem;line-height:1.8">${headings
-      .map((h) => {
-        const label = getHeadingLabel(h);
-        const indent = h.tagName === "H3" ? ' style="margin-left:1rem;list-style:circle"' : "";
-        return `<li${indent}><a href="#${h.id}">${escapeHtml(label)}</a></li>`;
-      })
-      .join("")}</ul></div>`;
-    const intro = article.querySelector(".intro");
-    if (intro) intro.after(mobileToc);
-
-    // Scroll-spy for right-rail TOC
-    const tocLinks = new Map(
-      [...tocAside.querySelectorAll("[data-toc-id]")].map((a) => [a.dataset.tocId, a]),
-    );
-    let activeId = headings[0].id;
-
-    const setActiveToc = (id) => {
-      if (!id || !tocLinks.has(id)) return;
-      activeId = id;
-      for (const [key, link] of tocLinks) {
-        link.classList.toggle("is-active", key === id);
-      }
+  if (headings.length > 2) {
+    const toc = document.createElement("nav");
+    toc.className = "toc";
+    toc.setAttribute("aria-label", "On this page");
+    toc.innerHTML = `<p>On this page</p><ul>${items}</ul>`;
+    document.querySelector(".docs").append(toc);
+    const small = document.createElement("details");
+    small.className = "mobile-toc";
+    small.innerHTML = `<summary>On this page</summary><ul>${items}</ul>`;
+    small.addEventListener("click", (event) => event.target.closest("a") && (small.open = false));
+    article.querySelector(".chapter").after(small);
+    const links = [...toc.querySelectorAll("a")];
+    const mark = () => {
+      let at = 0;
+      headings.forEach((h, i) => h.getBoundingClientRect().top < innerHeight * 0.3 && (at = i));
+      links.forEach((a, i) => a.classList.toggle("is-active", i === at));
+      const box = links[at].getBoundingClientRect();
+      const frame = toc.getBoundingClientRect();
+      if (box.bottom > frame.bottom - 40 || box.top < frame.top + 40) toc.scrollTop += box.top - frame.top - frame.height / 2;
     };
-    setActiveToc(activeId);
-
-    const spy = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          setActiveToc(visible[0].target.id);
-        }
-      },
-      { rootMargin: "-80px 0px -68% 0px", threshold: 0 },
-    );
-    headings.forEach((h) => spy.observe(h));
+    let queued = false;
+    addEventListener("scroll", () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        mark();
+      });
+    }, { passive: true });
+    mark();
   }
 }
 
-// Landing notebook cell animation
-const cell = document.querySelector(".cell");
-if (cell) {
-  const bars = [...cell.querySelectorAll(".bar path")];
-  const values = [...cell.querySelectorAll(".value")];
-  const status = cell.querySelector(".cell-status");
-  const counter = cell.querySelector("[data-run]");
-  const ease = "cubic-bezier(0.16, 1, 0.3, 1)";
-  let runs = 0;
-
-  const grow = (delay, stagger, duration) => {
-    if (reducedMotion) return;
-    bars.forEach((bar, i) =>
-      bar.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], {
-        duration,
-        delay: delay + i * stagger,
-        easing: ease,
-        fill: "backwards",
-      }),
-    );
-    values.forEach((value, i) =>
-      value.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 300,
-        delay: delay + i * stagger + duration * 0.6,
-        fill: "backwards",
-      }),
-    );
-  };
-
-  const run = () => {
-    cell.classList.add("ran");
-    runs += 1;
-    counter.textContent = runs;
-    if (runs === 1) {
-      status.textContent = "read_csv: parsing 630,000 rows…";
-      setTimeout(() => {
-        status.innerHTML =
-          "<b>read_csv</b> parsed 630,000 rows, computed stats for 13 columns and saved them to metadata/train.json. count() drew from those stats.";
-      }, 120);
-      grow(120, 70, 700);
-    } else {
-      status.innerHTML =
-        "<b>read_csv</b> parsed the file and loaded the stats from metadata/train.json. Nothing was computed again.";
-      grow(0, 0, 220);
-    }
-  };
-
-  cell.querySelector(".run").addEventListener("click", run);
-  const seen = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        seen.disconnect();
-        run();
-      }
-    },
-    { threshold: 0.3 },
-  );
-  seen.observe(cell);
+// Phone tables: every cell says which column it is
+function dressTable(table) {
+  const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+  // A long call breaks after a dot or a bracket, not inside a name
+  for (const code of table.querySelectorAll("td code")) code.innerHTML = code.innerHTML.replace(/(?:::|[.(,])(?=\w|\[|&quot;|")/g, "$&<wbr>");
+  for (const row of table.querySelectorAll("tbody tr")) {
+    [...row.children].forEach((cell, i) => heads[i] && cell.setAttribute("data-label", heads[i]));
+  }
 }
+document.querySelectorAll(".table-wrap table").forEach(dressTable);
+
+// Charts: near the screen an <img> becomes the SVG itself, whose marks carry their numbers. The
+// colors of the library's dark card become this page's, so a chart follows the theme as
+// `.theme("light")` would. A chart that was drawn light, or with colors of its own, keeps them.
+const CARD = {
+  "#516C4A": "--c1", "#F6E1C0": "--c2", "#BB3402": "--c3", "#4371BD": "--c4", "#3AAADB": "--c5", "#D79B3F": "--c6", "#965A88": "--c7", "#8ED09B": "--c8",
+  "#15171C": "--ground", "#24272E": "--grid", "#353942": "--axis", "#8B8F9A": "--quiet", "#F2F3F5": "--title", "#E8C547": "--fit",
+};
+const chartTip = document.createElement("div");
+chartTip.className = "chart-tip";
+chartTip.setAttribute("aria-hidden", "true");
+document.body.append(chartTip);
+
+async function inlineChart(img) {
+  if (img.dataset.live) return;
+  img.dataset.live = "1";
+  try {
+    const response = await fetch(img.currentSrc || img.src);
+    if (!response.ok) return;
+    let text = await response.text();
+    if (text.includes("background-color:#15171C")) {
+      text = text.replace(/#[0-9A-F]{6}\b/g, (hex) => (CARD[hex] ? `var(${CARD[hex]})` : hex));
+    }
+    const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+    if (svg.nodeName !== "svg") return;
+    for (const title of svg.querySelectorAll("title")) {
+      title.parentElement.dataset.tip = title.textContent;
+      title.remove();
+    }
+    // White numbers sit on a bar or a cell, except those above a bar: these are on the page
+    const cells = svg.querySelector("rect[data-tip], linearGradient") && img.src.match(/heatmap|corrplot|confusion/);
+    if (!cells) for (const el of svg.querySelectorAll('text[fill="#FFFFFF"], line[stroke="#FFFFFF"]')) el.setAttribute(el.nodeName === "text" ? "fill" : "stroke", "var(--title)");
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", img.alt);
+    svg.classList.add("chart-svg");
+    img.replaceWith(document.importNode(svg, true));
+  } catch {
+    // Keep the image: the same picture, without the numbers on hover
+  }
+}
+const charts = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      charts.unobserve(entry.target);
+      inlineChart(entry.target);
+    }
+  },
+  { rootMargin: "500px 0px" },
+);
+for (const img of document.querySelectorAll("figure.chart > img")) charts.observe(img);
+// The chart behind a tab is ready when the pointer is on the tab
+document.addEventListener("pointerover", (event) => {
+  const tab = event.target.closest?.('[role="tab"][aria-selected="false"]');
+  const img = tab && document.getElementById(tab.getAttribute("aria-controls")).querySelector("figure.chart > img");
+  if (img) inlineChart(img);
+});
+
+let hot = null;
+function showTip(event) {
+  const mark = event.target.closest?.(".chart-svg [data-tip]") ?? null;
+  if (mark !== hot) {
+    hot?.classList.remove("hot");
+    hot?.closest(".chart-svg")?.classList.remove("hovering");
+    hot = mark;
+    chartTip.classList.toggle("on", !!mark);
+    if (!mark) return;
+    mark.classList.add("hot");
+    if (mark.nodeName !== "text") mark.closest(".chart-svg").classList.add("hovering");
+    chartTip.textContent = mark.dataset.tip;
+  }
+  if (!mark) return;
+  const half = chartTip.offsetWidth / 2 + 8;
+  chartTip.style.left = `${Math.min(Math.max(event.clientX, half), innerWidth - half)}px`;
+  chartTip.style.top = `${event.clientY}px`;
+  chartTip.classList.toggle("below", event.clientY < chartTip.offsetHeight + 24);
+}
+document.addEventListener("pointermove", showTip, { passive: true });
+document.addEventListener("pointerdown", showTip, { passive: true });
+addEventListener("scroll", () => hot && showTip({ target: document.body }), { passive: true });
+
+// Search: every heading of the guide and every row of the names page, read when it first opens
+const searchButton = document.querySelector("[data-search]");
+let finder = null;
+let index = null;
+async function readIndex() {
+  const pages = [...new Set([...document.querySelectorAll("#site-menu a")].map((a) => new URL(a.href).href.split("#")[0]))];
+  const all = await Promise.all(
+    pages.map(async (url) => {
+      const doc = new DOMParser().parseFromString(await (await fetch(url)).text(), "text/html");
+      const page = doc.querySelector("h1").textContent.trim();
+      const out = [{ text: page, sub: "Page", url, rank: 0 }];
+      let under = page;
+      for (const el of doc.querySelectorAll(".article h2[id], .article h3[id], .article tbody tr")) {
+        if (el.nodeName === "TR") {
+          if (!url.endsWith("names.html")) continue;
+          out.push({ text: el.cells[0].textContent.trim(), sub: el.cells[1].textContent.trim(), url: `${url}#${under.id}`, rank: 2 });
+        } else {
+          under = el;
+          out.push({ text: el.textContent.replace(/\s+/g, " ").trim(), sub: page, url: `${url}#${el.id}`, rank: 1 });
+        }
+      }
+      return out;
+    }),
+  );
+  return all.flat();
+}
+function makeFinder() {
+  finder = document.createElement("dialog");
+  finder.className = "finder-dialog";
+  finder.setAttribute("aria-label", "Search the guide");
+  finder.innerHTML =
+    '<input type="text" role="combobox" aria-label="Search the guide" aria-expanded="true" aria-controls="found" aria-autocomplete="list" placeholder="A chart, a model or a Python call" autocomplete="off" spellcheck="false">' +
+    '<ul id="found" role="listbox" aria-label="Results"></ul><p role="status"></p>';
+  document.body.append(finder);
+  const input = finder.querySelector("input");
+  const list = finder.querySelector("ul");
+  const status = finder.querySelector("p");
+  let at = 0;
+  const mark = () => {
+    [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === at)));
+    input.setAttribute("aria-activedescendant", list.children[at]?.id ?? "");
+    list.children[at]?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
+  const find = async () => {
+    try {
+      index ??= await readIndex();
+    } catch {
+      status.textContent = "Search could not read the guide's pages. They open from the menu.";
+      return;
+    }
+    const q = input.value.trim().toLowerCase();
+    const hits = q
+      ? index
+          .map((e) => {
+            const text = e.text.toLowerCase();
+            const i = text.indexOf(q);
+            const j = i < 0 ? e.sub.toLowerCase().indexOf(q) : -1;
+            if (i < 0 && (j < 0 || e.rank < 2)) return null;
+            return { ...e, score: (i < 0 ? 50 : i === 0 ? 0 : 12) + e.rank * 3 + text.length / 40 };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.score - b.score)
+          .slice(0, 12)
+      : index.filter((e) => e.rank === 0);
+    list.innerHTML = hits
+      .map((e, i) => `<li role="option" id="found-${i}"><a tabindex="-1" href="${escapeHtml(e.url)}">${e.rank ? `<code>${escapeHtml(e.text)}</code>` : escapeHtml(e.text)}<small>${escapeHtml(e.sub)}</small></a></li>`)
+      .join("");
+    status.textContent = hits.length ? "" : `Nothing found for “${input.value.trim()}”.`;
+    at = 0;
+    mark();
+  };
+  input.addEventListener("input", find);
+  input.addEventListener("keydown", (event) => {
+    const n = list.children.length;
+    if (event.key === "ArrowDown" && n) at = (at + 1) % n;
+    else if (event.key === "ArrowUp" && n) at = (at - 1 + n) % n;
+    else if (event.key === "Enter" && n) return list.children[at].querySelector("a").click();
+    else return;
+    event.preventDefault();
+    mark();
+  });
+  finder.addEventListener("click", (event) => {
+    if (event.target === finder || event.target.closest("a")) finder.close();
+  });
+  finder.open_ = () => {
+    finder.showModal();
+    input.select();
+    find();
+  };
+}
+function openFinder() {
+  if (!finder) makeFinder();
+  if (!finder.open) finder.open_();
+}
+searchButton?.addEventListener("click", openFinder);
+addEventListener("keydown", (event) => {
+  const typing = event.target.closest?.("input, textarea, [contenteditable]");
+  if ((event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) || (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey))) {
+    event.preventDefault();
+    openFinder();
+  }
+});
+
+// The menu closes when one of its links stays on this page
+document.getElementById("site-menu")?.addEventListener("click", (event) => event.target.closest("a") && event.currentTarget.hidePopover?.());
 
 // Sticky notes: tabs on the right edge of every page, saved in localStorage
 const NOTE_KEY = "rusmlai-notes";
@@ -483,8 +511,11 @@ noteRail.className = "notes";
 noteRail.setAttribute("aria-label", "Your notes");
 const noteList = document.createElement("ul");
 noteRail.append(noteList);
-document.body.append(noteRail);
-document.body.classList.add("has-notes");
+// The home page has no notes: they are for reading the guide
+if (!document.body.classList.contains("landing")) {
+  document.body.append(noteRail);
+  document.body.classList.add("has-notes");
+}
 
 let notes = loadNotes();
 let openNote = -1;
@@ -652,128 +683,3 @@ addEventListener("storage", (event) => {
 
 renderNotes();
 
-// Rust / Python switch: each Rust example has a Python twin (pre.py) right after it. The header
-// switch and the small bar on every pair set the same choice, so every example follows it.
-const LANG_KEY = "rusmlai-lang";
-function setLang(lang, persist) {
-  document.documentElement.dataset.lang = lang;
-  for (const b of document.querySelectorAll(".lang-toggle button, .lang-seg button")) {
-    b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
-  }
-  if (persist) {
-    try {
-      localStorage.setItem(LANG_KEY, lang);
-    } catch {
-      // Ignore blocked storage
-    }
-  }
-}
-
-for (const py of document.querySelectorAll("pre.py")) {
-  const rust = py.previousElementSibling;
-  if (rust?.tagName !== "PRE") continue;
-  const pair = document.createElement("div");
-  pair.className = "code-pair";
-  pair.innerHTML =
-    '<div class="code-pair-bar"><span class="lang-seg" role="group" aria-label="Language of the examples">' +
-    '<button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button></span></div>';
-  rust.before(pair);
-  pair.append(rust, py);
-}
-
-const headerControls = document.querySelector(".header-controls");
-if (headerControls && document.querySelector("pre.py")) {
-  const group = document.createElement("div");
-  group.className = "lang-toggle";
-  group.setAttribute("role", "group");
-  group.setAttribute("aria-label", "Language of the examples");
-  group.title = "Show every example in Rust or as the pandas / scikit-learn / seaborn version";
-  group.innerHTML =
-    '<button type="button" data-lang="rust">Rust</button><button type="button" data-lang="python">Python</button>';
-  headerControls.prepend(group);
-}
-setLang(document.documentElement.dataset.lang === "python" ? "python" : "rust", false);
-
-document.addEventListener("click", (event) => {
-  const b = event.target.closest(".lang-toggle button, .lang-seg button");
-  if (!b || b.dataset.lang === document.documentElement.dataset.lang) return;
-  // Keep the block that was clicked where it is: blocks above it change height.
-  const anchor = b.closest(".code-pair");
-  const before = anchor?.getBoundingClientRect().top;
-  setLang(b.dataset.lang, true);
-  if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
-});
-
-// Charts: each starts as an <img>; near the viewport it becomes the inline SVG, whose marks carry
-// their value (the library's <title>), shown in a tooltip as in a notebook.
-const chartTip = document.createElement("div");
-chartTip.className = "chart-tip";
-chartTip.setAttribute("aria-hidden", "true");
-document.body.append(chartTip);
-
-async function inlineChart(img) {
-  try {
-    const response = await fetch(img.currentSrc || img.src);
-    if (!response.ok) return;
-    const svg = new DOMParser().parseFromString(await response.text(), "image/svg+xml").documentElement;
-    if (svg.nodeName !== "svg") return;
-    for (const title of svg.querySelectorAll("title")) {
-      title.parentElement.dataset.tip = title.textContent;
-      title.remove();
-    }
-    svg.removeAttribute("width");
-    svg.removeAttribute("height");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", img.alt);
-    svg.classList.add("chart-svg");
-    img.replaceWith(document.importNode(svg, true));
-  } catch {
-    // Keep the image: no hover, same picture (file:// pages can't fetch)
-  }
-}
-
-const chartImages = document.querySelectorAll("figure.chart > img");
-if (chartImages.length && "IntersectionObserver" in window) {
-  const chartObserver = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        chartObserver.unobserve(entry.target);
-        inlineChart(entry.target);
-      }
-    },
-    { rootMargin: "300px 0px" },
-  );
-  for (const img of chartImages) chartObserver.observe(img);
-}
-
-let hotMark = null;
-function showTip(event) {
-  const mark = event.target.closest?.(".chart-svg [data-tip]") ?? null;
-  if (mark !== hotMark) {
-    hotMark?.classList.remove("hot");
-    hotMark?.closest(".chart-svg")?.classList.remove("hovering");
-    hotMark = mark;
-    chartTip.classList.toggle("on", !!mark);
-    if (!mark) return;
-    mark.classList.add("hot");
-    mark.closest(".chart-svg").classList.add("hovering");
-    chartTip.textContent = mark.dataset.tip;
-  }
-  if (!mark) return;
-  const half = chartTip.offsetWidth / 2 + 8;
-  chartTip.style.left = `${Math.min(Math.max(event.clientX, half), innerWidth - half)}px`;
-  chartTip.style.top = `${event.clientY}px`;
-  chartTip.classList.toggle("below", event.clientY < chartTip.offsetHeight + 24);
-}
-document.addEventListener("pointermove", showTip, { passive: true });
-document.addEventListener("pointerdown", showTip, { passive: true });
-addEventListener("scroll", () => hotMark && showTip({ target: document.body }), { passive: true });
-
-// Phone tables stack each row as a card: label every cell with its column's heading (style.css)
-for (const table of document.querySelectorAll(".table-wrap table, table.names")) {
-  const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
-  for (const row of table.querySelectorAll("tbody tr")) {
-    [...row.children].forEach((cell, i) => heads[i] && cell.setAttribute("data-label", heads[i]));
-  }
-}

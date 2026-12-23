@@ -26,19 +26,21 @@ use crate::{
         error::MetadataError,
         plot::PlotCache,
         utils::{
-            append_jsonl, cache_path, file_fingerprint, print_saved, read_jsonl, starts_with, write_cache,
-            write_jsonl,
+            append_jsonl, cache_path, file_fingerprint, print_saved, read_jsonl, starts_with,
+            write_cache, write_jsonl,
         },
     },
     plot::{result::PlotResult, spec::PlotSpec},
 };
 
+#[doc(hidden)]
 pub mod constants;
 pub mod dataset;
 pub mod error;
 pub mod journal;
 pub mod models;
 pub mod plot;
+#[doc(hidden)]
 pub mod utils;
 
 /// The setting of [`set_cache`]: `"off"` turns the cache off. A shell can set it too.
@@ -112,6 +114,7 @@ pub(crate) fn cache_on() -> bool {
 /// assert_eq!(ds.metadata.dataset_cache.columns.len(), 1);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Metadata {
     /// The CSV it came from: the name `metadata()` shows, and charts auto-save next to it.
     /// Splits and transforms keep it. The stats and chart files are written only for a
@@ -204,9 +207,15 @@ impl Metadata {
             // The cache is trusted only for the table it describes: names in order, dtypes, nulls.
             .filter(|dto| {
                 dto.columns.len() == dataframe.width()
-                    && dto.columns.iter().zip(dataframe.columns()).all(|((name, d), c)| {
-                        name == c.name().as_str() && d.dtype == *c.dtype() && d.null_count == c.null_count()
-                    })
+                    && dto
+                        .columns
+                        .iter()
+                        .zip(dataframe.columns())
+                        .all(|((name, d), c)| {
+                            name == c.name().as_str()
+                                && d.dtype == *c.dtype()
+                                && d.null_count == c.null_count()
+                        })
             })
             .map(|dto| {
                 dto.columns
@@ -224,7 +233,8 @@ impl Metadata {
             },
             None => {
                 let m: Metadata = Self::try_new(dataframe, path)?;
-                let dto: DatasetCacheDTO = DatasetCacheDTO::new(fingerprint, &m.dataset_cache.columns);
+                let dto: DatasetCacheDTO =
+                    DatasetCacheDTO::new(fingerprint, &m.dataset_cache.columns);
                 let written: io::Result<()> = serde_json::to_vec_pretty(&dto)
                     .map_err(io::Error::from)
                     .and_then(|json| write_cache(&columns_path, &json));
@@ -243,10 +253,14 @@ impl Metadata {
         match read_jsonl::<(PlotSpec, PlotResult)>(&plots_path, fingerprint) {
             Some(entries) => {
                 metadata.plot_cache.entries = Arc::new(RwLock::new(entries.into_iter().collect()));
-                (metadata.plot_cache.file, metadata.plot_cache.fingerprint) = (Some(plots_path), fingerprint);
+                (metadata.plot_cache.file, metadata.plot_cache.fingerprint) =
+                    (Some(plots_path), fingerprint);
             }
             None => match write_jsonl::<()>(&plots_path, fingerprint, &[]) {
-                Ok(()) => (metadata.plot_cache.file, metadata.plot_cache.fingerprint) = (Some(plots_path), fingerprint),
+                Ok(()) => {
+                    (metadata.plot_cache.file, metadata.plot_cache.fingerprint) =
+                        (Some(plots_path), fingerprint)
+                }
                 Err(e) => warn(format_args!(
                     "could not write {}: {e}",
                     plots_path.display()
@@ -259,6 +273,7 @@ impl Metadata {
     /// The cached result for `spec`, or `compute()` on a miss. A miss is stored in memory and
     /// appended to the `.plots.jsonl` file of a dataset that `read_csv` loaded. An error is
     /// returned and not cached.
+    #[doc(hidden)]
     pub fn plot<E>(
         &self,
         spec: PlotSpec,
@@ -365,7 +380,7 @@ mod tests {
     fn plot_does_not_cache_an_error() {
         let m: Metadata = metadata();
         let failed: Result<PlotResult, PlotError> = m.plot(spec(), || Err(PlotError::HueNeedsX));
-        assert!(failed.is_err());
+        assert!(failed.is_err_and(|e| format!("{e:?}").starts_with(r#"HueNeedsX"#)));
         assert!(m.plot_cache.entries.read().unwrap().is_empty());
     }
 

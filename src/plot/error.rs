@@ -23,8 +23,9 @@ pub enum PlotError {
     )]
     EstimatorNeedsY(String),
 
-    /// No row has a value to draw in these columns.
-    #[error("nothing to plot: no rows of {0} have values (nulls, NaN and infinities are left out)")]
+    /// No row has a value to draw in these columns. An empty name: there is no numeric column
+    /// to draw.
+    #[error("nothing to plot: {}", why_empty(.0))]
     EmptyResult(String),
 
     /// The chart has nothing to show for this data (the message says why).
@@ -66,10 +67,17 @@ pub enum PlotError {
     Dataset(#[from] DatasetError),
 
     /// Polars failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 
     /// A metric or a model behind a model chart failed.
     #[error(transparent)]
     Model(#[from] ModelError),
+}
+
+fn why_empty(columns: &str) -> String {
+    match columns {
+        "" => "there is no numeric column (identifier columns are left out)".into(),
+        _ => format!("no rows of {columns} have values (nulls, NaN and infinities are left out)"),
+    }
 }

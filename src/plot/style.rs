@@ -38,7 +38,7 @@ pub(crate) const CLASSIC: Theme = Theme {
     palette: RUSMLAI,
     cell_low: "#0E2A20",
     cell_mid: "#1A2A24",
-    negative: "#C44B4B",
+    negative: "#BB3402", // rust: the old red was the green for a green-blind reader
     fit: "#E8C547",
 };
 
@@ -53,24 +53,26 @@ const LIGHT: Theme = Theme {
     palette: RUSMLAI_LIGHT,
     cell_low: "#E3F2EB",
     cell_mid: "#F1F3F2",
-    negative: "#C44B4B",
+    negative: "#BB3402", // rust: the old red was the green for a green-blind reader
     fit: "#B8860B",
 };
 
 const THEMES: &[(&str, Theme)] = &[("dark", CLASSIC), ("classic", CLASSIC), ("light", LIGHT)];
 
 /// The default group colors on the dark card (chosen 2026-10-10): olive, cream, rust, navy, sky,
-/// then gold, plum and sage. Navy is one step lighter than the chosen `#1F487E`, which almost
-/// disappears on the dark card. Neighbours pass the color-blindness and normal-vision checks of
-/// the dataviz validator; the muted olive and cream fail its chroma check on purpose.
+/// then gold, plum and sage. Navy is a step lighter than on the white card, where it almost
+/// disappears on the dark one. On 2026-12-22 each color moved a little (at most 5 of 100 in
+/// OKLab) until every pair, not only neighbours, stays apart for red-, green- and blue-blind
+/// readers: olive and rust, groups 1 and 3, were 7 apart (test:
+/// `every_pair_of_the_default_colors_stays_apart_for_color_blind_readers`).
 const RUSMLAI: &[&str] = &[
-    "#566E3D", "#F5DFBB", "#B7410E", "#436DA6", "#39A9DB", "#D79B3C", "#955A89", "#8ED09C",
+    "#516C4A", "#F6E1C0", "#BB3402", "#4371BD", "#3AAADB", "#D79B3F", "#965A88", "#8ED09B",
 ];
 
-/// The same hues for the white card: cream, sky, gold and sage are darker steps (cream `#F5DFBB`
-/// would almost disappear on white), and navy is the chosen `#1F487E`.
+/// The same hues for the white card: cream, sky, gold and sage are darker steps (the dark
+/// card's cream would almost disappear on white).
 const RUSMLAI_LIGHT: &[&str] = &[
-    "#566E3D", "#BDA885", "#B7410E", "#1F487E", "#018CBC", "#C0851F", "#864C7A", "#519160",
+    "#43653E", "#B3A280", "#BA1F00", "#21427C", "#069BD2", "#BD710F", "#874D7B", "#529065",
 ];
 
 const GREENS: &[&str] = &[
@@ -630,7 +632,7 @@ impl Figure {
     /// # use rusmlai::prelude::*;
     /// # let ds = read_csv("tests/fixtures/data/students.csv");
     /// let svg = ds.countplot("batch", "").theme("light").svg();
-    /// assert!(svg.contains("#BDA885")); // the light card's cream
+    /// assert!(svg.contains("#B3A280")); // the light card's cream
     /// ```
     ///
     /// Edge case: an unknown name:
@@ -997,7 +999,10 @@ impl Figure {
     pub fn order(self, names: &[&str]) -> Self {
         self.set(".order", |s, chart| {
             if names.is_empty() {
-                return Err(invalid(".order", "name at least one category to draw".to_string()));
+                return Err(invalid(
+                    ".order",
+                    "name at least one category to draw".to_string(),
+                ));
             }
             for name in names {
                 known(".order", name, chart.categories(false))?;
@@ -1057,7 +1062,10 @@ impl Figure {
                 ));
             }
             if names.is_empty() {
-                return Err(invalid(".hue_order", "name at least one hue group to draw".to_string()));
+                return Err(invalid(
+                    ".hue_order",
+                    "name at least one hue group to draw".to_string(),
+                ));
             }
             for name in names {
                 known(".hue_order", name, chart.categories(true))?;
@@ -2076,6 +2084,100 @@ fn known(option: &'static str, name: &str, categories: &[String]) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The distance of two colors in OKLab x 100, as a reader without one cone type sees them
+    /// (Machado et al. 2009, on linear RGB); 8 is where two marks are told apart by color alone.
+    fn apart(a: &str, b: &str, sees: &[[f64; 3]; 3]) -> f64 {
+        let lab = |hex: &str| {
+            let linear: Vec<f64> = (1..7)
+                .step_by(2)
+                .map(|i| f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0)
+                .map(|c| {
+                    if c <= 0.04045 {
+                        c / 12.92
+                    } else {
+                        ((c + 0.055) / 1.055).powf(2.4)
+                    }
+                })
+                .collect();
+            let times = |m: &[[f64; 3]; 3], v: &[f64]| {
+                m.map(|row| row.iter().zip(v).map(|(a, b)| a * b).sum::<f64>())
+            };
+            let seen: [f64; 3] = times(sees, &linear).map(|c| c.clamp(0.0, 1.0));
+            let cones: [f64; 3] = times(
+                &[
+                    [0.4122214708, 0.5363325363, 0.0514459929],
+                    [0.2119034982, 0.6806995451, 0.1073969566],
+                    [0.0883024619, 0.2817188376, 0.6299787005],
+                ],
+                &seen,
+            );
+            times(
+                &[
+                    [0.2104542553, 0.793617785, -0.0040720468],
+                    [1.9779984951, -2.428592205, 0.4505937099],
+                    [0.0259040371, 0.7827717662, -0.808675766],
+                ],
+                &cones.map(f64::cbrt),
+            )
+        };
+        let (a, b): ([f64; 3], [f64; 3]) = (lab(a), lab(b));
+        100.0
+            * a.iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                .sqrt()
+    }
+
+    #[test]
+    fn every_pair_of_the_default_colors_stays_apart_for_color_blind_readers() {
+        let blind: [(&str, [[f64; 3]; 3]); 3] = [
+            (
+                "red",
+                [
+                    [0.152286, 1.052583, -0.204868],
+                    [0.114503, 0.786281, 0.099216],
+                    [-0.003882, -0.048116, 1.051998],
+                ],
+            ),
+            (
+                "green",
+                [
+                    [0.367322, 0.860646, -0.227968],
+                    [0.280085, 0.672501, 0.047413],
+                    [-0.011820, 0.042940, 0.968881],
+                ],
+            ),
+            (
+                "blue",
+                [
+                    [1.255528, -0.076749, -0.178779],
+                    [-0.078411, 0.930809, 0.147602],
+                    [0.004733, 0.691367, 0.303900],
+                ],
+            ),
+        ];
+        for (kind, sees) in &blind {
+            for palette in [RUSMLAI, RUSMLAI_LIGHT] {
+                for (i, a) in palette.iter().enumerate() {
+                    for b in &palette[i + 1..] {
+                        assert!(
+                            apart(a, b, sees) >= 8.0,
+                            "{kind}: {a} {b} {}",
+                            apart(a, b, sees)
+                        );
+                    }
+                }
+            }
+            // The two ends of the default correlation colors.
+            assert!(
+                apart(CLASSIC.negative, CLASSIC.bar, sees) >= 8.0
+                    && apart(LIGHT.negative, LIGHT.bar, sees) >= 8.0,
+                "{kind}"
+            );
+        }
+    }
 
     #[test]
     fn colors_by_hex_name_tableau_and_palette_index() {

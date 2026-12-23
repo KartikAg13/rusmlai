@@ -1,13 +1,13 @@
 //! [`DesignMatrix`]: the features and the target of a `fit`, checked once, as `f64` columns.
 
 use faer::{Accum, Mat, MatRef, Par, linalg::matmul::matmul};
-use polars::prelude::{DataType, Series};
+use polars::prelude::{DataType, NamedFrom, Series};
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 
 use crate::{
     dataset::Dataset,
-    models::{ModelError, numeric_target},
+    models::{ModelError, fitted_column, numeric_target},
 };
 
 /// Rows in one chunk of a pass. 4,096 rows of 30 features are about 1 MB, which stays in the
@@ -59,6 +59,21 @@ impl DesignMatrix {
                 target: target.into(),
             });
         }
+        Self::of(dataset, names, y, y_sum)
+    }
+
+    /// Every column of `dataset`, for a step that has no target (`y` is 0).
+    pub fn try_features(dataset: &Dataset) -> Result<Self, ModelError> {
+        let zeros: Series = Series::new("".into(), vec![0.0; dataset.height()]);
+        Self::of(dataset, dataset.columns(), zeros, 0.0)
+    }
+
+    fn of(
+        dataset: &Dataset,
+        names: Vec<String>,
+        y: Series,
+        y_sum: f64,
+    ) -> Result<Self, ModelError> {
         let (columns, sums): (Vec<Series>, Vec<f64>) =
             prepared_all(dataset, &names)?.into_iter().unzip();
         Ok(Self {
@@ -83,9 +98,19 @@ impl DesignMatrix {
             false => column(values).iter().map(|x| x / n).sum(),
         };
         (
-            self.sums.iter().zip(&self.columns).map(|(sum, values)| mean(*sum, values)).collect(),
+            self.sums
+                .iter()
+                .zip(&self.columns)
+                .map(|(sum, values)| mean(*sum, values))
+                .collect(),
             mean(self.y_sum, &self.y),
         )
+    }
+
+    /// The features less their `means`, as one matrix.
+    pub fn centred(&self, means: &[f64]) -> Mat<f64> {
+        let columns: Vec<&[f64]> = self.columns.iter().map(column).collect();
+        Mat::from_fn(self.rows(), columns.len(), |i, j| columns[j][i] - means[j])
     }
 
     /// ‖y − y_mean‖², which coordinate descent needs for its stopping rule.
@@ -110,7 +135,9 @@ impl DesignMatrix {
         let target: &[f64] = self.y();
         let zero = || (Mat::zeros(p, p), Mat::zeros(p, 1), Mat::zeros(size, 1));
         let (mut g, mut v): (Mat<f64>, Mat<f64>) = (Mat::zeros(p, p), Mat::zeros(p, 1));
-        let sums = |(g, v, y): &mut (Mat<f64>, Mat<f64>, Mat<f64>), start: usize, part: MatRef<'_, f64>| {
+        let sums = |(g, v, y): &mut (Mat<f64>, Mat<f64>, Mat<f64>),
+                    start: usize,
+                    part: MatRef<'_, f64>| {
             let len: usize = part.nrows();
             for (i, value) in target[start..start + len].iter().enumerate() {
                 y[(i, 0)] = value - y_mean;
@@ -164,7 +191,9 @@ impl DesignMatrix {
         let starts: Vec<usize> = (0..self.rows()).step_by(BLOCK).collect();
         let wave: usize = THREAD_POOL.current_num_threads().max(1);
         for starts in starts.chunks(wave) {
-            self.fold_blocks(starts, offset, ones, &zero, &f).into_iter().for_each(&mut add);
+            self.fold_blocks(starts, offset, ones, &zero, &f)
+                .into_iter()
+                .for_each(&mut add);
         }
     }
 
@@ -296,7 +325,7 @@ fn sum(values: &[f64]) -> f64 {
 /// `name` as `Float64` in one chunk: a number or boolean column, nulls kept. A column that is
 /// already that is Polars' own memory, not a copy.
 pub(crate) fn floats(dataset: &Dataset, name: &str) -> Result<Series, ModelError> {
-    let source = dataset.column(name)?;
+    let source = fitted_column(dataset, name)?;
     let dtype: &DataType = source.dtype();
     if !(dtype.is_primitive_numeric() || dtype.is_bool()) {
         return Err(ModelError::NotNumeric {
@@ -312,7 +341,7 @@ pub(crate) fn floats(dataset: &Dataset, name: &str) -> Result<Series, ModelError
 
 /// [`floats`] with no nulls.
 fn numeric(dataset: &Dataset, name: &str) -> Result<Series, ModelError> {
-    let nulls: usize = dataset.column(name)?.null_count();
+    let nulls: usize = fitted_column(dataset, name)?.null_count();
     if nulls > 0 {
         return Err(ModelError::FeatureNulls {
             column: name.into(),

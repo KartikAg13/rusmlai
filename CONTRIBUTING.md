@@ -6,12 +6,18 @@ Thanks for helping. This page says where things are, the rules the code follows,
 
 - Rust 1.100 or newer.
 - On x86_64 Linux, `.cargo/config.toml` links with [mold](https://github.com/rui314/mold). Install mold, or delete that file locally.
-- Python 3 with pandas, scikit-learn and seaborn, only for the scripts in `bench-python/` that compare rusmlai with Python.
+- Python 3.14, only to compare with Python: the scripts in `bench-python/`, and the tests that load saved models in Python (they skip when the libraries are missing). CatBoost has no build for a newer Python yet.
+
+```sh
+python3.14 -m venv .venv && source .venv/bin/activate
+pip install -r bench-python/requirements.txt
+```
+
+Then build and test:
 
 ```sh
 cargo clippy --all-targets   # builds and lints everything; use it instead of `cargo check`
 cargo test
-cargo run --example students # a short tour on tests/fixtures/data/students.csv
 ```
 
 The first build compiles Polars and takes several minutes. `cargo bench` builds Polars again in release mode and uses every core. Run it only when your change is about speed.
@@ -24,16 +30,16 @@ The prelude exports every public name, so users never see this layout. Find a ty
 |---|---|
 | `src/dataset/` | `Dataset` (a Polars table and its cached stats), the readers (`read.rs`), cleaning (`clean.rs`), pandas methods (`ops.rs`), `train_test_split` (`split.rs`) |
 | `src/metadata/` | Every cache file next to a CSV: column stats (`dataset/`), chart results (`plot/`), fitted models (`models.rs`), the training journal page (`journal.rs`) |
-| `src/plot/` | Charts. One file per chart family (`bar.rs`, `dist.rs`, `heat.rs`, `xy.rs`, `pair.rs`, `model.rs`), drawn by `svg.rs`, styled by `style.rs` |
-| `src/preprocess/` | Transformers, one file per family, and `ColumnTransformer` |
+| `src/plot/` | Charts. One file per chart family (`bar.rs`, `dist.rs`, `density.rs`, `heat.rs`, `xy.rs`, `pair.rs`, `model.rs`, `swarm.rs`), drawn by `svg.rs`, styled by `style.rs` |
+| `src/preprocess/` | Transformers, one file per family, `ColumnTransformer`, and the samplers (`sampler.rs`) |
 | `src/models/mod.rs` | The `Model`, `Regressor` and `Classifier` traits, and `ModelError` |
 | `src/models/hist.rs` | The histogram tree engine that every tree model shares |
 | `src/models/design.rs` | `DesignMatrix`, the numbers that linear models read |
-| `src/models/*.rs` | One file per model family: `linear.rs`, `logistic.rs`, `tree.rs`, `forest.rs`, `bagging.rs`, `boosting.rs`, `adaboost.rs`, `xgboost.rs`, `lightgbm.rs`, `catboost.rs`, `stacking.rs`, `hill.rs`. Model selection: `folds.rs`, `search.rs`. Files: `persist.rs` (save, load), `export.rs` (XGBoost, LightGBM and CatBoost files) |
+| `src/models/*.rs` | One file per model family: `linear.rs`, `logistic.rs`, `tree.rs`, `forest.rs`, `bagging.rs`, `boosting.rs`, `adaboost.rs`, `xgboost.rs`, `lightgbm.rs`, `catboost.rs`, `bayes.rs`, `stacking.rs`, `hill.rs`. Shared by the boosters: `rank.rs` (ranking), `dropout.rs` (DART, GOSS), `constraints.rs`. Model selection: `folds.rs`, `search.rs`. Inspection: `shap.rs`, `importance.rs`, `summary.rs`. Files: `persist.rs` (save, load), `export.rs` (XGBoost, LightGBM and CatBoost files), `skops.rs` (Python objects) |
 | `src/pipeline.rs`, `src/metrics.rs` | `Pipeline`, and scikit-learn's metrics |
 | `src/error.rs`, `src/display.rs`, `src/utils/` | `OrFatal` and warnings, table and figure display, shared helpers |
 | `tests/` | Integration tests. `tests/fixtures/data/` holds the small tracked CSVs |
-| `benches/` | Criterion benches, one file per area |
+| `benches/` | Criterion benches, one file per area. `benches/run.sh` runs all of them and their Python twins, on one core and on all cores, and writes one table |
 | `bench-python/` | The same work in Python, for speed and result comparisons |
 | `examples/` | Runnable tours |
 | `site/` | The docs website: plain HTML, CSS and JS, no build step |
@@ -62,4 +68,4 @@ The prelude exports every public name, so users never see this layout. Find a ty
 
 ## What you won't find
 
-`docs/`, `analysis/`, `notebooks/` and the Kaggle files in `tests/fixtures/` are local to the maintainer and not in git. Tests that need the Kaggle files are `#[ignore]`d, so `cargo test` runs without them.
+`docs/`, `analysis/` and the Kaggle files in `tests/fixtures/` are local to the maintainer and not in git. Tests that need the Kaggle files are `#[ignore]`d, so `cargo test` runs without them.

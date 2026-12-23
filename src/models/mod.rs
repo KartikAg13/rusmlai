@@ -5,44 +5,64 @@ use std::fmt::Debug;
 
 pub mod adaboost;
 pub mod bagging;
+pub mod bayes;
 pub mod boosting;
 pub mod catboost;
+pub(crate) mod constraints;
 pub(crate) mod design;
+pub(crate) mod dropout;
 pub mod dummy;
 pub(crate) mod export;
 pub mod folds;
 pub mod forest;
 pub mod hill;
 pub(crate) mod hist;
-pub mod search;
-pub mod stacking;
-pub mod summary;
+pub mod importance;
 pub mod lightgbm;
 pub mod linear;
-pub mod persist;
 pub mod logistic;
+pub mod persist;
+pub(crate) mod rank;
+pub mod search;
+pub mod shap;
+pub(crate) mod skops;
+pub mod stacking;
+pub mod summary;
 pub mod tree;
 pub mod xgboost;
 
 pub use adaboost::AdaBoostClassifier;
 pub use bagging::{BaggingClassifier, BaggingRegressor};
-pub use search::{GridSearchCV, cross_val_score, try_cross_val_score};
-pub use summary::OlsSummary;
-pub use stacking::{AnyModel, StackingClassifier, StackingRegressor};
+pub use bayes::{CategoricalNB, GaussianNB, MinCategories};
 pub use boosting::{HistGradientBoostingClassifier, HistGradientBoostingRegressor};
 pub use catboost::{CatBoostClassifier, CatBoostRegressor};
+pub use constraints::Interactions;
 pub use dummy::DummyRegressor;
-pub use folds::{Cv, KFold, StratifiedKFold, cross_val_predict, try_cross_val_predict};
+pub use folds::{
+    Cv, GroupKFold, KFold, RepeatedKFold, ShuffleSplit, StratifiedKFold, TimeSeriesSplit,
+    cross_val_predict, try_cross_val_predict,
+};
+pub use forest::{
+    ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
+};
 pub use hill::HillClimbing;
-pub use forest::{ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor};
-pub use lightgbm::{LGBMClassifier, LGBMRegressor};
+pub use importance::{permutation_importance, try_permutation_importance};
+pub use lightgbm::{LGBMClassifier, LGBMRanker, LGBMRegressor};
 pub use linear::{ElasticNet, Lasso, LinearRegression, Ridge, RidgeCV, RidgeClassifier};
 pub use logistic::{Cs, LogisticRegression, LogisticRegressionCV};
+pub use search::{
+    Distribution, ErrorScore, GridSearchCV, LearningCurve, RandomizedSearchCV, Refit, Scoring,
+    TrainSizes, cross_val_score, learning_curve, try_cross_val_score, try_learning_curve,
+    try_validation_curve, validation_curve,
+};
+pub use shap::{Explanation, LinearExplainer, TreeExplainer};
+pub use stacking::{AnyModel, StackingClassifier, StackingRegressor};
+pub use summary::OlsSummary;
 pub use tree::{
     ClassWeight, DecisionTreeClassifier, DecisionTreeRegressor, compute_sample_weight,
     try_compute_sample_weight,
 };
-pub use xgboost::{XGBClassifier, XGBRegressor};
+pub use xgboost::{XGBClassifier, XGBRanker, XGBRegressor};
 
 use indexmap::IndexMap;
 use polars::{
@@ -60,8 +80,8 @@ use crate::{
         models::{self, CachedRun},
     },
     metrics::{
-        try_accuracy_score, try_balanced_accuracy_score, try_log_loss, try_regression_scores,
-        score_scorer, try_roc_auc_score,
+        score_scorer, try_accuracy_score, try_balanced_accuracy_score, try_log_loss, try_r2_score,
+        try_regression_scores, try_roc_auc_score,
     },
     preprocess::{LabelEncoder, Transform, error::PreprocessError},
     utils::col,
@@ -84,7 +104,7 @@ pub enum ModelError {
     Split(#[from] crate::dataset::split::SplitError),
 
     /// A Polars query failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 
     /// `predict` or `score` ran before `fit`.
@@ -96,7 +116,9 @@ pub enum ModelError {
 
     /// The model gives scores, not probabilities, like scikit-learn's (which has no
     /// `predict_proba` for it).
-    #[error("{model} has no predict_proba, like scikit-learn's: use its decision_function, or a model with probabilities such as LogisticRegression")]
+    #[error(
+        "{model} has no predict_proba, like scikit-learn's: use its decision_function, or a model with probabilities such as LogisticRegression"
+    )]
     NoProbabilities {
         /// The model's name.
         model: &'static str,
@@ -128,6 +150,18 @@ pub enum ModelError {
     NoFeatures {
         /// The target column.
         target: String,
+    },
+
+    /// `predict` or `score` got data without a feature that `fit` saw.
+    #[error(
+        "the model needs column '{column}', which fit saw but this dataset doesn't have.{} Its columns: {available}",
+        crate::utils::did_you_mean(.column, .available)
+    )]
+    MissingFeature {
+        /// The missing column.
+        column: String,
+        /// The dataset's column names, joined by ", ".
+        available: String,
     },
 
     /// A feature is text (or another type that is not a number).
@@ -184,6 +218,18 @@ pub enum ModelError {
         was: &'static str,
     },
 
+    /// A feature of [`CategoricalNB`] holds what is no category: a fraction, a negative number,
+    /// or a category `fit` never saw.
+    #[error("feature '{column}' holds {value}, which CategoricalNB can't count: {hint}")]
+    BadCategory {
+        /// The column.
+        column: String,
+        /// The first such value.
+        value: String,
+        /// Why, and what to do.
+        hint: &'static str,
+    },
+
     /// A setting got a value it doesn't take.
     #[error("{setting} = {value} is not valid; use {expected}")]
     InvalidSetting {
@@ -225,8 +271,21 @@ pub enum ModelError {
         classes: Vec<String>,
     },
 
+    /// A regressor's target is not a number.
+    #[error(
+        "target '{column}' is {dtype}, not a number: for classes use a classifier such as LogisticRegression, or make it numbers with Dataset::astype"
+    )]
+    TargetNotNumeric {
+        /// The target column.
+        column: String,
+        /// Its type.
+        dtype: String,
+    },
+
     /// The linear solve failed.
-    #[error("the eigendecomposition of XᵀX did not converge")]
+    #[error(
+        "the eigendecomposition of XᵀX did not converge: look for extreme feature values, or add StandardScaler to the ColumnTransformer"
+    )]
     Solve,
 
     /// A metric got true values and predictions of different lengths.
@@ -269,7 +328,8 @@ pub enum ModelError {
 
     /// `load_run` got a run that the model cache doesn't have.
     #[error(
-        "run '{run}' is not in the model cache, which has {runs} runs (r01 to r{runs:02}); open ds.journal() to see them"
+        "run '{run}' is not in the model cache, which has {}",
+        runs_listed(*.runs)
     )]
     RunNotFound {
         /// The run asked for.
@@ -279,7 +339,7 @@ pub enum ModelError {
     },
 
     /// `load_run` got a run that this model or this data can't take.
-    #[error("run '{run}' can't be loaded here: {reason}")]
+    #[error("could not load '{run}': {reason}")]
     RunMismatch {
         /// The run asked for.
         run: String,
@@ -292,6 +352,15 @@ pub enum ModelError {
     #[error("these learned values don't fit the model: {0}")]
     Learned(#[from] serde_json::Error),
 
+    /// SHAP values of a model that the explainer can't explain.
+    #[error("no SHAP values for {model}: {hint}")]
+    NoExplanation {
+        /// The model's name.
+        model: &'static str,
+        /// What explains what.
+        hint: &'static str,
+    },
+
     /// `save` on a model that `load` could not read back.
     #[error("{model} can't be saved: {hint}")]
     CantSave {
@@ -300,6 +369,38 @@ pub enum ModelError {
         /// What to save instead.
         hint: &'static str,
     },
+}
+
+/// For a setter whose value may need reading (`error_score(0.0)`, `error_score("raise")`).
+impl From<std::convert::Infallible> for ModelError {
+    fn from(never: std::convert::Infallible) -> Self {
+        match never {}
+    }
+}
+
+/// The column of a feature `fit` learned from.
+pub(crate) fn fitted_column<'a>(
+    dataset: &'a Dataset,
+    name: &str,
+) -> Result<&'a polars::prelude::Column, ModelError> {
+    dataset
+        .column(name)
+        .map_err(|_| ModelError::MissingFeature {
+            column: name.into(),
+            available: dataset.columns().join(", "),
+        })
+}
+
+/// The fitted models inside a model ([`Model::holds`]).
+#[doc(hidden)]
+#[derive(Clone)]
+pub enum Holds<'a> {
+    Nothing,
+    Stack(&'a stacking::Stack),
+    /// A bag's copies.
+    Copies(Vec<&'a dyn Model>),
+    /// A search's best model, its results and its number of folds.
+    Best(&'a dyn Model, &'a Dataset, usize),
 }
 
 /// What every model shares: training, the settings and learned values that the model cache
@@ -363,13 +464,32 @@ pub trait Model: Debug {
     /// `_weighted`. Unlike
     /// `score`, it records nothing in the model cache: a search scores many models that are
     /// never kept.
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError>;
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError>;
 
     /// The fitted model's predictions by scikit-learn's method name, as a table: `"predict"`
     /// gives one column (named after the target), and a classifier's `"predict_proba"` one
     /// column per class. What `cross_val_predict` and the stacking models call, since they
     /// hold models of any kind.
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError>;
+
+    /// The SHAP values of the rows, as [`TreeExplainer`] (no `background`) and
+    /// [`LinearExplainer`] give them. A model that wraps one hands it the rows it reads.
+    #[doc(hidden)]
+    fn try_explain(
+        &self,
+        _dataset: &Dataset,
+        _background: Option<&Dataset>,
+    ) -> Result<Explanation, ModelError> {
+        Err(ModelError::NoExplanation {
+            model: self.name(),
+            hint: "TreeExplainer takes trees, forests and boosting, LinearExplainer the linear models",
+        })
+    }
 
     /// Whether the model predicts classes. A search then gives each fold the same share of
     /// each class, like scikit-learn's `StratifiedKFold`.
@@ -404,12 +524,48 @@ pub trait Model: Debug {
         None
     }
 
+    /// The fitted models this one holds, for `save_skops`.
+    #[doc(hidden)]
+    fn holds(&self) -> Holds<'_> {
+        Holds::Nothing
+    }
+
+    /// The setting whose values one training on `rows` rows can serve, every other setting
+    /// alike: the rounds of a model whose first k rounds are the model of k rounds, or a linear
+    /// model's `alpha`. `None`: each value is a training of its own.
+    #[doc(hidden)]
+    fn shared_setting(&self, _rows: usize) -> Option<&'static str> {
+        None
+    }
+
+    /// Trains for each of `candidates`, whole settings that differ in [`Model::shared_setting`]
+    /// alone, sharing what their trainings have in common. Calls `each` with a candidate's place
+    /// and a scorer of the model a fit of its own gives, in any order. On an error the caller
+    /// trains each alone: another candidate may fit.
+    #[doc(hidden)]
+    fn try_train_each(
+        &mut self,
+        candidates: &[Value],
+        dataset: &Dataset,
+        target: &str,
+        each: &mut Each,
+    ) -> Result<(), ModelError> {
+        train_each_alone(self, candidates, dataset, target, each)
+    }
+
     /// Whether the model leaves out identifier and constant columns itself, after steps of its
     /// own (`Pipeline`: its `ColumnTransformer` may select such a column), so the folds, a
     /// search and a stack give it every column.
     #[doc(hidden)]
     fn picks_columns(&self) -> bool {
         false
+    }
+
+    /// For a ranker, the column that names each row's query: `fit` and `score` read it, and it is
+    /// no feature.
+    #[doc(hidden)]
+    fn query(&self) -> Option<&str> {
+        None
     }
 
     /// Whether `try_load_run` checks the rows against the run itself (`Pipeline`: the run's data
@@ -623,6 +779,98 @@ pub trait Model: Debug {
         persist::try_save(self, path.as_ref())
     }
 
+    /// Writes the fitted model to `path` as the scikit-learn object of the same name, which
+    /// Python's `skops.io.load` reads: `predict`, `coef_`, `feature_importances_` and the rest
+    /// work there as if scikit-learn had trained it. A [`Pipeline`](crate::pipeline::Pipeline)
+    /// becomes a scikit-learn `Pipeline` around a `ColumnTransformer`.
+    ///
+    /// The file is in the [skops](https://skops.readthedocs.io) format: it holds no code, unlike a
+    /// pickle. It has the attributes of scikit-learn 1.9.1 (another release warns). skops asks the
+    /// reader to trust some types by name, because it can't check what is inside them:
+    /// scikit-learn's `Tree` (trees, forests, AdaBoost), histogram boosting's `TreePredictor`,
+    /// `numpy.dtype` (`SimpleImputer`, `KBinsDiscretizer`), a stack's `Bunch`, a search's scorer,
+    /// and the classes of XGBoost, LightGBM and CatBoost.
+    ///
+    /// - Models: the linear and logistic models, naive Bayes (`CategoricalNB` on whole numbers),
+    ///   trees, forests, `AdaBoostClassifier`, histogram boosting (with its splits on
+    ///   categories), `XGB*`, `LGBM*` and `CatBoost*` as their own libraries' objects,
+    ///   `DummyRegressor`, and bags, stacks and searches of these or of `Pipeline`s. A `CatBoost*`
+    ///   that splits on text columns has `save_model`, CatBoost's own file.
+    /// - XGBoost's Python class takes the classes 0, 1, 2, ... only, so an `XGBClassifier` of
+    ///   others is refused, except inside a bag or a stack, which number them. A booster behind a
+    ///   preprocessing step splits on numbers only: encode text first.
+    /// - A search's file predicts with the best model and holds `cv_results_`. A range it drew
+    ///   from ([`Distribution`]) is written as the values drawn, with a warning, and a splitter
+    ///   given as `cv` as scikit-learn's default. Both matter only to a new fit in Python.
+    /// - Steps: the four scalers, `SimpleImputer`, `OneHotEncoder`, `OrdinalEncoder`,
+    ///   `TargetEncoder`, `CountEncoder`, `KBinsDiscretizer`, `QuantileTransformer` and `PCA`, in
+    ///   adds that read the input columns. scikit-learn has no count encoder: the file holds a
+    ///   `TargetEncoder` with the counts, which predicts the same but learns target means in a
+    ///   new fit. A pipeline's sampler is left out: scikit-learn's `Pipeline` has no such step,
+    ///   and it changes no prediction. Both warn.
+    /// - scikit-learn's trees read features as float32, so a value within float32's rounding of a
+    ///   threshold can go the other way. A missing value that reaches `OneHotEncoder` or
+    ///   `KBinsDiscretizer` is an error or a row of zeros there (here it stays missing): fill it
+    ///   first.
+    /// - What rusmlai does not keep is left out (`var_`, `n_samples_seen_`), and a tree with
+    ///   `monotonic_cst` has NaN for its impurities.
+    ///
+    /// ```
+    /// use rusmlai::{prelude::*, steps};
+    /// let ds = Dataset::new(df!("x" => [1.0, 2.0, 3.0, 4.0], "c" => ["a", "b", "a", "b"], "y" => [2.0, 4.1, 5.9, 8.0]).unwrap(), "");
+    /// let prep = ColumnTransformer::new()
+    ///     .add("num", &["x"], steps![StandardScaler::new()])
+    ///     .add("cat", &["c"], steps![OneHotEncoder::new()]);
+    /// let mut model = Pipeline::new(prep, Ridge::new());
+    /// model.fit(&ds, "y");
+    /// model.save_skops(std::env::temp_dir().join("rusmlai-doc.skops"));
+    /// ```
+    ///
+    /// In Python, `skops.io.load("rusmlai-doc.skops").predict(X)` then gives the same numbers
+    /// (`skops.io.dump(model, path)` is what writes such a file there). skops loads some types
+    /// only when you name them: `skops.io.load(path, trusted=["sklearn.tree._tree.Tree"])` for a
+    /// tree or a forest, `"numpy.dtype"` for an imputer, `"sklearn.utils._bunch.Bunch"` for a
+    /// stack, `"sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"` for histogram
+    /// boosting, and with categorical features `"functools.partial"` and
+    /// `"sklearn.utils.validation.check_array"` too. For XGBoost they are `"xgboost.core.Booster"`
+    /// and `"xgboost.sklearn.XGBRegressor"`, for LightGBM `"lightgbm.basic.Booster"` and
+    /// `"lightgbm.sklearn.LGBMRegressor"` (or the classifier or the ranker), for CatBoost
+    /// `"catboost.core.CatBoostRegressor"`.
+    /// `skops.io.get_untrusted_types(file=path)` lists a file's.
+    #[track_caller]
+    fn save_skops(&self, path: impl AsRef<std::path::Path>)
+    where
+        Self: Sized,
+    {
+        self.try_save_skops(path).or_fatal()
+    }
+
+    /// [`Model::save_skops`] that returns the error.
+    ///
+    /// # Errors
+    ///
+    /// - [`ModelError::NotFitted`] before `fit`.
+    /// - [`ModelError::InvalidSetting`] for a model or a step this file can't hold.
+    /// - [`ModelError::Io`] when the file can't be written.
+    ///
+    /// ```
+    /// use rusmlai::prelude::*;
+    /// let path = std::env::temp_dir().join("rusmlai-doc-try.skops");
+    /// assert!(matches!(Ridge::new().try_save_skops(&path), Err(ModelError::NotFitted { .. })));
+    /// // CatBoost's own file holds its splits on text, this one does not.
+    /// let ds = Dataset::new(df!("c" => ["a", "b", "a", "b"], "y" => [2.0, 4.1, 5.9, 8.0]).unwrap(), "");
+    /// let mut model = CatBoostRegressor::new().iterations(2);
+    /// model.fit(&ds, "y");
+    /// let error = model.try_save_skops(&path).unwrap_err();
+    /// assert!(error.to_string().contains("save_model"));
+    /// ```
+    fn try_save_skops(&self, path: impl AsRef<std::path::Path>) -> Result<(), ModelError>
+    where
+        Self: Sized,
+    {
+        skops::try_save(self, path.as_ref())
+    }
+
     /// The model that [`Model::save`] wrote to `path`, as it was. Panics with the error's
     /// message at your line: no such file, not a saved model, or a model of another kind.
     #[track_caller]
@@ -678,11 +926,13 @@ pub trait Model: Debug {
 /// [`r2_score`]: crate::metrics::r2_score
 pub trait Regressor: Model {
     /// One prediction per row of `dataset`, as a `Float64` series named after the target.
+    /// Features are read by name: their order doesn't matter, and a column `fit` never saw (an
+    /// id, the target) is ignored, where scikit-learn refuses it.
     ///
     /// # Errors
     ///
     /// - [`ModelError::NotFitted`] before `fit`.
-    /// - [`ModelError::Dataset`] when a feature `fit` saw is not a column of `dataset`.
+    /// - [`ModelError::MissingFeature`] when a feature `fit` saw is not a column of `dataset`.
     /// - [`ModelError::CategoryType`] when a category feature comes back as another type.
     /// - The feature checks of [`Model::try_fit`].
     ///
@@ -695,15 +945,30 @@ pub trait Regressor: Model {
     /// let numbers = Dataset::new(df!("c" => [1.0, 2.0]).unwrap(), "");
     /// assert!(matches!(model.try_predict(&numbers), Err(ModelError::CategoryType { .. })));
     /// let other = Dataset::new(df!("d" => ["a"]).unwrap(), "");
-    /// assert!(matches!(model.try_predict(&other), Err(ModelError::Dataset(DatasetError::ColumnNotFound { .. }))));
+    /// assert!(matches!(model.try_predict(&other), Err(ModelError::MissingFeature { .. })));
     /// ```
     fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError>;
 
     /// R² of the predictions against the `target` column of `dataset`. The cache records it
-    /// with MSE, RMSE and MAE, for the journal.
+    /// with MSE, RMSE and MAE, for the journal. A ranker's score is its NDCG
+    /// ([`ndcg_score`](crate::metrics::ndcg_score)).
     fn try_score(&self, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
+        if self.query().is_some() {
+            let ndcg: f64 = self.try_evaluate(dataset, target, "")?;
+            models::score(
+                self,
+                dataset,
+                target,
+                IndexMap::from([("ndcg".to_string(), ndcg)]),
+            );
+            return Ok(ndcg);
+        }
         let predicted: Series = self.try_predict(dataset)?;
         let y: &Series = dataset.column(target)?.as_materialized_series();
+        // The other metrics are for the journal only, as the classifier's log loss.
+        if self.run().is_none() || !crate::metadata::cache_on() {
+            return try_r2_score(y, &predicted);
+        }
         let (r2, mse, rmse, mae): (f64, f64, f64, f64) = try_regression_scores(y, &predicted)?;
         let metrics: IndexMap<String, f64> = IndexMap::from([
             ("r2".to_string(), r2),
@@ -759,6 +1024,18 @@ pub trait Classifier: Model {
     /// ```
     fn try_predict_proba(&self, dataset: &Dataset) -> Result<Dataset, ModelError>;
 
+    /// [`Classifier::try_predict`] and [`Classifier::try_predict_proba`] of the same rows, for
+    /// `score`. The models whose two answers come from one pass over their trees or copies
+    /// override it.
+    #[doc(hidden)]
+    fn try_predict_both(
+        &self,
+        dataset: &Dataset,
+    ) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+        let labels: Series = self.try_predict(dataset)?;
+        Ok((labels, self.try_predict_proba(dataset)))
+    }
+
     /// The share of rows whose `target` the model predicts. The cache records it with the log
     /// loss, for the journal. A label the model never saw in `fit` has no probability, so then
     /// the log loss is left out with a warning, and the accuracy still counts, like
@@ -788,15 +1065,34 @@ pub trait Classifier: Model {
 
 /// [`Classifier::try_score`]: the accuracy, recorded in the cache with the log loss. A model
 /// whose `score` is another scorer (`LogisticRegressionCV`) records the same and returns its own.
-pub(crate) fn score_classifier<C: Classifier + ?Sized>(model: &C, dataset: &Dataset, target: &str) -> Result<f64, ModelError> {
+pub(crate) fn score_classifier<C: Classifier + ?Sized>(
+    model: &C,
+    dataset: &Dataset,
+    target: &str,
+) -> Result<f64, ModelError> {
     let y: &Series = dataset.column(target)?.as_materialized_series();
-    let accuracy: f64 = try_accuracy_score(y, &model.try_predict(dataset)?)?;
+    // The log loss is for the journal only: with no cached fit nothing records it, so
+    // no probabilities are computed.
+    let record: bool = model.run().is_some() && crate::metadata::cache_on();
+    let (predicted, proba): (Series, Option<Result<Dataset, ModelError>>) =
+        if record && model.has_predict_proba() {
+            let (predicted, proba) = model.try_predict_both(dataset)?;
+            (predicted, Some(proba))
+        } else {
+            (model.try_predict(dataset)?, None)
+        };
+    let accuracy: f64 = try_accuracy_score(y, &predicted)?;
+    if !record {
+        return Ok(accuracy);
+    }
     let mut metrics: IndexMap<String, f64> = IndexMap::from([("accuracy".to_string(), accuracy)]);
-    match model.try_predict_proba(dataset).and_then(|proba| try_log_loss(y, &proba)) {
-        Ok(loss) => {
-            metrics.insert("log_loss".to_string(), loss);
+    if let Some(proba) = proba {
+        match proba.and_then(|proba| try_log_loss(y, &proba)) {
+            Ok(loss) => {
+                metrics.insert("log_loss".to_string(), loss);
+            }
+            Err(e) => warn(format_args!("the log loss was not recorded: {e}")),
         }
-        Err(e) => warn(format_args!("the log loss was not recorded: {e}")),
     }
     models::score(model, dataset, target, metrics);
     Ok(accuracy)
@@ -815,6 +1111,26 @@ pub(crate) fn evaluate_regressor<R: Regressor + ?Sized>(
     target: &str,
     scoring: &str,
 ) -> Result<f64, ModelError> {
+    if let Some(query) = model.query() {
+        let k: Option<usize> = match (scoring, crate::metrics::ndcg_at(scoring)) {
+            ("", _) => None,
+            (_, Some(k)) => k,
+            _ => {
+                return Err(ModelError::InvalidSetting {
+                    setting: "scoring",
+                    value: scoring.into(),
+                    expected: "\"ndcg\", or \"ndcg@10\" for the first 10 rows of each query, for a ranker",
+                });
+            }
+        };
+        let y: &Series = dataset.column(target)?.as_materialized_series();
+        return crate::metrics::try_ndcg_score(
+            y,
+            &model.try_predict(dataset)?,
+            dataset.column(query)?.as_materialized_series(),
+            k,
+        );
+    }
     let invalid = || ModelError::InvalidSetting {
         setting: "scoring",
         value: scoring.into(),
@@ -822,7 +1138,10 @@ pub(crate) fn evaluate_regressor<R: Regressor + ?Sized>(
     };
     if !matches!(
         scoring,
-        "" | "r2" | "neg_mean_squared_error" | "neg_root_mean_squared_error" | "neg_mean_absolute_error"
+        "" | "r2"
+            | "neg_mean_squared_error"
+            | "neg_root_mean_squared_error"
+            | "neg_mean_absolute_error"
     ) {
         return Err(invalid());
     }
@@ -853,11 +1172,14 @@ pub(crate) fn evaluate_classifier<C: Classifier + ?Sized>(
             // scikit-learn's scorer: the decision_function when the model has one (it keeps an
             // order that probabilities round away: margins 100 and 200 are both 1), else the
             // probability of the greater class (predict_proba's columns are the sorted classes).
-            let (scores, last): (Dataset, usize) = match model.try_predict_method(dataset, "decision_function") {
-                Ok(decision) => (decision, 0),
-                Err(ModelError::InvalidSetting { setting: "method", .. }) => (model.try_predict_proba(dataset)?, 1),
-                Err(e) => return Err(e),
-            };
+            let (scores, last): (Dataset, usize) =
+                match model.try_predict_method(dataset, "decision_function") {
+                    Ok(decision) => (decision, 0),
+                    Err(ModelError::InvalidSetting {
+                        setting: "method", ..
+                    }) => (model.try_predict_proba(dataset)?, 1),
+                    Err(e) => return Err(e),
+                };
             if scores.width() != last + 1 {
                 return Err(ModelError::InvalidSetting {
                     setting: "scoring",
@@ -940,9 +1262,20 @@ pub(crate) fn numeric_target<'a>(
     }
     // scikit-learn: "Input y contains NaN" (the stats skip NaN, so the mean can't tell).
     if info.missing_count > info.null_count {
-        return Err(ModelError::NotFinite { column: target.into() });
+        return Err(ModelError::NotFinite {
+            column: target.into(),
+        });
     }
-    let stats: &NumericStats = dataset.try_numeric_stats(target)?;
+    let stats: &NumericStats = dataset.try_numeric_stats(target).map_err(|e| match e {
+        DatasetError::ColumnNotNumeric {
+            column,
+            actual_dtype,
+        } => ModelError::TargetNotNumeric {
+            column,
+            dtype: actual_dtype,
+        },
+        other => other.into(),
+    })?;
     if !stats.mean.is_finite() {
         return Err(ModelError::NotFinite {
             column: target.into(),
@@ -956,12 +1289,99 @@ pub(crate) fn numeric_target<'a>(
 pub(crate) fn check_weights(dataset: &Dataset, weights: &[f32]) -> Result<(), ModelError> {
     let expected: &str = "one finite weight of 0 or more per row, not all 0";
     let rows: usize = dataset.height();
-    rule(weights.len() == rows, "sample_weight", format!("{} weights for {rows} rows", weights.len()), expected)?;
+    rule(
+        weights.len() == rows,
+        "sample_weight",
+        format!("{} weights for {rows} rows", weights.len()),
+        expected,
+    )?;
     if let Some(row) = weights.iter().position(|w| !w.is_finite() || *w < 0.0) {
-        return rule(false, "sample_weight", format!("{} at row {row}", weights[row]), expected);
+        return rule(
+            false,
+            "sample_weight",
+            format!("{} at row {row}", weights[row]),
+            expected,
+        );
     }
-    rule(weights.iter().any(|w| *w > 0.0), "sample_weight", "all 0", expected)
+    rule(
+        weights.iter().any(|w| *w > 0.0),
+        "sample_weight",
+        "all 0",
+        expected,
+    )
 }
+
+/// The score of a fitted model on some rows by a scorer's name.
+#[doc(hidden)]
+pub type Evaluate<'a> = dyn Fn(&Dataset, &str) -> Result<f64, ModelError> + 'a;
+
+/// What [`Model::try_train_each`] calls for each candidate.
+#[doc(hidden)]
+pub type Each<'a> = dyn FnMut(usize, &Evaluate) + 'a;
+
+/// [`Model::try_train_each`] with a training per candidate.
+pub(crate) fn train_each_alone<M: Model + ?Sized>(
+    model: &mut M,
+    candidates: &[Value],
+    dataset: &Dataset,
+    target: &str,
+    each: &mut Each,
+) -> Result<(), ModelError> {
+    for (i, params) in candidates.iter().enumerate() {
+        model.try_set_params(params.clone())?;
+        model.forget();
+        model.try_train(dataset, target)?;
+        each(i, &|rows, scoring| {
+            model.try_evaluate(rows, target, scoring)
+        });
+    }
+    Ok(())
+}
+
+/// [`Model::shared_setting`] and [`Model::try_train_each`] of a model that trains in rounds: the
+/// most rounds train once, and `$cut` then drops the last ones for each smaller candidate.
+/// `$setting` is the setting that counts them, `None` where fewer rounds are another model.
+macro_rules! shares_rounds {
+    ($setting:expr, $cut:expr) => {
+        fn shared_setting(&self, rows: usize) -> Option<&'static str> {
+            let setting: fn(&Self, usize) -> Option<&'static str> = $setting;
+            setting(self, rows)
+        }
+
+        fn try_train_each(
+            &mut self,
+            candidates: &[Value],
+            dataset: &Dataset,
+            target: &str,
+            each: &mut crate::models::Each,
+        ) -> Result<(), ModelError> {
+            let cut: fn(&mut Self, usize) -> Result<(), ModelError> = $cut;
+            // The candidates' own settings decide, not those the model came with; and these rows,
+            // which a sampler may have made more than the caller knew of.
+            if let Some(first) = candidates.first() {
+                self.try_set_params(first.clone())?;
+            }
+            let Some(name) = self.shared_setting(dataset.height()) else {
+                return crate::models::train_each_alone(self, candidates, dataset, target, each);
+            };
+            let mut order: Vec<(usize, usize)> = (candidates.iter().enumerate())
+                .map(|(i, params)| Ok((serde_json::from_value::<usize>(params[name].clone())?, i)))
+                .collect::<Result<_, ModelError>>()?;
+            order.sort_by_key(|(rounds, _)| std::cmp::Reverse(*rounds));
+            for (place, (rounds, i)) in order.into_iter().enumerate() {
+                self.try_set_params(candidates[i].clone())?;
+                if place == 0 {
+                    self.forget();
+                    self.try_train(dataset, target)?;
+                }
+                cut(self, rounds)?;
+                each(i, &|rows, scoring| self.try_evaluate(rows, target, scoring));
+            }
+            Ok(())
+        }
+    };
+}
+pub(crate) use shares_rounds;
 
 /// A copy of `model` with its settings and nothing learned, as scikit-learn's `clone`.
 pub(crate) fn fresh<M: Model + Clone>(model: &M) -> M {
@@ -972,21 +1392,34 @@ pub(crate) fn fresh<M: Model + Clone>(model: &M) -> M {
 }
 
 /// [`trainable`], unless `model` picks its columns itself ([`Model::picks_columns`]).
-pub(crate) fn trainable_for<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+pub(crate) fn trainable_for<M: Model + ?Sized>(
+    model: &M,
+    dataset: &Dataset,
+    target: &str,
+) -> Result<Option<Dataset>, ModelError> {
     trainable_by(model, dataset, target, true)
 }
 
 /// [`trainable_for`] without the warning: a score finds the columns the fit hashed, and the
 /// fit already said which it left out.
-pub(crate) fn quiet_trainable_for<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
+pub(crate) fn quiet_trainable_for<M: Model + ?Sized>(
+    model: &M,
+    dataset: &Dataset,
+    target: &str,
+) -> Result<Option<Dataset>, ModelError> {
     trainable_by(model, dataset, target, false)
 }
 
-fn trainable_by<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>, ModelError> {
+fn trainable_by<M: Model + ?Sized>(
+    model: &M,
+    dataset: &Dataset,
+    target: &str,
+    loud: bool,
+) -> Result<Option<Dataset>, ModelError> {
     match model.picks_columns() {
         true if dataset.height() == 0 => Err(ModelError::NoRows),
         true => Ok(None),
-        false => reduce(dataset, target, loud),
+        false => reduce(dataset, target, loud, model.query()),
     }
 }
 
@@ -996,22 +1429,27 @@ fn trainable_by<M: Model + ?Sized>(model: &M, dataset: &Dataset, target: &str, l
 ///
 /// [`ColumnRole::left_out`]: crate::metadata::dataset::role::ColumnRole::left_out
 pub(crate) fn trainable(dataset: &Dataset, target: &str) -> Result<Option<Dataset>, ModelError> {
-    reduce(dataset, target, true)
+    reduce(dataset, target, true, None)
 }
 
-/// [`trainable`], and the warning only when `loud`.
-fn reduce(dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>, ModelError> {
+/// [`trainable`], and the warning only when `loud`; the column `query` stays too.
+fn reduce(
+    dataset: &Dataset,
+    target: &str,
+    loud: bool,
+    query: Option<&str>,
+) -> Result<Option<Dataset>, ModelError> {
     if dataset.height() == 0 {
         return Err(ModelError::NoRows);
     }
-    // A role comes with the stats. A column without them yet (a preprocessed one, in a
+    // A role comes with the stats. A column without one yet (a preprocessed one, in a
     // `Pipeline`) would read as a feature, so the same rows could train on other columns
-    // depending on what ran before: compute the missing ones first, in one pass.
-    dataset.try_fill_stats()?;
+    // depending on what ran before: find the missing ones first, in one pass.
+    dataset.try_fill_roles()?;
     let (mut kept, mut out): (Vec<String>, Vec<(String, &'static str)>) = (Vec::new(), Vec::new());
     for name in dataset.columns() {
         let role = dataset.try_column_info(&name)?.role();
-        match name != target && role.left_out() {
+        match name != target && Some(name.as_str()) != query && role.left_out() {
             true => out.push((name, role.as_str())),
             false => kept.push(name),
         }
@@ -1020,7 +1458,10 @@ fn reduce(dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>
         return Ok(None);
     };
     if loud {
-        let named: Vec<String> = out.iter().map(|(name, role)| format!("{name} ({role})")).collect();
+        let named: Vec<String> = out
+            .iter()
+            .map(|(name, role)| format!("{name} ({role})"))
+            .collect();
         warn(format_args!(
             "fit leaves out {}: such columns teach a model nothing about new rows. To learn from \
              one anyway: ds.set_role(\"{first}\", ColumnRole::Feature)",
@@ -1029,6 +1470,35 @@ fn reduce(dataset: &Dataset, target: &str, loud: bool) -> Result<Option<Dataset>
     }
     let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
     Ok(Some(dataset.try_select(&kept)?))
+}
+
+/// The rules of a warm start that keeps the `have` trees of a model now set to `want` of them,
+/// scikit-learn's: no fewer than it has, on the `same` features and classes. With as many there
+/// is nothing to train, which it says.
+pub(crate) fn kept(
+    have: usize,
+    want: usize,
+    setting: &'static str,
+    same: bool,
+) -> Result<(), ModelError> {
+    rule(
+        same,
+        "warm_start",
+        true,
+        "the features, classes and categories of the last fit, or a model not fitted yet",
+    )?;
+    rule(
+        want >= have,
+        setting,
+        format!("{want}, after a fit of {have}"),
+        "with warm_start(true), as many as the model has or more",
+    )?;
+    if want == have {
+        crate::error::warn(format_args!(
+            "warm_start: the model has {have} already, so this fit trains nothing; raise {setting}"
+        ));
+    }
+    Ok(())
 }
 
 /// [`ModelError::InvalidSetting`] unless `ok`. Each settings struct's `check` is made of
@@ -1057,20 +1527,53 @@ pub(crate) fn check(ok: bool, setting: &'static str, value: impl ToString, expec
 
 /// [`rule`] that `value` is a finite number above 0.
 pub(crate) fn above_zero(name: &'static str, value: f64) -> Result<(), ModelError> {
-    rule(value.is_finite() && value > 0.0, name, value, "a finite number above 0")
+    rule(
+        value.is_finite() && value > 0.0,
+        name,
+        value,
+        "a finite number above 0",
+    )
 }
 
 /// [`rule`] that `value` is a finite number of 0 or more.
 pub(crate) fn at_least_zero(name: &'static str, value: f64) -> Result<(), ModelError> {
-    rule(value.is_finite() && value >= 0.0, name, value, "a finite number of 0 or more")
+    rule(
+        value.is_finite() && value >= 0.0,
+        name,
+        value,
+        "a finite number of 0 or more",
+    )
 }
 
 /// [`rule`] that `value` is a share above 0 up to 1.
 pub(crate) fn share(name: &'static str, value: f64) -> Result<(), ModelError> {
-    rule(value > 0.0 && value <= 1.0, name, value, "a share above 0.0 up to 1.0")
+    rule(
+        value > 0.0 && value <= 1.0,
+        name,
+        value,
+        "a share above 0.0 up to 1.0",
+    )
+}
+
+/// [`rule`] that `value` is a chance, 0 to 1.
+pub(crate) fn unit(name: &'static str, value: f64) -> Result<(), ModelError> {
+    rule(
+        (0.0..=1.0).contains(&value),
+        name,
+        value,
+        "a chance from 0.0 to 1.0",
+    )
 }
 
 /// "null" or "nulls", for the error messages.
+fn runs_listed(runs: usize) -> String {
+    match runs {
+        0 => "no runs yet: fit a model on this CSV first".into(),
+        1 => "one run, r01".into(),
+        _ => format!("{runs} runs (r01 to r{runs:02}); open ds.journal() to see them"),
+    }
+}
+
 fn nulls_word(n: usize) -> &'static str {
     if n == 1 { "null" } else { "nulls" }
 }
@@ -1099,7 +1602,9 @@ pub(crate) fn label_target(
     }
     // scikit-learn: "Input y contains NaN" (the stats skip NaN, so the mean can't tell).
     if info.missing_count > info.null_count {
-        return Err(ModelError::NotFinite { column: target.into() });
+        return Err(ModelError::NotFinite {
+            column: target.into(),
+        });
     }
     // A float target with a fraction is a regression target, as in scikit-learn's
     // `type_of_target`; whole numbers like 0.0 / 1.0 are classes.
@@ -1111,16 +1616,24 @@ pub(crate) fn label_target(
             .clone()
             .lazy()
             // Names of their own: a target named "nan" once clashed with the second.
-            .select([t
-                .clone()
-                .filter((t.clone() % lit(1.0)).neq(lit(0.0)).and(t.clone().is_finite()))
-                .first()
-                .alias("\0fraction"), t.is_finite().not().any(true).alias("\0nan")])
+            .select([
+                t.clone()
+                    .filter(
+                        (t.clone() % lit(1.0))
+                            .neq(lit(0.0))
+                            .and(t.clone().is_finite()),
+                    )
+                    .first()
+                    .alias("\0fraction"),
+                t.is_finite().not().any(true).alias("\0nan"),
+            ])
             .collect()?;
         // NaN is missing, as a null is, not a class (scikit-learn: "Input y contains NaN"), and
         // an infinity is no class either.
         if fraction.columns()[1].bool()?.get(0) == Some(true) {
-            return Err(ModelError::NotFinite { column: target.into() });
+            return Err(ModelError::NotFinite {
+                column: target.into(),
+            });
         }
         if let Some(value) = fraction.columns()[0].f64()?.get(0) {
             return Err(ModelError::ContinuousTarget {
@@ -1134,7 +1647,10 @@ pub(crate) fn label_target(
 
 /// The classes of `target` and each row's code, a float with a fraction a class too: what
 /// [`label_target`] gives once its checks pass.
-pub(crate) fn label_codes(dataset: &Dataset, target: &str) -> Result<(Vec<String>, Series), ModelError> {
+pub(crate) fn label_codes(
+    dataset: &Dataset,
+    target: &str,
+) -> Result<(Vec<String>, Series), ModelError> {
     let y: Dataset = dataset.try_select(&[target])?;
     let mut encoder: LabelEncoder = LabelEncoder::new();
     encoder.try_fit(&y)?;
@@ -1152,7 +1668,8 @@ pub(crate) fn label_codes(dataset: &Dataset, target: &str) -> Result<(Vec<String
 /// `argmax` would take the first NaN. The CV models pick their best setting with it.
 pub(crate) fn first_best(values: &[f64]) -> usize {
     (1..values.len()).fold(0, |best, i| {
-        let better: bool = values[i] > values[best] || (values[best].is_nan() && !values[i].is_nan());
+        let better: bool =
+            values[i] > values[best] || (values[best].is_nan() && !values[i].is_nan());
         if better { i } else { best }
     })
 }
@@ -1182,9 +1699,15 @@ pub(crate) fn class_labels(
     }
     // Polars reads no text as a duration: the way back from `as_text`, `1m 30s`.
     if let DataType::Duration(unit) = dtype {
-        let values: Vec<Option<i64>> = classes.iter().map(|c| crate::utils::duration_from_text(c, *unit)).collect();
+        let values: Vec<Option<i64>> = classes
+            .iter()
+            .map(|c| crate::utils::duration_from_text(c, *unit))
+            .collect();
         if let Some(at) = values.iter().position(Option::is_none) {
-            return Err(bad_learned(format!("the class '{}' is no duration", classes[at])));
+            return Err(bad_learned(format!(
+                "the class '{}' is no duration",
+                classes[at]
+            )));
         }
         return Ok(Series::new(name.into(), values).cast(dtype)?);
     }

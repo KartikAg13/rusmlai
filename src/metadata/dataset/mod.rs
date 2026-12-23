@@ -17,6 +17,7 @@ use crate::{
     },
 };
 
+#[doc(hidden)]
 pub mod dto;
 pub mod info;
 pub mod role;
@@ -32,6 +33,7 @@ pub mod stats;
 /// assert_eq!(ds.metadata.dataset_cache.columns["cgpa"].null_count, 1);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DatasetCache {
     /// Column name to its info. `Arc`, so `select` and `drop` share it.
     pub columns: IndexMap<String, Arc<ColumnInfo>>,

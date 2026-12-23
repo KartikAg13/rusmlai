@@ -1,0 +1,1201 @@
+<svg width="720" height="469" viewBox="0 0 720 469" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="720" height="469" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#F2F3F5"><title>A tree cuts in straight lines</title>A tree cuts in straight lines</text><text x="36" y="70" font-family="sans-serif" font-size="15" fill="#8B8F9A"><title>the class the model predicts</title>the class the model predicts</text><rect x="82" y="397.5" width="254" height="1.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="397.5" width="234" height="1.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="395" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="395" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="392.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="392.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="389.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="389.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="387" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="387" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="384" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="384" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="381.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="381.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="379" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="379" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="376" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="376" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="373.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="373.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="370.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="370.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="368" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="368" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="365.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="365.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="362.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="362.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="360" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="360" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="357" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="357" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="354.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="354.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="352" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="352" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="349" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="349" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="346.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="346.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="343.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="343.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="341" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="341" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="338.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="338.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="335.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="335.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="333" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="333" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="330" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="330" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="327.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="327.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="325" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="325" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="322" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="322" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="319.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="319.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="316.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="316.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="314" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="314" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="311.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="311.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="308.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="308.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="306" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="306" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="303.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="303.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="300.5" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="300.5" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="298" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="298" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="295" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="295" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="292.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="292.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="290" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="290" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="287" width="254" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="287" width="234" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="284.5" width="254" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="336" y="284.5" width="234" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="281.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="281.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="279" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="279" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="276.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="276.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="273.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="273.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="271" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="271" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="268" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="268" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="265.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="265.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="263" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="263" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="260" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="260" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="257.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="257.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="254.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="254.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="252" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="252" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="249.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="249.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="246.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="246.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="244" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="244" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="241" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="241" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="238.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="238.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="236" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="236" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="233" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="233" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="230.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="230.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="227.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="227.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="225" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="225" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="222.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="222.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="219.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="219.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="217" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="217" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="214.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="214.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="211.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="211.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="209" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="209" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="206" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="206" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="203.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="203.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="201" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="201" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="198" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="198" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="195.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="195.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="192.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="192.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="190" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="190" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="187.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="187.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="184.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="184.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="182" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="182" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="179" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="179" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="176.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="176.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="174" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="174" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="171" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="171" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="168.5" width="214.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="168.5" width="273.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="165.5" width="214.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="296.5" y="165.5" width="273.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="163" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="163" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="160.5" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="160.5" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="157.5" width="145.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="157.5" width="342.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="155" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="155" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="152" width="145.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="152" width="342.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="149.5" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="149.5" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="147" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="147" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="144" width="145.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="144" width="342.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="141.5" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="141.5" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="138.5" width="145.5" height="3" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="138.5" width="342.5" height="3" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="136" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="136" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="133.5" width="145.5" height="2.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="133.5" width="342.5" height="2.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><rect x="82" y="132" width="145.5" height="1.5" fill="#516C4A" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = false</title></rect><rect x="227.5" y="132" width="342.5" height="1.5" fill="#F6E1C0" fill-opacity="0.33" shape-rendering="crispEdges"><title>passed = true</title></rect><line x1="82" y1="397.24342105263156" x2="570" y2="397.24342105263156" stroke="#24272E" stroke-width="1"/><text x="72" y="402.24342105263156" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">40</text><line x1="82" y1="309.4144736842105" x2="570" y2="309.4144736842105" stroke="#24272E" stroke-width="1"/><text x="72" y="314.4144736842105" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">60</text><line x1="82" y1="221.58552631578948" x2="570" y2="221.58552631578948" stroke="#24272E" stroke-width="1"/><text x="72" y="226.58552631578948" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">80</text><line x1="82" y1="132" x2="570" y2="132" stroke="#24272E" stroke-width="1"/><text x="72" y="137" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">100.40</text><text x="127.67243133265514" y="421" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">0</text><text x="226.96032553407937" y="421" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">2</text><text x="326.24821973550354" y="421" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">4</text><text x="425.5361139369278" y="421" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">6</text><text x="524.8240081383519" y="421" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">8</text><circle cx="476.67" cy="225.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.03
+class_attendance = 79
+passed = true</title></circle><circle cx="444.90" cy="181.62" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.39
+class_attendance = 89.10
+passed = true</title></circle><circle cx="322.28" cy="229.49" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.92
+class_attendance = 78.20
+passed = false</title></circle><circle cx="356.53" cy="380.56" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.61
+class_attendance = 43.80
+passed = false</title></circle><circle cx="164.91" cy="276.92" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.75
+class_attendance = 67.40
+passed = false</title></circle><circle cx="484.61" cy="308.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.19
+class_attendance = 60.10
+passed = true</title></circle><circle cx="462.77" cy="226.86" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.75
+class_attendance = 78.80
+passed = true</title></circle><circle cx="275.61" cy="324.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.98
+class_attendance = 56.50
+passed = true</title></circle><circle cx="505.96" cy="311.17" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.62
+class_attendance = 59.60
+passed = true</title></circle><circle cx="360.50" cy="377.04" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 44.60
+passed = false</title></circle><circle cx="490.57" cy="156.15" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.31
+class_attendance = 94.90
+passed = true</title></circle><circle cx="447.38" cy="235.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.44
+class_attendance = 76.80
+passed = true</title></circle><circle cx="165.90" cy="297.56" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.77
+class_attendance = 62.70
+passed = false</title></circle><circle cx="172.35" cy="279.99" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.90
+class_attendance = 66.70
+passed = false</title></circle><circle cx="229.44" cy="146.93" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.05
+class_attendance = 97
+passed = true</title></circle><circle cx="415.11" cy="149.57" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.79
+class_attendance = 96.40
+passed = true</title></circle><circle cx="137.10" cy="269.45" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.19
+class_attendance = 69.10
+passed = false</title></circle><circle cx="344.62" cy="341.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.37
+class_attendance = 52.70
+passed = true</title></circle><circle cx="369.44" cy="184.70" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.87
+class_attendance = 88.40
+passed = true</title></circle><circle cx="310.36" cy="243.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.68
+class_attendance = 74.90
+passed = true</title></circle><circle cx="345.11" cy="362.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.38
+class_attendance = 47.90
+passed = false</title></circle><circle cx="144.55" cy="171.52" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.34
+class_attendance = 91.40
+passed = false</title></circle><circle cx="326.25" cy="169.33" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4
+class_attendance = 91.90
+passed = true</title></circle><circle cx="499.01" cy="366.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.48
+class_attendance = 46.90
+passed = true</title></circle><circle cx="183.27" cy="247.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.12
+class_attendance = 74.20
+passed = false</title></circle><circle cx="191.71" cy="312.49" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.29
+class_attendance = 59.30
+passed = false</title></circle><circle cx="282.07" cy="333.57" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.11
+class_attendance = 54.50
+passed = false</title></circle><circle cx="241.36" cy="192.16" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.29
+class_attendance = 86.70
+passed = true</title></circle><circle cx="352.56" cy="221.15" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.53
+class_attendance = 80.10
+passed = true</title></circle><circle cx="281.07" cy="295.80" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.09
+class_attendance = 63.10
+passed = false</title></circle><circle cx="407.17" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.63
+class_attendance = 99.40
+passed = true</title></circle><circle cx="174.34" cy="304.14" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.94
+class_attendance = 61.20
+passed = false</title></circle><circle cx="149.52" cy="215.00" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.44
+class_attendance = 81.50
+passed = false</title></circle><circle cx="387.31" cy="205.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.23
+class_attendance = 83.60
+passed = true</title></circle><circle cx="365.47" cy="168.45" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.79
+class_attendance = 92.10
+passed = true</title></circle><circle cx="459.29" cy="204.02" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.68
+class_attendance = 84
+passed = true</title></circle><circle cx="293.48" cy="211.49" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.34
+class_attendance = 82.30
+passed = false</title></circle><circle cx="416.10" cy="218.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.81
+class_attendance = 80.60
+passed = true</title></circle><circle cx="462.27" cy="341.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.74
+class_attendance = 52.70
+passed = true</title></circle><circle cx="165.90" cy="342.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.77
+class_attendance = 52.40
+passed = false</title></circle><circle cx="345.11" cy="276.48" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.38
+class_attendance = 67.50
+passed = true</title></circle><circle cx="225.47" cy="341.03" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.97
+class_attendance = 52.80
+passed = false</title></circle><circle cx="439.44" cy="164.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.28
+class_attendance = 92.90
+passed = true</title></circle><circle cx="314.83" cy="149.13" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.77
+class_attendance = 96.50
+passed = true</title></circle><circle cx="257.74" cy="325.66" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.62
+class_attendance = 56.30
+passed = false</title></circle><circle cx="485.61" cy="152.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.21
+class_attendance = 95.70
+passed = true</title></circle><circle cx="509.93" cy="289.65" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.70
+class_attendance = 64.50
+passed = true</title></circle><circle cx="480.64" cy="319.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.11
+class_attendance = 57.60
+passed = true</title></circle><circle cx="368.94" cy="308.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.86
+class_attendance = 60.10
+passed = true</title></circle><circle cx="407.66" cy="344.99" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.64
+class_attendance = 51.90
+passed = false</title></circle><circle cx="202.14" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.50
+class_attendance = 99.40
+passed = false</title></circle><circle cx="240.36" cy="237.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.27
+class_attendance = 76.40
+passed = false</title></circle><circle cx="360.50" cy="364.31" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 47.50
+passed = false</title></circle><circle cx="136.11" cy="334.88" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.17
+class_attendance = 54.20
+passed = false</title></circle><circle cx="175.83" cy="362.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.97
+class_attendance = 47.90
+passed = false</title></circle><circle cx="345.11" cy="190.85" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.38
+class_attendance = 87
+passed = true</title></circle><circle cx="266.18" cy="194.36" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.79
+class_attendance = 86.20
+passed = false</title></circle><circle cx="249.80" cy="350.69" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.46
+class_attendance = 50.60
+passed = false</title></circle><circle cx="264.19" cy="292.29" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.75
+class_attendance = 63.90
+passed = false</title></circle><circle cx="408.66" cy="352.89" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.66
+class_attendance = 50.10
+passed = true</title></circle><circle cx="359.51" cy="222.90" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.67
+class_attendance = 79.70
+passed = true</title></circle><circle cx="190.22" cy="254.08" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.26
+class_attendance = 72.60
+passed = false</title></circle><circle cx="474.68" cy="149.13" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.99
+class_attendance = 96.50
+passed = true</title></circle><circle cx="333.20" cy="143.42" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.14
+class_attendance = 97.80
+passed = true</title></circle><circle cx="429.51" cy="394.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.08
+class_attendance = 40.60
+passed = false</title></circle><circle cx="346.60" cy="234.76" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.41
+class_attendance = 77
+passed = false</title></circle><circle cx="290.01" cy="164.06" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.27
+class_attendance = 93.10
+passed = true</title></circle><circle cx="502.98" cy="156.15" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.56
+class_attendance = 94.90
+passed = true</title></circle><circle cx="318.31" cy="150.88" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.84
+class_attendance = 96.10
+passed = true</title></circle><circle cx="424.54" cy="148.69" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.98
+class_attendance = 96.60
+passed = true</title></circle><circle cx="411.14" cy="216.75" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.71
+class_attendance = 81.10
+passed = true</title></circle><circle cx="198.66" cy="183.82" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.43
+class_attendance = 88.60
+passed = false</title></circle><circle cx="139.09" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.23
+class_attendance = 99.40
+passed = false</title></circle><circle cx="518.87" cy="235.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.88
+class_attendance = 76.80
+passed = true</title></circle><circle cx="510.43" cy="198.31" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.71
+class_attendance = 85.30
+passed = true</title></circle><circle cx="440.93" cy="384.51" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.31
+class_attendance = 42.90
+passed = true</title></circle><circle cx="410.64" cy="207.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.70
+class_attendance = 83.30
+passed = true</title></circle><circle cx="485.11" cy="312.49" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.20
+class_attendance = 59.30
+passed = true</title></circle><circle cx="441.92" cy="258.91" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.33
+class_attendance = 71.50
+passed = true</title></circle><circle cx="340.15" cy="260.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.28
+class_attendance = 71.10
+passed = true</title></circle><circle cx="336.18" cy="318.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.20
+class_attendance = 57.90
+passed = true</title></circle><circle cx="500.00" cy="343.23" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.50
+class_attendance = 52.30
+passed = true</title></circle><circle cx="136.61" cy="204.90" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.18
+class_attendance = 83.80
+passed = true</title></circle><circle cx="191.22" cy="349.82" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.28
+class_attendance = 50.80
+passed = false</title></circle><circle cx="397.24" cy="384.51" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.43
+class_attendance = 42.90
+passed = true</title></circle><circle cx="346.60" cy="394.61" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.41
+class_attendance = 40.60
+passed = true</title></circle><circle cx="354.05" cy="341.47" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.56
+class_attendance = 52.70
+passed = false</title></circle><circle cx="481.14" cy="140.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.12
+class_attendance = 98.50
+passed = true</title></circle><circle cx="178.31" cy="235.64" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.02
+class_attendance = 76.80
+passed = false</title></circle><circle cx="360.50" cy="145.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 97.30
+passed = false</title></circle><circle cx="434.47" cy="161.86" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.18
+class_attendance = 93.60
+passed = true</title></circle><circle cx="438.44" cy="352.01" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.26
+class_attendance = 50.30
+passed = true</title></circle><circle cx="268.66" cy="146.05" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.84
+class_attendance = 97.20
+passed = true</title></circle><circle cx="520.36" cy="317.32" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 58.20
+passed = true</title></circle><circle cx="367.45" cy="218.07" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.83
+class_attendance = 80.80
+passed = true</title></circle><circle cx="140.08" cy="161.86" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.25
+class_attendance = 93.60
+passed = false</title></circle><circle cx="251.29" cy="179.43" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.49
+class_attendance = 89.60
+passed = false</title></circle><circle cx="281.07" cy="280.87" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.09
+class_attendance = 66.50
+passed = false</title></circle><circle cx="150.51" cy="200.07" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.46
+class_attendance = 84.90
+passed = false</title></circle><circle cx="444.90" cy="384.07" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.39
+class_attendance = 43
+passed = true</title></circle><circle cx="255.26" cy="337.52" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.57
+class_attendance = 53.60
+passed = false</title></circle><circle cx="429.01" cy="179.43" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.07
+class_attendance = 89.60
+passed = true</title></circle><circle cx="520.36" cy="192.16" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 86.70
+passed = true</title></circle><circle cx="301.43" cy="269.45" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.50
+class_attendance = 69.10
+passed = false</title></circle><circle cx="136.11" cy="348.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.17
+class_attendance = 51.20
+passed = false</title></circle><circle cx="386.32" cy="269.01" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.21
+class_attendance = 69.20
+passed = true</title></circle><circle cx="446.39" cy="310.29" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.42
+class_attendance = 59.80
+passed = true</title></circle><circle cx="436.95" cy="209.29" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.23
+class_attendance = 82.80
+passed = true</title></circle><circle cx="383.34" cy="252.76" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.15
+class_attendance = 72.90
+passed = true</title></circle><circle cx="465.25" cy="139.03" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.80
+class_attendance = 98.80
+passed = true</title></circle><circle cx="131.64" cy="382.75" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 43.30
+passed = false</title></circle><circle cx="365.47" cy="231.69" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.79
+class_attendance = 77.70
+passed = true</title></circle><circle cx="231.92" cy="341.47" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.10
+class_attendance = 52.70
+passed = false</title></circle><circle cx="391.28" cy="344.99" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.31
+class_attendance = 51.90
+passed = true</title></circle><circle cx="375.40" cy="287.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.99
+class_attendance = 65
+passed = true</title></circle><circle cx="225.97" cy="276.92" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.98
+class_attendance = 67.40
+passed = false</title></circle><circle cx="181.29" cy="338.40" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.08
+class_attendance = 53.40
+passed = false</title></circle><circle cx="462.27" cy="381.00" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.74
+class_attendance = 43.70
+passed = true</title></circle><circle cx="315.82" cy="304.14" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.79
+class_attendance = 61.20
+passed = false</title></circle><circle cx="480.64" cy="229.93" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.11
+class_attendance = 78.10
+passed = true</title></circle><circle cx="157.96" cy="326.54" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.61
+class_attendance = 56.10
+passed = false</title></circle><circle cx="172.85" cy="349.38" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.91
+class_attendance = 50.90
+passed = false</title></circle><circle cx="429.51" cy="377.48" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.08
+class_attendance = 44.50
+passed = true</title></circle><circle cx="330.72" cy="363.87" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.09
+class_attendance = 47.60
+passed = true</title></circle><circle cx="364.47" cy="373.97" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.77
+class_attendance = 45.30
+passed = false</title></circle><circle cx="308.38" cy="233.88" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.64
+class_attendance = 77.20
+passed = true</title></circle><circle cx="350.57" cy="221.59" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.49
+class_attendance = 80
+passed = true</title></circle><circle cx="404.69" cy="199.63" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.58
+class_attendance = 85
+passed = true</title></circle><circle cx="441.92" cy="254.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.33
+class_attendance = 72.40
+passed = true</title></circle><circle cx="403.20" cy="379.68" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.55
+class_attendance = 44
+passed = false</title></circle><circle cx="347.60" cy="224.22" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.43
+class_attendance = 79.40
+passed = true</title></circle><circle cx="421.07" cy="184.70" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.91
+class_attendance = 88.40
+passed = true</title></circle><circle cx="411.14" cy="146.05" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.71
+class_attendance = 97.20
+passed = true</title></circle><circle cx="327.24" cy="365.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.02
+class_attendance = 47.30
+passed = true</title></circle><circle cx="272.14" cy="345.42" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.91
+class_attendance = 51.80
+passed = false</title></circle><circle cx="364.97" cy="142.10" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.78
+class_attendance = 98.10
+passed = true</title></circle><circle cx="173.84" cy="376.60" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.93
+class_attendance = 44.70
+passed = false</title></circle><circle cx="267.67" cy="190.85" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.82
+class_attendance = 87
+passed = true</title></circle><circle cx="154.98" cy="335.76" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.55
+class_attendance = 54
+passed = false</title></circle><circle cx="493.55" cy="258.03" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.37
+class_attendance = 71.70
+passed = true</title></circle><circle cx="497.02" cy="216.32" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.44
+class_attendance = 81.20
+passed = true</title></circle><circle cx="480.14" cy="333.57" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.10
+class_attendance = 54.50
+passed = true</title></circle><circle cx="338.16" cy="203.58" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.24
+class_attendance = 84.10
+passed = true</title></circle><circle cx="312.84" cy="323.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.73
+class_attendance = 56.80
+passed = true</title></circle><circle cx="262.70" cy="318.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.72
+class_attendance = 57.90
+passed = true</title></circle><circle cx="289.02" cy="230.37" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.25
+class_attendance = 78
+passed = true</title></circle><circle cx="340.64" cy="228.61" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.29
+class_attendance = 78.40
+passed = true</title></circle><circle cx="427.52" cy="323.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.04
+class_attendance = 56.80
+passed = true</title></circle><circle cx="255.26" cy="283.07" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.57
+class_attendance = 66
+passed = false</title></circle><circle cx="462.77" cy="184.26" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.75
+class_attendance = 88.50
+passed = true</title></circle><circle cx="473.69" cy="321.71" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.97
+class_attendance = 57.20
+passed = true</title></circle><circle cx="278.59" cy="201.38" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.04
+class_attendance = 84.60
+passed = false</title></circle><circle cx="258.73" cy="354.21" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.64
+class_attendance = 49.80
+passed = false</title></circle><circle cx="463.27" cy="344.55" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.76
+class_attendance = 52
+passed = true</title></circle><circle cx="249.30" cy="159.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.45
+class_attendance = 94.10
+passed = true</title></circle><circle cx="378.87" cy="213.24" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.06
+class_attendance = 81.90
+passed = true</title></circle><circle cx="335.68" cy="243.10" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.19
+class_attendance = 75.10
+passed = true</title></circle><circle cx="461.78" cy="211.49" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.73
+class_attendance = 82.30
+passed = true</title></circle><circle cx="441.92" cy="350.69" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.33
+class_attendance = 50.60
+passed = true</title></circle><circle cx="444.90" cy="204.02" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.39
+class_attendance = 84
+passed = true</title></circle><circle cx="363.98" cy="169.77" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.76
+class_attendance = 91.80
+passed = false</title></circle><circle cx="399.72" cy="140.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.48
+class_attendance = 98.50
+passed = true</title></circle><circle cx="418.59" cy="208.85" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.86
+class_attendance = 82.90
+passed = true</title></circle><circle cx="358.02" cy="169.33" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.64
+class_attendance = 91.90
+passed = true</title></circle><circle cx="218.02" cy="163.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.82
+class_attendance = 93.20
+passed = false</title></circle><circle cx="256.25" cy="191.28" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.59
+class_attendance = 86.90
+passed = false</title></circle><circle cx="141.08" cy="341.91" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.27
+class_attendance = 52.60
+passed = false</title></circle><circle cx="319.30" cy="170.21" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.86
+class_attendance = 91.70
+passed = true</title></circle><circle cx="186.25" cy="191.28" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.18
+class_attendance = 86.90
+passed = false</title></circle><circle cx="285.04" cy="283.50" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.17
+class_attendance = 65.90
+passed = false</title></circle><circle cx="318.80" cy="189.09" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.85
+class_attendance = 87.40
+passed = false</title></circle><circle cx="421.56" cy="142.10" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.92
+class_attendance = 98.10
+passed = true</title></circle><circle cx="213.56" cy="208.41" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.73
+class_attendance = 83
+passed = false</title></circle><circle cx="417.10" cy="142.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.83
+class_attendance = 97.90
+passed = true</title></circle><circle cx="235.40" cy="173.28" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.17
+class_attendance = 91
+passed = false</title></circle><circle cx="442.91" cy="273.84" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.35
+class_attendance = 68.10
+passed = true</title></circle><circle cx="470.22" cy="204.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.90
+class_attendance = 83.90
+passed = true</title></circle><circle cx="424.05" cy="218.51" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.97
+class_attendance = 80.70
+passed = false</title></circle><circle cx="326.25" cy="166.25" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4
+class_attendance = 92.60
+passed = true</title></circle><circle cx="317.31" cy="382.31" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.82
+class_attendance = 43.40
+passed = true</title></circle><circle cx="357.03" cy="152.20" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.62
+class_attendance = 95.80
+passed = true</title></circle><circle cx="393.76" cy="169.77" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.36
+class_attendance = 91.80
+passed = true</title></circle><circle cx="343.13" cy="362.11" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.34
+class_attendance = 48
+passed = false</title></circle><circle cx="212.56" cy="327.86" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.71
+class_attendance = 55.80
+passed = false</title></circle><circle cx="290.50" cy="302.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.28
+class_attendance = 61.60
+passed = false</title></circle><circle cx="469.22" cy="246.18" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.88
+class_attendance = 74.40
+passed = true</title></circle><circle cx="372.91" cy="220.27" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.94
+class_attendance = 80.30
+passed = true</title></circle><circle cx="133.13" cy="259.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.11
+class_attendance = 71.30
+passed = false</title></circle><circle cx="181.78" cy="195.68" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.09
+class_attendance = 85.90
+passed = false</title></circle><circle cx="141.57" cy="342.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.28
+class_attendance = 52.40
+passed = false</title></circle><circle cx="409.65" cy="141.22" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.68
+class_attendance = 98.30
+passed = true</title></circle><circle cx="172.85" cy="335.32" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.91
+class_attendance = 54.10
+passed = false</title></circle><circle cx="462.27" cy="175.04" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.74
+class_attendance = 90.60
+passed = true</title></circle><circle cx="253.27" cy="168.45" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.53
+class_attendance = 92.10
+passed = false</title></circle><circle cx="500.99" cy="280.87" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.52
+class_attendance = 66.50
+passed = true</title></circle><circle cx="489.08" cy="374.85" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.28
+class_attendance = 45.10
+passed = true</title></circle><circle cx="210.58" cy="179.43" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.67
+class_attendance = 89.60
+passed = false</title></circle><circle cx="410.64" cy="272.53" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.70
+class_attendance = 68.40
+passed = true</title></circle><circle cx="225.97" cy="359.92" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.98
+class_attendance = 48.50
+passed = false</title></circle><circle cx="138.59" cy="348.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.22
+class_attendance = 51.20
+passed = false</title></circle><circle cx="508.44" cy="392.85" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.67
+class_attendance = 41
+passed = false</title></circle><circle cx="368.45" cy="366.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.85
+class_attendance = 46.90
+passed = true</title></circle><circle cx="135.12" cy="362.11" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.15
+class_attendance = 48
+passed = false</title></circle><circle cx="241.85" cy="230.81" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.30
+class_attendance = 77.90
+passed = false</title></circle><circle cx="210.58" cy="287.90" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.67
+class_attendance = 64.90
+passed = false</title></circle><circle cx="465.25" cy="250.13" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.80
+class_attendance = 73.50
+passed = true</title></circle><circle cx="504.97" cy="273.84" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.60
+class_attendance = 68.10
+passed = true</title></circle><circle cx="468.23" cy="301.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.86
+class_attendance = 61.70
+passed = true</title></circle><circle cx="323.77" cy="141.22" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.95
+class_attendance = 98.30
+passed = true</title></circle><circle cx="328.73" cy="360.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.05
+class_attendance = 48.30
+passed = false</title></circle><circle cx="326.74" cy="222.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.01
+class_attendance = 79.80
+passed = true</title></circle><circle cx="271.14" cy="240.03" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.89
+class_attendance = 75.80
+passed = false</title></circle><circle cx="415.11" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.79
+class_attendance = 99.40
+passed = true</title></circle><circle cx="465.25" cy="139.03" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.80
+class_attendance = 98.80
+passed = true</title></circle><circle cx="345.61" cy="359.48" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.39
+class_attendance = 48.60
+passed = false</title></circle><circle cx="331.21" cy="320.83" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.10
+class_attendance = 57.40
+passed = false</title></circle><circle cx="513.41" cy="282.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.77
+class_attendance = 66.20
+passed = true</title></circle><circle cx="469.72" cy="168.45" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.89
+class_attendance = 92.10
+passed = true</title></circle><circle cx="311.85" cy="336.20" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.71
+class_attendance = 53.90
+passed = false</title></circle><circle cx="408.66" cy="369.14" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.66
+class_attendance = 46.40
+passed = true</title></circle><circle cx="454.33" cy="377.92" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.58
+class_attendance = 44.40
+passed = false</title></circle><circle cx="407.66" cy="310.73" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.64
+class_attendance = 59.70
+passed = true</title></circle><circle cx="293.98" cy="302.83" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.35
+class_attendance = 61.50
+passed = false</title></circle><circle cx="359.01" cy="264.62" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.66
+class_attendance = 70.20
+passed = true</title></circle><circle cx="506.95" cy="273.40" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.64
+class_attendance = 68.20
+passed = true</title></circle><circle cx="199.66" cy="373.53" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.45
+class_attendance = 45.40
+passed = false</title></circle><circle cx="510.43" cy="282.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.71
+class_attendance = 66.20
+passed = true</title></circle><circle cx="500.00" cy="197.87" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.50
+class_attendance = 85.40
+passed = true</title></circle><circle cx="148.52" cy="272.09" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.42
+class_attendance = 68.50
+passed = false</title></circle><circle cx="195.19" cy="155.27" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.36
+class_attendance = 95.10
+passed = false</title></circle><circle cx="415.61" cy="175.91" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.80
+class_attendance = 90.40
+passed = true</title></circle><circle cx="346.60" cy="302.83" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.41
+class_attendance = 61.50
+passed = false</title></circle><circle cx="142.57" cy="202.70" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.30
+class_attendance = 84.30
+passed = false</title></circle><circle cx="258.73" cy="330.93" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.64
+class_attendance = 55.10
+passed = false</title></circle><circle cx="157.96" cy="355.96" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.61
+class_attendance = 49.40
+passed = false</title></circle><circle cx="506.46" cy="161.42" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.63
+class_attendance = 93.70
+passed = true</title></circle><circle cx="243.84" cy="159.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.34
+class_attendance = 94.10
+passed = true</title></circle><circle cx="437.95" cy="140.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.25
+class_attendance = 98.50
+passed = true</title></circle><circle cx="226.46" cy="170.21" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.99
+class_attendance = 91.70
+passed = false</title></circle><circle cx="191.71" cy="283.07" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.29
+class_attendance = 66
+passed = false</title></circle><circle cx="360.50" cy="240.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 75.70
+passed = true</title></circle><circle cx="438.44" cy="162.30" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.26
+class_attendance = 93.50
+passed = true</title></circle><circle cx="240.86" cy="164.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.28
+class_attendance = 92.90
+passed = true</title></circle><circle cx="360.01" cy="170.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.68
+class_attendance = 91.60
+passed = true</title></circle><circle cx="464.75" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.79
+class_attendance = 99.40
+passed = true</title></circle><circle cx="227.46" cy="150.00" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.01
+class_attendance = 96.30
+passed = true</title></circle><circle cx="239.87" cy="298.00" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.26
+class_attendance = 62.60
+passed = false</title></circle><circle cx="348.59" cy="276.48" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.45
+class_attendance = 67.50
+passed = true</title></circle><circle cx="273.13" cy="339.72" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.93
+class_attendance = 53.10
+passed = false</title></circle><circle cx="216.54" cy="210.17" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.79
+class_attendance = 82.60
+passed = false</title></circle><circle cx="247.31" cy="390.66" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.41
+class_attendance = 41.50
+passed = false</title></circle><circle cx="243.34" cy="344.11" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.33
+class_attendance = 52.10
+passed = false</title></circle><circle cx="402.70" cy="299.31" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.54
+class_attendance = 62.30
+passed = false</title></circle><circle cx="406.67" cy="205.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.62
+class_attendance = 83.60
+passed = true</title></circle><circle cx="294.97" cy="309.85" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.37
+class_attendance = 59.90
+passed = false</title></circle><circle cx="233.91" cy="360.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.14
+class_attendance = 48.30
+passed = false</title></circle><circle cx="280.58" cy="241.79" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.08
+class_attendance = 75.40
+passed = true</title></circle><circle cx="225.97" cy="275.16" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.98
+class_attendance = 67.80
+passed = false</title></circle><circle cx="305.89" cy="379.24" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.59
+class_attendance = 44.10
+passed = false</title></circle><circle cx="280.58" cy="141.66" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.08
+class_attendance = 98.20
+passed = true</title></circle><circle cx="398.23" cy="216.75" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.45
+class_attendance = 81.10
+passed = true</title></circle><circle cx="404.69" cy="352.89" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.58
+class_attendance = 50.10
+passed = true</title></circle><circle cx="357.03" cy="307.22" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.62
+class_attendance = 60.50
+passed = false</title></circle><circle cx="298.94" cy="177.23" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.45
+class_attendance = 90.10
+passed = true</title></circle><circle cx="326.74" cy="204.02" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.01
+class_attendance = 84
+passed = true</title></circle><circle cx="275.11" cy="199.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.97
+class_attendance = 85.10
+passed = true</title></circle><circle cx="310.36" cy="223.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.68
+class_attendance = 79.60
+passed = true</title></circle><circle cx="496.53" cy="366.06" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.43
+class_attendance = 47.10
+passed = true</title></circle><circle cx="410.15" cy="359.04" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.69
+class_attendance = 48.70
+passed = false</title></circle><circle cx="328.23" cy="316.88" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.04
+class_attendance = 58.30
+passed = false</title></circle><circle cx="146.54" cy="329.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.38
+class_attendance = 55.40
+passed = false</title></circle><circle cx="345.61" cy="352.45" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.39
+class_attendance = 50.20
+passed = false</title></circle><circle cx="233.91" cy="296.24" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.14
+class_attendance = 63
+passed = false</title></circle><circle cx="288.02" cy="171.08" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.23
+class_attendance = 91.50
+passed = false</title></circle><circle cx="298.94" cy="332.69" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.45
+class_attendance = 54.70
+passed = false</title></circle><circle cx="139.09" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.23
+class_attendance = 99.40
+passed = false</title></circle><circle cx="329.72" cy="236.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.07
+class_attendance = 76.50
+passed = true</title></circle><circle cx="161.93" cy="159.67" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.69
+class_attendance = 94.10
+passed = false</title></circle><circle cx="467.73" cy="256.72" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.85
+class_attendance = 72
+passed = false</title></circle><circle cx="162.92" cy="156.59" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.71
+class_attendance = 94.80
+passed = false</title></circle><circle cx="194.69" cy="150.44" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.35
+class_attendance = 96.20
+passed = false</title></circle><circle cx="362.98" cy="225.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.74
+class_attendance = 79
+passed = true</title></circle><circle cx="178.31" cy="253.64" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.02
+class_attendance = 72.70
+passed = false</title></circle><circle cx="152.99" cy="219.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.51
+class_attendance = 80.50
+passed = false</title></circle><circle cx="398.73" cy="203.14" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.46
+class_attendance = 84.20
+passed = true</title></circle><circle cx="431.00" cy="186.89" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.11
+class_attendance = 87.90
+passed = false</title></circle><circle cx="326.74" cy="142.54" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.01
+class_attendance = 98
+passed = true</title></circle><circle cx="286.04" cy="389.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.19
+class_attendance = 41.70
+passed = true</title></circle><circle cx="468.73" cy="216.75" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.87
+class_attendance = 81.10
+passed = true</title></circle><circle cx="249.80" cy="153.08" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.46
+class_attendance = 95.60
+passed = true</title></circle><circle cx="336.18" cy="188.21" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.20
+class_attendance = 87.60
+passed = true</title></circle><circle cx="197.67" cy="181.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.41
+class_attendance = 89.10
+passed = false</title></circle><circle cx="427.03" cy="192.60" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.03
+class_attendance = 86.60
+passed = true</title></circle><circle cx="348.59" cy="219.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.45
+class_attendance = 80.50
+passed = true</title></circle><circle cx="135.12" cy="325.22" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.15
+class_attendance = 56.40
+passed = false</title></circle><circle cx="343.62" cy="324.35" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.35
+class_attendance = 56.60
+passed = false</title></circle><circle cx="210.58" cy="167.13" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.67
+class_attendance = 92.40
+passed = false</title></circle><circle cx="283.55" cy="219.83" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.14
+class_attendance = 80.40
+passed = true</title></circle><circle cx="422.06" cy="164.50" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.93
+class_attendance = 93
+passed = false</title></circle><circle cx="436.95" cy="389.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.23
+class_attendance = 41.80
+passed = true</title></circle><circle cx="177.81" cy="312.49" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.01
+class_attendance = 59.30
+passed = false</title></circle><circle cx="490.07" cy="162.30" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.30
+class_attendance = 93.50
+passed = true</title></circle><circle cx="397.24" cy="296.68" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.43
+class_attendance = 62.90
+passed = true</title></circle><circle cx="397.74" cy="268.13" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.44
+class_attendance = 69.40
+passed = true</title></circle><circle cx="233.91" cy="336.64" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.14
+class_attendance = 53.80
+passed = false</title></circle><circle cx="177.32" cy="279.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1
+class_attendance = 66.80
+passed = false</title></circle><circle cx="137.10" cy="386.26" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.19
+class_attendance = 42.50
+passed = false</title></circle><circle cx="269.16" cy="218.95" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.85
+class_attendance = 80.60
+passed = false</title></circle><circle cx="362.49" cy="138.15" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.73
+class_attendance = 99
+passed = false</title></circle><circle cx="330.22" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.08
+class_attendance = 99.40
+passed = true</title></circle><circle cx="308.38" cy="145.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.64
+class_attendance = 97.30
+passed = false</title></circle><circle cx="480.14" cy="162.74" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.10
+class_attendance = 93.40
+passed = true</title></circle><circle cx="160.44" cy="246.18" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.66
+class_attendance = 74.40
+passed = false</title></circle><circle cx="274.62" cy="353.33" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.96
+class_attendance = 50
+passed = false</title></circle><circle cx="411.64" cy="181.18" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.72
+class_attendance = 89.20
+passed = true</title></circle><circle cx="414.12" cy="216.32" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.77
+class_attendance = 81.20
+passed = true</title></circle><circle cx="504.97" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.60
+class_attendance = 99.40
+passed = true</title></circle><circle cx="237.39" cy="358.16" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.21
+class_attendance = 48.90
+passed = false</title></circle><circle cx="424.05" cy="149.57" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.97
+class_attendance = 96.40
+passed = true</title></circle><circle cx="175.33" cy="362.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.96
+class_attendance = 47.90
+passed = false</title></circle><circle cx="273.63" cy="349.38" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.94
+class_attendance = 50.90
+passed = true</title></circle><circle cx="378.37" cy="189.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.05
+class_attendance = 87.40
+passed = true</title></circle><circle cx="210.08" cy="191.72" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.66
+class_attendance = 86.80
+passed = true</title></circle><circle cx="210.58" cy="376.16" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.67
+class_attendance = 44.80
+passed = false</title></circle><circle cx="325.75" cy="139.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.99
+class_attendance = 98.70
+passed = true</title></circle><circle cx="419.08" cy="208.41" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.87
+class_attendance = 83
+passed = true</title></circle><circle cx="460.78" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.71
+class_attendance = 99.40
+passed = true</title></circle><circle cx="277.60" cy="250.57" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.02
+class_attendance = 73.40
+passed = false</title></circle><circle cx="304.40" cy="204.02" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.56
+class_attendance = 84
+passed = false</title></circle><circle cx="346.11" cy="186.01" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.40
+class_attendance = 88.10
+passed = true</title></circle><circle cx="142.57" cy="294.48" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.30
+class_attendance = 63.40
+passed = false</title></circle><circle cx="161.93" cy="335.76" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.69
+class_attendance = 54
+passed = false</title></circle><circle cx="200.65" cy="375.29" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.47
+class_attendance = 45
+passed = false</title></circle><circle cx="290.01" cy="331.81" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.27
+class_attendance = 54.90
+passed = false</title></circle><circle cx="181.78" cy="196.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.09
+class_attendance = 85.70
+passed = false</title></circle><circle cx="298.45" cy="193.48" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.44
+class_attendance = 86.40
+passed = true</title></circle><circle cx="285.54" cy="259.79" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.18
+class_attendance = 71.30
+passed = true</title></circle><circle cx="310.86" cy="259.35" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.69
+class_attendance = 71.40
+passed = true</title></circle><circle cx="361.99" cy="242.23" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.72
+class_attendance = 75.30
+passed = true</title></circle><circle cx="426.03" cy="304.58" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.01
+class_attendance = 61.10
+passed = false</title></circle><circle cx="283.55" cy="362.11" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.14
+class_attendance = 48
+passed = true</title></circle><circle cx="222.49" cy="336.64" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.91
+class_attendance = 53.80
+passed = false</title></circle><circle cx="489.08" cy="259.35" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.28
+class_attendance = 71.40
+passed = true</title></circle><circle cx="327.24" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.02
+class_attendance = 99.40
+passed = true</title></circle><circle cx="498.02" cy="137.27" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.46
+class_attendance = 99.20
+passed = true</title></circle><circle cx="131.64" cy="287.02" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 65.10
+passed = false</title></circle><circle cx="254.26" cy="182.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.55
+class_attendance = 89
+passed = false</title></circle><circle cx="372.91" cy="367.82" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.94
+class_attendance = 46.70
+passed = false</title></circle><circle cx="275.61" cy="203.14" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.98
+class_attendance = 84.20
+passed = false</title></circle><circle cx="289.02" cy="264.18" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.25
+class_attendance = 70.30
+passed = false</title></circle><circle cx="410.64" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.70
+class_attendance = 99.40
+passed = true</title></circle><circle cx="363.98" cy="300.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.76
+class_attendance = 62.10
+passed = true</title></circle><circle cx="334.69" cy="211.49" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.17
+class_attendance = 82.30
+passed = true</title></circle><circle cx="436.46" cy="355.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.22
+class_attendance = 49.40
+passed = true</title></circle><circle cx="505.96" cy="342.35" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.62
+class_attendance = 52.50
+passed = true</title></circle><circle cx="475.18" cy="294.04" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7
+class_attendance = 63.50
+passed = true</title></circle><circle cx="279.09" cy="227.73" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.05
+class_attendance = 78.60
+passed = true</title></circle><circle cx="379.86" cy="256.28" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.08
+class_attendance = 72.10
+passed = true</title></circle><circle cx="415.11" cy="158.35" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.79
+class_attendance = 94.40
+passed = true</title></circle><circle cx="385.82" cy="345.86" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.20
+class_attendance = 51.70
+passed = true</title></circle><circle cx="205.61" cy="144.74" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.57
+class_attendance = 97.50
+passed = false</title></circle><circle cx="205.12" cy="175.91" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.56
+class_attendance = 90.40
+passed = false</title></circle><circle cx="172.85" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.91
+class_attendance = 99.40
+passed = false</title></circle><circle cx="140.08" cy="347.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.25
+class_attendance = 51.30
+passed = false</title></circle><circle cx="397.24" cy="279.55" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.43
+class_attendance = 66.80
+passed = false</title></circle><circle cx="144.05" cy="231.69" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.33
+class_attendance = 77.70
+passed = false</title></circle><circle cx="436.95" cy="181.62" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.23
+class_attendance = 89.10
+passed = true</title></circle><circle cx="202.63" cy="370.46" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.51
+class_attendance = 46.10
+passed = false</title></circle><circle cx="296.46" cy="356.40" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.40
+class_attendance = 49.30
+passed = true</title></circle><circle cx="325.75" cy="326.10" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.99
+class_attendance = 56.20
+passed = true</title></circle><circle cx="283.06" cy="309.41" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.13
+class_attendance = 60
+passed = false</title></circle><circle cx="455.82" cy="236.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.61
+class_attendance = 76.50
+passed = true</title></circle><circle cx="475.68" cy="213.68" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.01
+class_attendance = 81.80
+passed = true</title></circle><circle cx="422.06" cy="237.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.93
+class_attendance = 76.40
+passed = true</title></circle><circle cx="139.59" cy="342.35" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.24
+class_attendance = 52.50
+passed = false</title></circle><circle cx="155.47" cy="282.19" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.56
+class_attendance = 66.20
+passed = false</title></circle><circle cx="405.18" cy="146.49" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.59
+class_attendance = 97.10
+passed = true</title></circle><circle cx="471.21" cy="151.32" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.92
+class_attendance = 96
+passed = true</title></circle><circle cx="319.30" cy="353.33" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.86
+class_attendance = 50
+passed = true</title></circle><circle cx="407.66" cy="178.99" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.64
+class_attendance = 89.70
+passed = true</title></circle><circle cx="212.56" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.71
+class_attendance = 99.40
+passed = false</title></circle><circle cx="321.28" cy="274.72" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.90
+class_attendance = 67.90
+passed = true</title></circle><circle cx="480.14" cy="344.99" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.10
+class_attendance = 51.90
+passed = true</title></circle><circle cx="220.01" cy="220.71" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.86
+class_attendance = 80.20
+passed = false</title></circle><circle cx="443.90" cy="184.70" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.37
+class_attendance = 88.40
+passed = true</title></circle><circle cx="162.92" cy="223.34" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.71
+class_attendance = 79.60
+passed = true</title></circle><circle cx="340.64" cy="316.44" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.29
+class_attendance = 58.40
+passed = false</title></circle><circle cx="417.59" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.84
+class_attendance = 99.40
+passed = true</title></circle><circle cx="152.00" cy="141.66" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.49
+class_attendance = 98.20
+passed = false</title></circle><circle cx="411.14" cy="171.08" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.71
+class_attendance = 91.50
+passed = true</title></circle><circle cx="179.80" cy="278.67" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.05
+class_attendance = 67
+passed = false</title></circle><circle cx="392.77" cy="207.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.34
+class_attendance = 83.30
+passed = true</title></circle><circle cx="495.04" cy="196.12" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.40
+class_attendance = 85.80
+passed = true</title></circle><circle cx="361.99" cy="336.20" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.72
+class_attendance = 53.90
+passed = false</title></circle><circle cx="352.56" cy="386.26" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.53
+class_attendance = 42.50
+passed = false</title></circle><circle cx="357.03" cy="243.98" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.62
+class_attendance = 74.90
+passed = true</title></circle><circle cx="175.83" cy="192.60" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.97
+class_attendance = 86.60
+passed = false</title></circle><circle cx="427.52" cy="186.89" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.04
+class_attendance = 87.90
+passed = true</title></circle><circle cx="432.98" cy="269.01" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.15
+class_attendance = 69.20
+passed = false</title></circle><circle cx="501.99" cy="369.14" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.54
+class_attendance = 46.40
+passed = true</title></circle><circle cx="277.10" cy="384.51" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.01
+class_attendance = 42.90
+passed = false</title></circle><circle cx="425.04" cy="207.53" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.99
+class_attendance = 83.20
+passed = true</title></circle><circle cx="470.71" cy="244.42" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.91
+class_attendance = 74.80
+passed = true</title></circle><circle cx="176.82" cy="346.74" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.99
+class_attendance = 51.50
+passed = false</title></circle><circle cx="200.65" cy="202.26" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.47
+class_attendance = 84.40
+passed = false</title></circle><circle cx="211.57" cy="348.94" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.69
+class_attendance = 51
+passed = false</title></circle><circle cx="285.54" cy="350.25" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.18
+class_attendance = 50.70
+passed = false</title></circle><circle cx="368.45" cy="263.30" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.85
+class_attendance = 70.50
+passed = false</title></circle><circle cx="305.89" cy="348.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.59
+class_attendance = 51.20
+passed = false</title></circle><circle cx="476.67" cy="245.30" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.03
+class_attendance = 74.60
+passed = true</title></circle><circle cx="236.89" cy="268.57" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.20
+class_attendance = 69.30
+passed = false</title></circle><circle cx="335.68" cy="146.93" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.19
+class_attendance = 97
+passed = true</title></circle><circle cx="162.42" cy="330.05" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.70
+class_attendance = 55.30
+passed = false</title></circle><circle cx="432.49" cy="145.61" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.14
+class_attendance = 97.30
+passed = true</title></circle><circle cx="360.50" cy="319.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 57.60
+passed = true</title></circle><circle cx="452.84" cy="200.07" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.55
+class_attendance = 84.90
+passed = true</title></circle><circle cx="197.67" cy="168.45" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.41
+class_attendance = 92.10
+passed = true</title></circle><circle cx="320.79" cy="304.58" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.89
+class_attendance = 61.10
+passed = false</title></circle><circle cx="152.99" cy="189.97" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.51
+class_attendance = 87.20
+passed = false</title></circle><circle cx="291.00" cy="308.98" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.29
+class_attendance = 60.10
+passed = false</title></circle><circle cx="441.92" cy="199.19" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.33
+class_attendance = 85.10
+passed = true</title></circle><circle cx="517.87" cy="196.12" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.86
+class_attendance = 85.80
+passed = true</title></circle><circle cx="383.34" cy="384.95" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.15
+class_attendance = 42.80
+passed = false</title></circle><circle cx="382.84" cy="170.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.14
+class_attendance = 91.60
+passed = true</title></circle><circle cx="280.58" cy="186.01" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.08
+class_attendance = 88.10
+passed = true</title></circle><circle cx="374.90" cy="321.71" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.98
+class_attendance = 57.20
+passed = false</title></circle><circle cx="376.39" cy="272.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.01
+class_attendance = 68.50
+passed = true</title></circle><circle cx="391.28" cy="322.59" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.31
+class_attendance = 57
+passed = true</title></circle><circle cx="262.21" cy="233.88" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.71
+class_attendance = 77.20
+passed = true</title></circle><circle cx="357.03" cy="334.45" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.62
+class_attendance = 54.30
+passed = true</title></circle><circle cx="276.11" cy="394.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.99
+class_attendance = 40.60
+passed = false</title></circle><circle cx="261.71" cy="234.32" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.70
+class_attendance = 77.10
+passed = false</title></circle><circle cx="281.57" cy="161.86" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.10
+class_attendance = 93.60
+passed = true</title></circle><circle cx="498.51" cy="204.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.47
+class_attendance = 83.90
+passed = true</title></circle><circle cx="364.97" cy="191.72" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.78
+class_attendance = 86.80
+passed = true</title></circle><circle cx="315.33" cy="371.33" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.78
+class_attendance = 45.90
+passed = false</title></circle><circle cx="360.50" cy="178.55" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.69
+class_attendance = 89.80
+passed = true</title></circle><circle cx="291.00" cy="277.80" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.29
+class_attendance = 67.20
+passed = true</title></circle><circle cx="315.33" cy="373.53" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.78
+class_attendance = 45.40
+passed = false</title></circle><circle cx="410.15" cy="260.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.69
+class_attendance = 71.10
+passed = true</title></circle><circle cx="359.01" cy="170.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.66
+class_attendance = 91.60
+passed = true</title></circle><circle cx="278.59" cy="187.33" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.04
+class_attendance = 87.80
+passed = false</title></circle><circle cx="210.58" cy="149.57" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.67
+class_attendance = 96.40
+passed = false</title></circle><circle cx="265.68" cy="337.52" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.78
+class_attendance = 53.60
+passed = true</title></circle><circle cx="139.09" cy="351.57" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.23
+class_attendance = 50.40
+passed = false</title></circle><circle cx="298.45" cy="145.61" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.44
+class_attendance = 97.30
+passed = true</title></circle><circle cx="187.74" cy="384.95" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.21
+class_attendance = 42.80
+passed = false</title></circle><circle cx="459.79" cy="277.80" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.69
+class_attendance = 67.20
+passed = true</title></circle><circle cx="340.64" cy="378.80" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.29
+class_attendance = 44.20
+passed = true</title></circle><circle cx="411.14" cy="257.60" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.71
+class_attendance = 71.80
+passed = true</title></circle><circle cx="346.60" cy="146.05" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.41
+class_attendance = 97.20
+passed = true</title></circle><circle cx="362.98" cy="361.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.74
+class_attendance = 48.10
+passed = true</title></circle><circle cx="484.12" cy="265.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.18
+class_attendance = 69.90
+passed = true</title></circle><circle cx="245.33" cy="158.79" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.37
+class_attendance = 94.30
+passed = true</title></circle><circle cx="197.67" cy="182.50" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.41
+class_attendance = 88.90
+passed = false</title></circle><circle cx="415.11" cy="211.05" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.79
+class_attendance = 82.40
+passed = true</title></circle><circle cx="417.59" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.84
+class_attendance = 99.40
+passed = true</title></circle><circle cx="488.09" cy="340.59" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.26
+class_attendance = 52.90
+passed = true</title></circle><circle cx="413.62" cy="265.06" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.76
+class_attendance = 70.10
+passed = true</title></circle><circle cx="364.97" cy="303.71" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.78
+class_attendance = 61.30
+passed = true</title></circle><circle cx="439.44" cy="192.60" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.28
+class_attendance = 86.60
+passed = true</title></circle><circle cx="476.67" cy="355.52" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.03
+class_attendance = 49.50
+passed = false</title></circle><circle cx="323.77" cy="223.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.95
+class_attendance = 79.50
+passed = true</title></circle><circle cx="260.22" cy="320.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.67
+class_attendance = 57.50
+passed = false</title></circle><circle cx="419.08" cy="144.30" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.87
+class_attendance = 97.60
+passed = true</title></circle><circle cx="194.20" cy="207.53" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.34
+class_attendance = 83.20
+passed = false</title></circle><circle cx="514.40" cy="193.92" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.79
+class_attendance = 86.30
+passed = true</title></circle><circle cx="375.40" cy="181.62" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.99
+class_attendance = 89.10
+passed = true</title></circle><circle cx="311.85" cy="198.75" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.71
+class_attendance = 85.20
+passed = true</title></circle><circle cx="247.31" cy="287.02" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.41
+class_attendance = 65.10
+passed = false</title></circle><circle cx="296.46" cy="317.32" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.40
+class_attendance = 58.20
+passed = true</title></circle><circle cx="340.15" cy="234.76" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.28
+class_attendance = 77
+passed = true</title></circle><circle cx="358.02" cy="286.14" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.64
+class_attendance = 65.30
+passed = true</title></circle><circle cx="510.43" cy="261.55" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.71
+class_attendance = 70.90
+passed = true</title></circle><circle cx="231.43" cy="173.72" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.09
+class_attendance = 90.90
+passed = false</title></circle><circle cx="365.47" cy="311.61" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.79
+class_attendance = 59.50
+passed = true</title></circle><circle cx="269.16" cy="152.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.85
+class_attendance = 95.70
+passed = true</title></circle><circle cx="429.01" cy="209.29" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.07
+class_attendance = 82.80
+passed = true</title></circle><circle cx="509.93" cy="189.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.70
+class_attendance = 87.40
+passed = true</title></circle><circle cx="195.19" cy="364.75" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.36
+class_attendance = 47.40
+passed = false</title></circle><circle cx="512.91" cy="166.69" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.76
+class_attendance = 92.50
+passed = true</title></circle><circle cx="260.22" cy="158.79" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.67
+class_attendance = 94.30
+passed = true</title></circle><circle cx="131.64" cy="220.71" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 80.20
+passed = false</title></circle><circle cx="188.24" cy="339.72" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.22
+class_attendance = 53.10
+passed = true</title></circle><circle cx="418.59" cy="289.65" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.86
+class_attendance = 64.50
+passed = true</title></circle><circle cx="367.45" cy="182.50" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.83
+class_attendance = 88.90
+passed = true</title></circle><circle cx="486.60" cy="236.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.23
+class_attendance = 76.50
+passed = true</title></circle><circle cx="144.05" cy="150.00" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.33
+class_attendance = 96.30
+passed = false</title></circle><circle cx="176.32" cy="245.74" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.98
+class_attendance = 74.50
+passed = false</title></circle><circle cx="485.61" cy="358.60" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.21
+class_attendance = 48.80
+passed = true</title></circle><circle cx="199.16" cy="337.96" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.44
+class_attendance = 53.50
+passed = false</title></circle><circle cx="163.91" cy="353.33" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.73
+class_attendance = 50
+passed = false</title></circle><circle cx="336.18" cy="253.20" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.20
+class_attendance = 72.80
+passed = true</title></circle><circle cx="399.22" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.47
+class_attendance = 99.40
+passed = true</title></circle><circle cx="398.23" cy="147.37" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.45
+class_attendance = 96.90
+passed = true</title></circle><circle cx="266.18" cy="386.70" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.79
+class_attendance = 42.40
+passed = false</title></circle><circle cx="469.22" cy="156.15" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.88
+class_attendance = 94.90
+passed = true</title></circle><circle cx="216.54" cy="385.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.79
+class_attendance = 42.70
+passed = false</title></circle><circle cx="260.22" cy="231.69" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.67
+class_attendance = 77.70
+passed = false</title></circle><circle cx="500.50" cy="171.96" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.51
+class_attendance = 91.30
+passed = true</title></circle><circle cx="200.15" cy="226.42" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.46
+class_attendance = 78.90
+passed = false</title></circle><circle cx="447.38" cy="245.30" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.44
+class_attendance = 74.60
+passed = true</title></circle><circle cx="147.53" cy="210.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.40
+class_attendance = 82.50
+passed = false</title></circle><circle cx="141.08" cy="379.24" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.27
+class_attendance = 44.10
+passed = false</title></circle><circle cx="322.77" cy="296.68" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.93
+class_attendance = 62.90
+passed = true</title></circle><circle cx="477.66" cy="342.79" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.05
+class_attendance = 52.40
+passed = false</title></circle><circle cx="131.64" cy="368.70" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 46.50
+passed = false</title></circle><circle cx="349.08" cy="294.04" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.46
+class_attendance = 63.50
+passed = true</title></circle><circle cx="315.33" cy="371.33" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.78
+class_attendance = 45.90
+passed = true</title></circle><circle cx="268.16" cy="275.16" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.83
+class_attendance = 67.80
+passed = true</title></circle><circle cx="433.98" cy="269.45" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.17
+class_attendance = 69.10
+passed = true</title></circle><circle cx="330.22" cy="164.06" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.08
+class_attendance = 93.10
+passed = true</title></circle><circle cx="520.36" cy="249.25" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 73.70
+passed = true</title></circle><circle cx="475.68" cy="298.44" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.01
+class_attendance = 62.50
+passed = true</title></circle><circle cx="261.21" cy="374.85" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.69
+class_attendance = 45.10
+passed = false</title></circle><circle cx="429.01" cy="262.43" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.07
+class_attendance = 70.70
+passed = true</title></circle><circle cx="148.03" cy="136.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.41
+class_attendance = 99.40
+passed = false</title></circle><circle cx="507.95" cy="316.00" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.66
+class_attendance = 58.50
+passed = true</title></circle><circle cx="318.31" cy="175.04" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.84
+class_attendance = 90.60
+passed = false</title></circle><circle cx="497.02" cy="241.79" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.44
+class_attendance = 75.40
+passed = true</title></circle><circle cx="216.04" cy="349.38" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.78
+class_attendance = 50.90
+passed = false</title></circle><circle cx="463.27" cy="337.96" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.76
+class_attendance = 53.50
+passed = false</title></circle><circle cx="136.11" cy="358.60" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.17
+class_attendance = 48.80
+passed = false</title></circle><circle cx="141.57" cy="329.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.28
+class_attendance = 55.40
+passed = false</title></circle><circle cx="358.02" cy="381.87" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.64
+class_attendance = 43.50
+passed = false</title></circle><circle cx="319.30" cy="226.86" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.86
+class_attendance = 78.80
+passed = true</title></circle><circle cx="414.61" cy="142.10" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.78
+class_attendance = 98.10
+passed = true</title></circle><circle cx="152.99" cy="288.77" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.51
+class_attendance = 64.70
+passed = false</title></circle><circle cx="291.50" cy="234.76" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.30
+class_attendance = 77
+passed = true</title></circle><circle cx="364.97" cy="168.89" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.78
+class_attendance = 92
+passed = false</title></circle><circle cx="131.64" cy="290.09" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 64.40
+passed = false</title></circle><circle cx="210.08" cy="183.82" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.66
+class_attendance = 88.60
+passed = true</title></circle><circle cx="300.43" cy="228.61" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.48
+class_attendance = 78.40
+passed = false</title></circle><circle cx="178.31" cy="182.94" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.02
+class_attendance = 88.80
+passed = false</title></circle><circle cx="190.22" cy="305.02" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.26
+class_attendance = 61
+passed = false</title></circle><circle cx="514.40" cy="311.17" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.79
+class_attendance = 59.60
+passed = true</title></circle><circle cx="516.38" cy="196.55" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.83
+class_attendance = 85.70
+passed = true</title></circle><circle cx="290.50" cy="157.47" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.28
+class_attendance = 94.60
+passed = true</title></circle><circle cx="389.79" cy="366.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.28
+class_attendance = 46.90
+passed = true</title></circle><circle cx="359.01" cy="182.06" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.66
+class_attendance = 89
+passed = false</title></circle><circle cx="410.64" cy="370.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.70
+class_attendance = 46.10
+passed = true</title></circle><circle cx="226.46" cy="302.83" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.99
+class_attendance = 61.50
+passed = true</title></circle><circle cx="520.36" cy="136.39" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 99.40
+passed = true</title></circle><circle cx="500.00" cy="169.77" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.50
+class_attendance = 91.80
+passed = true</title></circle><circle cx="149.52" cy="355.96" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.44
+class_attendance = 49.40
+passed = false</title></circle><circle cx="196.18" cy="280.87" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.38
+class_attendance = 66.50
+passed = false</title></circle><circle cx="311.85" cy="319.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.71
+class_attendance = 57.60
+passed = true</title></circle><circle cx="457.31" cy="330.49" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.64
+class_attendance = 55.20
+passed = true</title></circle><circle cx="349.58" cy="263.74" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.47
+class_attendance = 70.40
+passed = true</title></circle><circle cx="187.25" cy="321.71" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.20
+class_attendance = 57.20
+passed = true</title></circle><circle cx="452.84" cy="172.40" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.55
+class_attendance = 91.20
+passed = true</title></circle><circle cx="247.81" cy="237.39" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.42
+class_attendance = 76.40
+passed = false</title></circle><circle cx="390.79" cy="222.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.30
+class_attendance = 79.80
+passed = true</title></circle><circle cx="481.14" cy="312.93" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.12
+class_attendance = 59.20
+passed = true</title></circle><circle cx="487.59" cy="343.67" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.25
+class_attendance = 52.20
+passed = true</title></circle><circle cx="264.19" cy="152.64" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.75
+class_attendance = 95.70
+passed = true</title></circle><circle cx="222.49" cy="296.24" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.91
+class_attendance = 63
+passed = false</title></circle><circle cx="216.04" cy="330.05" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.78
+class_attendance = 55.30
+passed = false</title></circle><circle cx="258.73" cy="389.78" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.64
+class_attendance = 41.70
+passed = true</title></circle><circle cx="435.96" cy="338.40" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.21
+class_attendance = 53.40
+passed = true</title></circle><circle cx="326.74" cy="235.64" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.01
+class_attendance = 76.80
+passed = false</title></circle><circle cx="168.88" cy="270.33" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.83
+class_attendance = 68.90
+passed = false</title></circle><circle cx="257.74" cy="152.20" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.62
+class_attendance = 95.80
+passed = true</title></circle><circle cx="349.08" cy="222.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.46
+class_attendance = 79.80
+passed = true</title></circle><circle cx="349.08" cy="347.18" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.46
+class_attendance = 51.40
+passed = false</title></circle><circle cx="397.24" cy="335.32" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.43
+class_attendance = 54.10
+passed = false</title></circle><circle cx="502.98" cy="290.53" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.56
+class_attendance = 64.30
+passed = true</title></circle><circle cx="192.21" cy="392.41" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.30
+class_attendance = 41.10
+passed = false</title></circle><circle cx="151.50" cy="233.88" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.48
+class_attendance = 77.20
+passed = false</title></circle><circle cx="440.93" cy="234.76" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.31
+class_attendance = 77
+passed = true</title></circle><circle cx="513.41" cy="377.48" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.77
+class_attendance = 44.50
+passed = true</title></circle><circle cx="151.01" cy="254.08" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.47
+class_attendance = 72.60
+passed = false</title></circle><circle cx="289.51" cy="365.19" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.26
+class_attendance = 47.30
+passed = false</title></circle><circle cx="233.91" cy="197.43" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.14
+class_attendance = 85.50
+passed = true</title></circle><circle cx="507.45" cy="213.68" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.65
+class_attendance = 81.80
+passed = true</title></circle><circle cx="419.58" cy="195.24" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.88
+class_attendance = 86
+passed = true</title></circle><circle cx="518.37" cy="186.89" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.87
+class_attendance = 87.90
+passed = true</title></circle><circle cx="394.26" cy="194.36" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 5.37
+class_attendance = 86.20
+passed = true</title></circle><circle cx="485.61" cy="370.46" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.21
+class_attendance = 46.10
+passed = true</title></circle><circle cx="520.36" cy="207.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 83.30
+passed = true</title></circle><circle cx="191.71" cy="274.72" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.29
+class_attendance = 67.90
+passed = false</title></circle><circle cx="478.66" cy="301.95" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.07
+class_attendance = 61.70
+passed = true</title></circle><circle cx="247.81" cy="200.51" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.42
+class_attendance = 84.80
+passed = false</title></circle><circle cx="449.37" cy="331.37" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.48
+class_attendance = 55
+passed = true</title></circle><circle cx="487.09" cy="366.94" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.24
+class_attendance = 46.90
+passed = true</title></circle><circle cx="181.78" cy="249.25" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.09
+class_attendance = 73.70
+passed = false</title></circle><circle cx="178.31" cy="233.44" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.02
+class_attendance = 77.30
+passed = false</title></circle><circle cx="491.56" cy="272.09" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.33
+class_attendance = 68.50
+passed = true</title></circle><circle cx="199.16" cy="246.62" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.44
+class_attendance = 74.30
+passed = false</title></circle><circle cx="181.78" cy="317.32" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 1.09
+class_attendance = 58.20
+passed = false</title></circle><circle cx="520.36" cy="262.87" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 7.91
+class_attendance = 70.60
+passed = true</title></circle><circle cx="457.31" cy="294.92" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.64
+class_attendance = 63.30
+passed = true</title></circle><circle cx="290.50" cy="392.85" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.28
+class_attendance = 41
+passed = false</title></circle><circle cx="340.64" cy="391.53" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.29
+class_attendance = 41.30
+passed = true</title></circle><circle cx="434.97" cy="264.18" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.19
+class_attendance = 70.30
+passed = true</title></circle><circle cx="306.39" cy="373.97" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 3.60
+class_attendance = 45.30
+passed = false</title></circle><circle cx="341.14" cy="173.72" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 4.30
+class_attendance = 90.90
+passed = false</title></circle><circle cx="131.64" cy="381.43" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 0.08
+class_attendance = 43.60
+passed = false</title></circle><circle cx="232.42" cy="303.27" r="3.5" fill="#516C4A" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 2.11
+class_attendance = 61.40
+passed = false</title></circle><circle cx="469.22" cy="379.24" r="3.5" fill="#F6E1C0" fill-opacity="0.95" stroke="#15171C" stroke-width="1"><title>study_hours = 6.88
+class_attendance = 44.10
+passed = true</title></circle><rect x="586" y="108" width="12" height="12" rx="2" fill="#516C4A"/><text x="604" y="118" font-family="sans-serif" font-size="14" fill="#8B8F9A">false</text><rect x="586" y="132" width="12" height="12" rx="2" fill="#F6E1C0"/><text x="604" y="142" font-family="sans-serif" font-size="14" fill="#8B8F9A">true</text><text x="326" y="451" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle">study_hours</text><text x="16" y="254.5" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 254.5)">class_attendance</text></svg>

@@ -14,18 +14,19 @@ use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::models::{at_least_zero, first_best};
 use crate::{
     dataset::Dataset,
     error::{OrFatal, warn},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, bad_learned, class_labels, rule,
+        ClassWeight, Classifier, Model, ModelError, bad_learned, class_labels,
         design::{CHUNK, DesignMatrix, col, scores},
         folds::Cv,
-        label_target,
+        label_target, rule,
+        shap::{Explanation, of_lines},
     },
 };
-use crate::models::{at_least_zero, first_best};
 
 /// `C` is a number or `"inf"`: JSON has no infinity, and `C = inf` means no penalty.
 mod c_value {
@@ -51,7 +52,9 @@ mod c_value {
         match C::deserialize(d)? {
             C::Number(c) => Ok(c),
             C::Text(t) if t == "inf" => Ok(f64::INFINITY),
-            C::Text(t) => Err(serde::de::Error::custom(format!("C is a number or \"inf\", not \"{t}\""))),
+            C::Text(t) => Err(serde::de::Error::custom(format!(
+                "C is a number or \"inf\", not \"{t}\""
+            ))),
         }
     }
 }
@@ -66,13 +69,24 @@ struct Params {
     max_iter: usize,
     tol: f64,
     warm_start: bool,
+    /// Left out at its default, so the runs cached before it existed are still found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    class_weight: Option<ClassWeight>,
 }
 
 impl Params {
     /// The rules of every setter, for a search or a loaded file.
     fn check(&self) -> Result<(), ModelError> {
-        rule(self.c > 0.0, "C", self.c, "a number above 0, or f64::INFINITY for no penalty")?;
+        rule(
+            self.c > 0.0,
+            "C",
+            self.c,
+            "a number above 0, or f64::INFINITY for no penalty",
+        )?;
         rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        self.class_weight
+            .as_ref()
+            .map_or(Ok(()), |w| w.check(false))?;
         at_least_zero("tol", self.tol)
     }
 }
@@ -85,6 +99,7 @@ impl Default for Params {
             max_iter: 100,
             tol: 1e-4,
             warm_start: false,
+            class_weight: None,
         }
     }
 }
@@ -124,7 +139,7 @@ struct Learned {
 /// scikit-learn 1.8: `C = inf` is no penalty), `dual` and `intercept_scaling` (liblinear only),
 /// `random_state` (only the sag, saga and liblinear solvers shuffle), `n_jobs` (the threads come
 /// from the Polars pool, `POLARS_MAX_THREADS`), `verbose`. Not yet: `l1_ratio` (an L1 part needs
-/// another solver) and `class_weight` (backlog).
+/// another solver).
 ///
 /// ```
 /// use rusmlai::prelude::*;
@@ -146,6 +161,11 @@ struct Learned {
 ///
 /// let proba = model.predict_proba(&ds); // one column per class
 /// assert_eq!(proba.columns(), ["no", "yes"]);
+///
+/// // A missed "yes" costs three times a missed "no":
+/// let mut careful = LogisticRegression::new().class_weight([("yes", 3.0)]);
+/// careful.fit(&ds, "passed");
+/// assert!(careful.predict_proba(&ds).to_list("yes")[0] > proba.to_list("yes")[0]);
 /// ```
 ///
 /// Python:
@@ -166,6 +186,9 @@ struct Learned {
 ///
 /// proba = model.predict_proba(ds[["hours"]])
 /// assert proba.shape == (10, 2)
+///
+/// careful = LogisticRegression(solver="newton-cholesky", class_weight={"yes": 3.0}).fit(ds[["hours"]], ds["passed"])
+/// assert careful.predict_proba(ds[["hours"]])[0, 1] > proba[0, 1]
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct LogisticRegression {
@@ -237,14 +260,30 @@ impl LogisticRegression {
         self
     }
 
+    /// How much each class counts ([`ClassWeight`]): `"balanced"`, or pairs such as
+    /// `[("yes", 5.0), ("no", 1.0)]`. Default: every row counts once.
+    #[track_caller]
+    pub fn class_weight(mut self, class_weight: impl Into<ClassWeight>) -> Self {
+        self.params.class_weight = Some(class_weight.into().checked(false));
+        self
+    }
+
     /// The linear scores of each row: one column per row of `coef_`.
     /// scikit-learn's `decision_function`, through `try_predict_method(.., "decision_function")`:
     /// the linear score of each class, one column (`classes_[1]`) with two classes. It keeps the
     /// order that the sigmoid rounds away (margins 100 and 200 are both probability 1).
     fn decision_table(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
         let z: Vec<Vec<f64>> = self.decision(dataset)?;
-        let names: &[String] = if z.len() == 1 { &self.classes_[self.classes_.len() - 1..] } else { &self.classes_ };
-        let columns: Vec<Column> = names.iter().zip(z).map(|(class, scores)| Series::new(class.into(), scores).into()).collect();
+        let names: &[String] = if z.len() == 1 {
+            &self.classes_[self.classes_.len() - 1..]
+        } else {
+            &self.classes_
+        };
+        let columns: Vec<Column> = names
+            .iter()
+            .zip(z)
+            .map(|(class, scores)| Series::new(class.into(), scores).into())
+            .collect();
         Ok(dataset.reshaped(DataFrame::new_infer_height(columns)?, |_| false))
     }
 
@@ -259,16 +298,17 @@ impl LogisticRegression {
     }
 }
 
-/// The probability of class 1 at score `z`, and ln(1 + eᶻ), from one exponential and without
-/// overflow.
-pub(crate) fn logistic(z: f64) -> (f64, f64) {
+/// The probability of class 1 at score `z`, and ln(1 + eᶻ) when called (only a loss reads it,
+/// and its `ln_1p` was 9% of a boosting fit), from one exponential and without overflow.
+#[inline]
+pub(crate) fn logistic(z: f64) -> (f64, impl Fn() -> f64) {
     let e: f64 = (-z.abs()).exp();
     let p: f64 = if z >= 0.0 {
         1.0 / (1.0 + e)
     } else {
         e / (1.0 + e)
     };
-    (p, z.max(0.0) + e.ln_1p())
+    (p, move || z.max(0.0) + e.ln_1p())
 }
 
 /// The softmax of `z` into `out`, and ln Σ eᶻ.
@@ -312,8 +352,12 @@ struct Shape {
     outputs: usize,
     width: usize,
     ones: bool,
-    /// The L2 strength on scikit-learn's scale, `1 / (C · rows)`.
+    /// The L2 strength on scikit-learn's scale, `1 / (C · total)`.
     l2: f64,
+    /// The weight of a row of each class (1 without `class_weight`).
+    of_class: Vec<f64>,
+    /// The sum of the rows' weights: the rows, without `class_weight`.
+    total: f64,
 }
 
 impl Shape {
@@ -326,6 +370,7 @@ impl Shape {
     /// rows of `matrix`. Without the Hessian, the loss and gradient are the same to the bit.
     fn evaluate(&self, matrix: &DesignMatrix, theta: &[f64], hessian: bool) -> Point {
         let (m, d, n): (usize, usize, usize) = (self.outputs, self.width, matrix.rows());
+        let weighted: bool = self.of_class.iter().any(|w| *w != 1.0);
         let md: usize = if hessian { m * d } else { 0 };
         let w: MatRef<'_, f64> = MatRef::from_column_major_slice(theta, d, m);
         let y: &[f64] = matrix.y();
@@ -362,13 +407,19 @@ impl Shape {
                 let mut loss: f64 = 0.0;
                 for i in 0..len {
                     let hit: f64 = f64::from(classes[i] == 1.0);
-                    let (p, softplus): (f64, f64) = logistic(z[i]);
+                    let (p, softplus) = logistic(z[i]);
                     // z of ±inf on its own side: inf − inf (or 0 · inf) is no number, and the
                     // loss is −ln p of the right class, 0.
-                    let row: f64 = softplus - hit * z[i];
-                    loss += if row.is_nan() { -(if hit == 1.0 { p } else { 1.0 - p }).ln() } else { row };
+                    let row: f64 = softplus() - hit * z[i];
+                    let row: f64 = if row.is_nan() {
+                        -(if hit == 1.0 { p } else { 1.0 - p }).ln()
+                    } else {
+                        row
+                    };
+                    let w: f64 = self.of_class[usize::from(hit == 1.0)];
+                    loss += w * row;
                     prob[i] = p;
-                    resid[i] = p - hit;
+                    resid[i] = w * (p - hit);
                 }
                 s.loss += loss;
             } else {
@@ -379,10 +430,15 @@ impl Shape {
                         *zk = s.z[(i, k)];
                     }
                     let row: f64 = softmax(&z_row, &mut p_row) - z_row[class];
-                    s.loss += if row.is_nan() { -p_row[class].ln() } else { row }; // inf − inf
+                    let w: f64 = self.of_class[class];
+                    s.loss += w * if row.is_nan() {
+                        -p_row[class].ln()
+                    } else {
+                        row
+                    }; // inf − inf
                     for (k, pk) in p_row.iter().enumerate() {
                         s.prob[(i, k)] = *pk;
-                        s.resid[(i, k)] = pk - f64::from(class == k);
+                        s.resid[(i, k)] = w * (pk - f64::from(class == k));
                     }
                 }
             }
@@ -407,6 +463,11 @@ impl Shape {
                     let same: f64 = f64::from(k == l);
                     for ((h, a), b) in s.weight[..len].iter_mut().zip(pk).zip(pl) {
                         *h = a * (same - b);
+                    }
+                    if weighted {
+                        for (h, class) in s.weight[..len].iter_mut().zip(classes) {
+                            *h *= self.of_class[*class as usize];
+                        }
                     }
                     for j in 0..d {
                         let to: &mut [f64] = &mut s.scaled.col_as_slice_mut(j)[..len];
@@ -439,11 +500,12 @@ impl Shape {
                 }
             }
         }
-        let rows: f64 = n.max(1) as f64;
         let mut point: Point = Point {
-            loss: loss / rows,
-            grad: (0..m * d).map(|t| grad[(t % d, t / d)] / rows).collect(),
-            hess: Mat::from_fn(md, md, |a, b| hess[(a, b)] / rows),
+            loss: loss / self.total,
+            grad: (0..m * d)
+                .map(|t| grad[(t % d, t / d)] / self.total)
+                .collect(),
+            hess: Mat::from_fn(md, md, |a, b| hess[(a, b)] / self.total),
         };
         for (t, &value) in theta.iter().enumerate() {
             if self.penalized(t % d) {
@@ -478,7 +540,9 @@ fn newton(
     for step in 1..=params.max_iter {
         steps = step;
         let minus_g: Mat<f64> = Mat::from_fn(theta.len(), 1, |t, _| -at.grad[t]);
-        let s: Vec<f64> = crate::models::linear::solve_with(at.hess.clone(), &minus_g, 0.0, rows, 0.0, true)?.coef;
+        let s: Vec<f64> =
+            crate::models::linear::solve_with(at.hess.clone(), &minus_g, 0.0, rows, 0.0, true)?
+                .coef;
         let slope: f64 = at.grad.iter().zip(&s).map(|(g, s)| g * s).sum();
         let hs: Vec<f64> = (0..s.len())
             .map(|a| (0..s.len()).map(|b| at.hess[(a, b)] * s[b]).sum())
@@ -493,7 +557,12 @@ fn newton(
         // No descent along s (a Hessian of 0 where every |z| passes 745): scikit-learn leaves
         // Newton for lbfgs there; a zero step would pass Armijo and stall to max_iter.
         if slope >= 0.0 {
-            return Ok((theta, step, losses, at.grad.iter().any(|g| g.abs() > params.tol)));
+            return Ok((
+                theta,
+                step,
+                losses,
+                at.grad.iter().any(|g| g.abs() > params.tol),
+            ));
         }
         let old_l1: f64 = at.grad.iter().map(|g| g.abs()).sum();
         // A small decrement means the next point is likely the answer, and its Hessian is then
@@ -544,17 +613,33 @@ impl Model for LogisticRegression {
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let (classes, codes): (Vec<String>, Series) = label_target(dataset, target)?;
         crate::models::two_classes(&classes, target)?;
-        let matrix: DesignMatrix = DesignMatrix::try_with_target(dataset, target, codes, 0.0)?;
         let p: &Params = &self.params;
+        let (of_class, total): (Vec<f64>, f64) = match &p.class_weight {
+            None => (vec![1.0; classes.len()], dataset.height().max(1) as f64),
+            Some(class_weight) => {
+                let y: Vec<u32> = codes.f64()?.into_no_null_iter().map(|c| c as u32).collect();
+                let of_class: Vec<f64> = class_weight.exact(&classes, &y, None)?;
+                let total: f64 = y.iter().map(|&c| of_class[c as usize]).sum();
+                (of_class, total)
+            }
+        };
+        let matrix: DesignMatrix = DesignMatrix::try_with_target(dataset, target, codes, 0.0)?;
         let features: usize = matrix.names.len();
-        let l2: f64 = 1.0 / (p.c * matrix.rows() as f64);
+        let l2: f64 = 1.0 / (p.c * total);
         // A subnormal C makes it inf, and the loss NaN (in scikit-learn too).
-        rule(l2.is_finite(), "C", p.c, "a C whose 1 / (C × rows) is finite")?;
+        rule(
+            l2.is_finite(),
+            "C",
+            p.c,
+            "a C whose 1 / (C × rows) is finite",
+        )?;
         let shape: Shape = Shape {
             outputs: if classes.len() == 2 { 1 } else { classes.len() },
             width: features + usize::from(p.fit_intercept),
             ones: p.fit_intercept,
             l2,
+            of_class,
+            total,
         };
         let (m, d): (usize, usize) = (shape.outputs, shape.width);
         let warm: bool = p.warm_start
@@ -645,8 +730,29 @@ impl Model for LogisticRegression {
         Ok(())
     }
 
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_classifier(self, dataset, target, scoring)
+    }
+
+    fn try_explain(
+        &self,
+        dataset: &Dataset,
+        background: Option<&Dataset>,
+    ) -> Result<Explanation, ModelError> {
+        let coef: Vec<&[f64]> = self.coef_.iter().map(Vec::as_slice).collect();
+        of_lines(
+            self.name(),
+            &self.feature_names_in_,
+            (&coef, &self.intercept_),
+            &self.classes_,
+            dataset,
+            background,
+        )
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -698,7 +804,10 @@ impl Model for LogisticRegression {
     }
 
     fn forget(&mut self) {
-        *self = Self { params: self.params.clone(), ..Self::default() };
+        *self = Self {
+            params: self.params.clone(),
+            ..Self::default()
+        };
     }
 
     fn loss_curve(&self) -> Option<Vec<f64>> {
@@ -774,6 +883,7 @@ impl Classifier for LogisticRegression {
 /// from 1e-4 to 1e4, numpy's `logspace(-4, 4, n)`) or the values themselves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum Cs {
     /// That many values, from 1e-4 to 1e4.
     Count(usize),
@@ -814,7 +924,15 @@ impl Cs {
             Cs::Count(1) => vec![1e-4],
             Cs::Count(n) => {
                 let step: f64 = 8.0 / (*n - 1) as f64;
-                (0..*n).map(|i| 10f64.powf(if i + 1 == *n { 4.0 } else { i as f64 * step - 4.0 })).collect()
+                (0..*n)
+                    .map(|i| {
+                        10f64.powf(if i + 1 == *n {
+                            4.0
+                        } else {
+                            i as f64 * step - 4.0
+                        })
+                    })
+                    .collect()
             }
         }
     }
@@ -832,6 +950,9 @@ struct CvParams {
     max_iter: usize,
     tol: f64,
     refit: bool,
+    /// Left out at its default, as in `Params`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    class_weight: Option<ClassWeight>,
 }
 
 impl CvParams {
@@ -839,12 +960,22 @@ impl CvParams {
     fn check(&self) -> Result<(), ModelError> {
         let ok: bool = match &self.cs {
             Cs::Count(n) => *n > 0,
-            Cs::Values(values) => !values.is_empty() && values.iter().all(|c| c.is_finite() && *c > 0.0),
+            Cs::Values(values) => {
+                !values.is_empty() && values.iter().all(|c| c.is_finite() && *c > 0.0)
+            }
         };
-        rule(ok, "Cs", format!("{:?}", self.cs), "a count of 1 or more, or finite values above 0")?;
-        self.cv.check()?;
+        rule(
+            ok,
+            "Cs",
+            format!("{:?}", self.cs),
+            "a count of 1 or more, or finite values above 0",
+        )?;
+        self.cv.check_without_groups()?;
         crate::models::search::check_scoring(&self.scoring)?;
         rule(self.max_iter > 0, "max_iter", self.max_iter, "1 or more")?;
+        self.class_weight
+            .as_ref()
+            .map_or(Ok(()), |w| w.check(false))?;
         at_least_zero("tol", self.tol)
     }
 }
@@ -877,7 +1008,7 @@ struct CvLearned {
 /// `dual` and `intercept_scaling` (liblinear only), `random_state` (only the sag, saga and
 /// liblinear solvers shuffle), `n_jobs`, `verbose`, `use_legacy_attributes` (`C_` is one
 /// number and `scores_` one grid, its new attributes). Not yet: `l1_ratios` (an L1 part needs
-/// another solver) and `class_weight`.
+/// another solver).
 ///
 /// ```
 /// use rusmlai::prelude::*;
@@ -958,6 +1089,7 @@ impl LogisticRegressionCV {
                 max_iter: 100,
                 tol: 1e-4,
                 refit: true,
+                class_weight: None,
             },
             Cs_: Vec::new(),
             C_: f64::NAN,
@@ -1018,6 +1150,15 @@ impl LogisticRegressionCV {
         self
     }
 
+    /// How much each class counts in every fit ([`LogisticRegression::class_weight`]).
+    /// `"balanced"` weighs the classes by all the rows, once for every fold, as scikit-learn
+    /// does. The scores of the folds are not weighted.
+    #[track_caller]
+    pub fn class_weight(mut self, class_weight: impl Into<ClassWeight>) -> Self {
+        self.params.class_weight = Some(class_weight.into().checked(false));
+        self
+    }
+
     /// `true` (the default) fits every row at the best `C`; `false` averages the coefficients
     /// of each fold at its own best `C`, and `C_` is the mean of those.
     pub fn refit(mut self, refit: bool) -> Self {
@@ -1049,7 +1190,6 @@ impl LogisticRegressionCV {
 /// One fold's fit at one `C`: its held-out score, Newton steps, coefficients and intercepts.
 type PathPoint = (f64, usize, Vec<Vec<f64>>, Vec<f64>);
 
-
 impl Model for LogisticRegressionCV {
     fn target(&self) -> Option<&str> {
         self.model.target()
@@ -1058,11 +1198,30 @@ impl Model for LogisticRegressionCV {
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let p: &CvParams = &self.params;
         let cs: Vec<f64> = p.cs.values();
-        let (classes, _): (Vec<String>, Series) = label_target(dataset, target)?;
+        let (classes, codes): (Vec<String>, Series) = label_target(dataset, target)?;
         crate::models::two_classes(&classes, target)?;
-        let folds: Vec<(Dataset, Dataset)> = p.cv.datasets(dataset, target, true)?;
+        // One weight per class from all the rows, for every fold and the refit.
+        let class_weight: Option<ClassWeight> = match &p.class_weight {
+            None => None,
+            Some(class_weight) => {
+                let y: Vec<u32> = codes.f64()?.into_no_null_iter().map(|c| c as u32).collect();
+                let of_class: Vec<f64> = class_weight.exact(&classes, &y, None)?;
+                Some(ClassWeight::Weights(
+                    classes.iter().cloned().zip(of_class).collect(),
+                ))
+            }
+        };
+        let folds: Vec<(Dataset, Dataset)> =
+            crate::models::folds::sides(dataset, p.cv.folds(dataset, target, true)?)?;
         let base: LogisticRegression = LogisticRegression {
-            params: Params { c: cs[0], fit_intercept: p.fit_intercept, max_iter: p.max_iter, tol: p.tol, warm_start: true },
+            params: Params {
+                c: cs[0],
+                fit_intercept: p.fit_intercept,
+                max_iter: p.max_iter,
+                tol: p.tol,
+                warm_start: true,
+                class_weight,
+            },
             ..LogisticRegression::default()
         };
         let path = |(train, test): &(Dataset, Dataset)| -> Result<(Vec<PathPoint>, LogisticRegression), ModelError> {
@@ -1083,9 +1242,16 @@ impl Model for LogisticRegressionCV {
             }
             Ok((points, model))
         };
-        let paths: Vec<(Vec<PathPoint>, LogisticRegression)> =
-            THREAD_POOL.install(|| folds.par_iter().map(path).collect::<Result<_, ModelError>>())?;
-        let scores: Vec<Vec<f64>> = paths.iter().map(|(points, _)| points.iter().map(|x| x.0).collect()).collect();
+        let paths: Vec<(Vec<PathPoint>, LogisticRegression)> = THREAD_POOL.install(|| {
+            folds
+                .par_iter()
+                .map(path)
+                .collect::<Result<_, ModelError>>()
+        })?;
+        let scores: Vec<Vec<f64>> = paths
+            .iter()
+            .map(|(points, _)| points.iter().map(|x| x.0).collect())
+            .collect();
         // The mean over the folds of the coefficients at `picks[fold]`.
         let mean_at = |picks: &[usize]| -> (Vec<Vec<f64>>, Vec<f64>) {
             let share: f64 = 1.0 / paths.len() as f64;
@@ -1094,14 +1260,22 @@ impl Model for LogisticRegressionCV {
             let mut intercept: Vec<f64> = vec![0.0; intercept.len()];
             for ((points, _), &pick) in paths.iter().zip(picks) {
                 let (_, _, c, b) = &points[pick];
-                coef.iter_mut().flatten().zip(c.iter().flatten()).for_each(|(a, v)| *a += v * share);
-                intercept.iter_mut().zip(b).for_each(|(a, v)| *a += v * share);
+                coef.iter_mut()
+                    .flatten()
+                    .zip(c.iter().flatten())
+                    .for_each(|(a, v)| *a += v * share);
+                intercept
+                    .iter_mut()
+                    .zip(b)
+                    .for_each(|(a, v)| *a += v * share);
             }
             (coef, intercept)
         };
         let mut model: LogisticRegression = paths[0].1.clone();
         if p.refit {
-            let sums: Vec<f64> = (0..cs.len()).map(|c| scores.iter().map(|fold| fold[c]).sum()).collect();
+            let sums: Vec<f64> = (0..cs.len())
+                .map(|c| scores.iter().map(|fold| fold[c]).sum())
+                .collect();
             let best: usize = first_best(&sums);
             (model.coef_, model.intercept_) = mean_at(&vec![best; paths.len()]);
             model.params.c = cs[best];
@@ -1113,12 +1287,19 @@ impl Model for LogisticRegressionCV {
             let n: f64 = picks.len() as f64;
             let sum: f64 = picks.iter().map(|&i| cs[i]).sum();
             // Two 1e308 add to inf, their mean is 1e308: each over n then.
-            self.C_ = if sum.is_finite() { sum / n } else { picks.iter().map(|&i| cs[i] / n).sum() };
+            self.C_ = if sum.is_finite() {
+                sum / n
+            } else {
+                picks.iter().map(|&i| cs[i] / n).sum()
+            };
             model.params.c = self.C_;
             model.loss_curve_.clear();
         }
         model.params.warm_start = false;
-        self.n_iter_ = paths.iter().map(|(points, _)| points.iter().map(|x| x.1).collect()).collect();
+        self.n_iter_ = paths
+            .iter()
+            .map(|(points, _)| points.iter().map(|x| x.1).collect())
+            .collect();
         (self.Cs_, self.scores_, self.model) = (cs, scores, model);
         Ok(())
     }
@@ -1144,17 +1325,32 @@ impl Model for LogisticRegressionCV {
             || l.n_iter_.len() != l.scores_.len()
             || l.n_iter_.iter().any(|row| row.len() != l.Cs_.len())
         {
-            return Err(bad_learned(format!("{} values of C and a score grid of {} folds", l.Cs_.len(), l.scores_.len())));
+            return Err(bad_learned(format!(
+                "{} values of C and a score grid of {} folds",
+                l.Cs_.len(),
+                l.scores_.len()
+            )));
         }
         // The grid and its choice are values of C: finite and above 0, with a score row per fold.
         let positive = |c: &f64| c.is_finite() && *c > 0.0;
-        if l.Cs_.is_empty() || !l.Cs_.iter().all(positive) || !positive(&l.C_) || l.scores_.is_empty() {
-            return Err(bad_learned(format!("C_ {} of {} values of C and {} folds", l.C_, l.Cs_.len(), l.scores_.len())));
+        if l.Cs_.is_empty()
+            || !l.Cs_.iter().all(positive)
+            || !positive(&l.C_)
+            || l.scores_.is_empty()
+        {
+            return Err(bad_learned(format!(
+                "C_ {} of {} values of C and {} folds",
+                l.C_,
+                l.Cs_.len(),
+                l.scores_.len()
+            )));
         }
-        let mut model: LogisticRegression = LogisticRegression::new().fit_intercept(self.params.fit_intercept);
+        let mut model: LogisticRegression =
+            LogisticRegression::new().fit_intercept(self.params.fit_intercept);
         model.params.c = l.C_;
         model.try_load(l.model, weights, target)?;
-        (self.Cs_, self.C_, self.scores_, self.n_iter_, self.model) = (l.Cs_, l.C_, l.scores_, l.n_iter_, model);
+        (self.Cs_, self.C_, self.scores_, self.n_iter_, self.model) =
+            (l.Cs_, l.C_, l.scores_, l.n_iter_, model);
         Ok(())
     }
 
@@ -1166,9 +1362,26 @@ impl Model for LogisticRegressionCV {
     }
 
     /// `""` is the search's own `scoring`, as scikit-learn's `score` uses it.
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
-        let scoring: &str = if scoring.is_empty() { &self.params.scoring } else { scoring };
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
+        let scoring: &str = if scoring.is_empty() {
+            &self.params.scoring
+        } else {
+            scoring
+        };
         crate::models::evaluate_classifier(self, dataset, target, scoring)
+    }
+
+    fn try_explain(
+        &self,
+        dataset: &Dataset,
+        background: Option<&Dataset>,
+    ) -> Result<Explanation, ModelError> {
+        self.model.try_explain(dataset, background)
     }
 
     fn try_predict_method(&self, dataset: &Dataset, method: &str) -> Result<Dataset, ModelError> {
@@ -1208,14 +1421,18 @@ impl Classifier for LogisticRegressionCV {
 
     fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError> {
         if self.model.target.is_none() {
-            return Err(ModelError::NotFitted { model: "LogisticRegressionCV" });
+            return Err(ModelError::NotFitted {
+                model: "LogisticRegressionCV",
+            });
         }
         self.model.try_predict(dataset)
     }
 
     fn try_predict_proba(&self, dataset: &Dataset) -> Result<Dataset, ModelError> {
         if self.model.target.is_none() {
-            return Err(ModelError::NotFitted { model: "LogisticRegressionCV" });
+            return Err(ModelError::NotFitted {
+                model: "LogisticRegressionCV",
+            });
         }
         self.model.try_predict_proba(dataset)
     }
@@ -1282,10 +1499,18 @@ mod tests {
     #[test]
     fn a_target_named_nan_fits() {
         // scikit-learn fits a target Series named "nan"; its name once clashed with a check's.
-        let ds: Dataset = Dataset::new(df!("x" => [0.0, 1.0, 2.0, 3.0], "nan" => [0.0, 0.0, 1.0, 1.0]).unwrap(), "");
+        let ds: Dataset = Dataset::new(
+            df!("x" => [0.0, 1.0, 2.0, 3.0], "nan" => [0.0, 0.0, 1.0, 1.0]).unwrap(),
+            "",
+        );
         let mut model: LogisticRegression = LogisticRegression::new();
         model.try_fit(&ds, "nan").unwrap();
-        let predicted: Vec<f64> = model.predict(&ds.drop(&["nan"])).f64().unwrap().into_no_null_iter().collect();
+        let predicted: Vec<f64> = model
+            .predict(&ds.drop(&["nan"]))
+            .f64()
+            .unwrap()
+            .into_no_null_iter()
+            .collect();
         assert_eq!(predicted, [0.0, 0.0, 1.0, 1.0]);
     }
 
@@ -1298,6 +1523,130 @@ mod tests {
         assert_eq!(first_best(&[f64::NEG_INFINITY, -1.0]), 1);
         assert_eq!(first_best(&[f64::INFINITY, 1.0]), 0);
         assert_eq!(first_best(&[nan, nan]), 0);
+    }
+
+    /// Weights that don't sum to the rows, so the divisor and the penalty must use their sum
+    /// (`"balanced"` weights always do, and would hide it).
+    #[test]
+    fn class_weight_matches_scikit_learn() {
+        let tight = || LogisticRegression::new().tol(1e-12).max_iter(1000);
+        let pairs: LogisticRegression =
+            fitted(tight().class_weight([("yes", 5.0), ("no", 1.0)]), &binary());
+        assert_fit(
+            &pairs,
+            &[&[1.1494131244340238, -0.05979035812163552]],
+            &[-1.5441568380335782],
+            1e-9,
+        );
+        assert_eq!(pairs.n_iter_, 6);
+        // The same steps at the default tol, where scikit-learn stops early.
+        let early: LogisticRegression = fitted(
+            LogisticRegression::new().class_weight([("yes", 5.0)]),
+            &binary(),
+        );
+        assert_fit(
+            &early,
+            &[&[1.1494126837674845, -0.059790600461430234]],
+            &[-1.5441558738744852],
+            1e-9,
+        );
+        assert_eq!(early.n_iter_, 5);
+
+        let three_pairs: LogisticRegression =
+            fitted(tight().class_weight([("0", 4.0), ("2", 0.5)]), &three());
+        assert_fit(
+            &three_pairs,
+            &[
+                &[-1.109764662363012, -0.06646039216097499],
+                &[0.4188399952450378, -0.5823848817946181],
+                &[0.6909246671179751, 0.6488452739555928],
+            ],
+            &[3.011577550200423, 0.5378720469812972, -3.54944959718172],
+            1e-9,
+        );
+        let balanced: LogisticRegression = fitted(tight().class_weight("balanced"), &three());
+        assert_fit(
+            &balanced,
+            &[
+                &[-0.9610317318618053, -0.062390915192558356],
+                &[0.3051924264749647, -0.6278284484377679],
+                &[0.6558393053868401, 0.6902193636303259],
+            ],
+            &[2.146479862130589, 0.8274712828996256, -2.9739511450302136],
+            1e-9,
+        );
+        // Weights of 1 are no weights, to the bit; a misspelt class is an error.
+        let (ones, none) = (
+            fitted(tight().class_weight([("yes", 1.0)]), &binary()),
+            fitted(tight(), &binary()),
+        );
+        assert_eq!((ones.coef_, ones.intercept_), (none.coef_, none.intercept_));
+        let mut wrong: LogisticRegression = tight().class_weight([("yse", 2.0)]);
+        assert!(matches!(
+            wrong.try_fit(&binary(), "y"),
+            Err(ModelError::UnknownClass { .. })
+        ));
+        assert!(
+            LogisticRegression::new()
+                .params()
+                .get("class_weight")
+                .is_none()
+        );
+    }
+
+    /// scikit-learn weighs `"balanced"` once by all the rows, not by each fold's.
+    #[test]
+    fn class_weight_of_the_cv_matches_scikit_learn() {
+        let n: usize = 60;
+        let x: Vec<f64> = (0..n).map(|i| (i * 37 % 101) as f64 / 10.0).collect();
+        let z: Vec<f64> = (0..n).map(|i| (i * 53 % 17) as f64 / 3.0).collect();
+        let noise = |i: usize| ((i * 7) % 11) as f64 / 2.0 - 2.5;
+        let y: Vec<&str> = (0..n)
+            .map(|i| {
+                if 0.4 * x[i] - 0.5 * z[i] + noise(i) > 0.5 {
+                    "yes"
+                } else {
+                    "no"
+                }
+            })
+            .collect();
+        let ds: Dataset = Dataset::new(df!("x" => x, "z" => z, "y" => y).unwrap(), "");
+        let cases: [(ClassWeight, [f64; 3], [f64; 3]); 2] = [
+            (
+                "balanced".into(),
+                [0.150096403832599, -0.6216459782526702, 1.0969562262530246],
+                [-0.6929938105433765, -0.691815352733872, -0.6789681225901784],
+            ),
+            (
+                [("yes", 3.0)].into(),
+                [0.08185841891722687, -0.6842523234279703, 3.3864046840572923],
+                [
+                    -0.7512823507957479,
+                    -0.7505086591715404,
+                    -0.7453133530239123,
+                ],
+            ),
+        ];
+        for (class_weight, want, scores) in cases {
+            let mut model = LogisticRegressionCV::new()
+                .scoring("neg_log_loss")
+                .tol(1e-10)
+                .class_weight(class_weight);
+            model.fit(&ds, "y");
+            assert!((model.C_ - 0.3593813663804626).abs() < 1e-15);
+            let got: [f64; 3] = [
+                model.coef_()[0][0],
+                model.coef_()[0][1],
+                model.intercept_()[0],
+            ];
+            for (got, want) in got
+                .iter()
+                .zip(want)
+                .chain(model.scores_[0].iter().zip(scores))
+            {
+                assert!((got - want).abs() < 1e-8, "{got} {want}");
+            }
+        }
     }
 
     #[test]
@@ -1502,10 +1851,26 @@ mod tests {
     fn sixty(three: bool) -> Dataset {
         let x: Vec<f64> = (0..60).map(|i| (i * 37 % 101) as f64 / 10.0).collect();
         let z: Vec<f64> = (0..60).map(|i| (i * 53 % 17) as f64 / 3.0).collect();
-        let s: Vec<f64> = (0..60).map(|i| 0.4 * x[i] - 0.5 * z[i] + ((i * 7) % 11) as f64 / 2.0 - 2.5).collect();
+        let s: Vec<f64> = (0..60)
+            .map(|i| 0.4 * x[i] - 0.5 * z[i] + ((i * 7) % 11) as f64 / 2.0 - 2.5)
+            .collect();
         let y: Vec<&str> = match three {
-            false => s.iter().map(|s| if *s > 0.5 { "yes" } else { "no" }).collect(),
-            true => s.iter().map(|s| if *s < -1.0 { "a" } else if *s < 1.5 { "b" } else { "c" }).collect(),
+            false => s
+                .iter()
+                .map(|s| if *s > 0.5 { "yes" } else { "no" })
+                .collect(),
+            true => s
+                .iter()
+                .map(|s| {
+                    if *s < -1.0 {
+                        "a"
+                    } else if *s < 1.5 {
+                        "b"
+                    } else {
+                        "c"
+                    }
+                })
+                .collect(),
         };
         Dataset::new(df!("x" => x, "z" => z, "y" => y).unwrap(), "")
     }
@@ -1533,12 +1898,19 @@ mod tests {
         let mut auc: LogisticRegressionCV = cv().scoring("roc_auc");
         auc.fit(&ds, "y");
         assert_eq!(auc.C_, 0.046_415_888_336_127_774);
-        near(auc.scores_.iter().map(|fold| fold[3]).sum::<f64>() / 5.0, 0.731_25);
+        near(
+            auc.scores_.iter().map(|fold| fold[3]).sum::<f64>() / 5.0,
+            0.731_25,
+        );
 
         let three: Dataset = sixty(true);
-        let mut model: LogisticRegressionCV = cv().Cs([0.1, 1.0, 10.0]).cv(3).scoring("neg_log_loss");
+        let mut model: LogisticRegressionCV =
+            cv().Cs([0.1, 1.0, 10.0]).cv(3).scoring("neg_log_loss");
         model.fit(&three, "y");
-        assert_eq!((model.C_, model.classes_()), (1.0, &["a".to_string(), "b".into(), "c".into()][..]));
+        assert_eq!(
+            (model.C_, model.classes_()),
+            (1.0, &["a".to_string(), "b".into(), "c".into()][..])
+        );
         near(model.coef_()[1][1], 1.194_294_609_843_418_8);
         near(model.intercept_()[0], 3.540_537_000_296_443_4);
         assert_eq!(model.predict_proba(&three).columns(), ["a", "b", "c"]);

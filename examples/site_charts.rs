@@ -9,7 +9,10 @@ use rusmlai::prelude::*;
 use rusmlai::steps;
 
 const TRAIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/s6e1/train.csv");
-const STUDENTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/data/students.csv");
+const STUDENTS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/data/students.csv"
+);
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/site/img/charts");
 
 fn countplot_simple(ds: &Dataset) -> Figure {
@@ -43,7 +46,7 @@ fn bar_full(ds: &Dataset) -> Figure {
         .title("Mean score by course and exam difficulty")
         .subtitle("S6E1 training set")
         .hue_order(&["easy", "moderate", "hard"])
-        .palette("greens")
+        .palette("rusmlai")
         .ylim(40.0, 75.0)
         .hline(62.51, "overall mean")
     // site:end
@@ -139,7 +142,11 @@ fn violinplot_full(ds: &Dataset) -> Figure {
     ds.violinplot("exam_difficulty", "exam_score", "")
         .title("Score shapes by exam difficulty")
         .order(&["easy", "moderate", "hard"])
-        .color_map(&[("easy", "#D7B5CF"), ("moderate", "#B783AB"), ("hard", "#955A89")])
+        .color_map(&[
+            ("easy", "#D7B5CF"),
+            ("moderate", "#B783AB"),
+            ("hard", "#955A89"),
+        ])
         .ylim(0.0, 100.0)
     // site:end
 }
@@ -173,7 +180,7 @@ fn missing_full(students: &Dataset) -> Figure {
         .missing()
         .title("Empty cells per column")
         .horizontal()
-        .color("#E76F51")
+        .color("#BB3402")
     // site:end
 }
 
@@ -203,7 +210,7 @@ fn scatter_full(ds: &Dataset) -> Figure {
     ds.scatter("study_hours", "exam_score", "exam_difficulty")
         .title("Study hours against score")
         .hue_order(&["easy", "moderate", "hard"])
-        .palette("greens")
+        .palette("rusmlai")
         .sample(4000)
         .hline(62.51, "mean score")
         .vline(4.0, "4 hours")
@@ -221,7 +228,7 @@ fn regplot_full(ds: &Dataset) -> Figure {
     ds.regplot("class_attendance", "exam_score", "")
         .title("Attendance pays off")
         .sample(4000)
-        .color("#5BC0EB")
+        .color("#3AAADB")
         .xlim(40.0, 100.0)
         .ylim(0.0, 100.0)
     // site:end
@@ -270,10 +277,16 @@ fn corrplot_simple(ds: &Dataset) -> Figure {
 
 fn corrplot_full(ds: &Dataset) -> Figure {
     // site:start
-    ds.select(&["age", "study_hours", "class_attendance", "sleep_hours", "exam_score"])
-        .corrplot()
-        .title("What correlates with the score")
-        .cmap("coolwarm")
+    ds.select(&[
+        "age",
+        "study_hours",
+        "class_attendance",
+        "sleep_hours",
+        "exam_score",
+    ])
+    .corrplot()
+    .title("What correlates with the score")
+    .cmap("coolwarm")
     // site:end
 }
 
@@ -285,10 +298,18 @@ fn pairplot_simple(ds: &Dataset) -> Figure {
 
 fn pairplot_full(ds: &Dataset) -> Figure {
     // site:start
-    ds.pairplot(&["study_hours", "class_attendance", "sleep_hours", "exam_score"], "exam_difficulty")
-        .title("Four columns, two by two")
-        .hue_order(&["easy", "moderate", "hard"])
-        .palette("greens")
+    ds.pairplot(
+        &[
+            "study_hours",
+            "class_attendance",
+            "sleep_hours",
+            "exam_score",
+        ],
+        "exam_difficulty",
+    )
+    .title("Four columns, two by two")
+    .hue_order(&["easy", "moderate", "hard"])
+    .palette("rusmlai")
     // site:end
 }
 
@@ -302,7 +323,7 @@ fn qqplot_full(ds: &Dataset) -> Figure {
     // site:start
     ds.qqplot("exam_score")
         .title("Are exam scores normal?")
-        .color("#FF9F1C")
+        .color("#BD710F")
         .theme("light")
     // site:end
 }
@@ -310,7 +331,7 @@ fn qqplot_full(ds: &Dataset) -> Figure {
 fn main() {
     std::fs::create_dir_all(OUT).unwrap();
     // site:start palette
-    set_palette("greens"); // one hue, in shades, for every chart that names no colors
+    set_palette("rusmlai"); // the default
     // site:end palette
     let ds: Dataset = read_csv(TRAIN);
     let students: Dataset = read_csv(STUDENTS);
@@ -358,10 +379,22 @@ fn main() {
     let rows: Dataset = ds.drop(&["id"]).sample(20_000, 42);
     let prep = || {
         ColumnTransformer::new()
-            .add("num", &["age", "study_hours", "class_attendance", "sleep_hours"], steps![StandardScaler::new()])
+            .add(
+                "num",
+                &["age", "study_hours", "class_attendance", "sleep_hours"],
+                steps![StandardScaler::new()],
+            )
             .add(
                 "cat",
-                &["gender", "course", "internet_access", "sleep_quality", "study_method", "facility_rating", "exam_difficulty"],
+                &[
+                    "gender",
+                    "course",
+                    "internet_access",
+                    "sleep_quality",
+                    "study_method",
+                    "facility_rating",
+                    "exam_difficulty",
+                ],
                 steps![OneHotEncoder::new()],
             )
     };
@@ -399,7 +432,7 @@ fn main() {
         // site:start
         RocCurveDisplay::from_estimator(&clf, &test, "passed", "true")
             .title("ROC curve of LogisticRegression")
-            .color("#06D6A0")
+            .color("#069BD2")
             .theme("light")
         // site:end
     });
@@ -412,7 +445,7 @@ fn main() {
         // site:start
         PrecisionRecallDisplay::from_estimator(&clf, &test, "passed", "true")
             .title("Precision against recall")
-            .color("#FF9F1C")
+            .color("#D79B3F")
         // site:end
     });
     save("prediction_error-simple", {
@@ -425,7 +458,7 @@ fn main() {
         PredictionErrorDisplay::from_estimator(&reg, &test_r, "exam_score", "actual_vs_predicted")
             .title("Actual against predicted score")
             .sample(2000)
-            .color("#7EB6FF")
+            .color("#3AAADB")
         // site:end
     });
     save("calibration-simple", {

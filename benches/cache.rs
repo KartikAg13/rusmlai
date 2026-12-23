@@ -42,6 +42,7 @@ fn files(c: &mut Criterion) {
     let dto: DatasetCacheDTO = DatasetCacheDTO::new(fingerprint, &meta.dataset_cache.columns);
 
     let mut g = c.benchmark_group("cache");
+    g.sample_size(75);
     g.bench_function("file_fingerprint", |b| {
         b.iter(|| black_box(file_fingerprint(&csv).unwrap()))
     });
@@ -86,6 +87,7 @@ fn plot(c: &mut Criterion) {
     meta.plot(spec(0), || Ok::<_, ()>(cached.clone())).unwrap();
 
     let mut g = c.benchmark_group("plot");
+    g.sample_size(75);
     // Lookup only: read lock + clone of the stored result.
     g.bench_function("hit", |b| {
         b.iter(|| black_box(meta.plot(spec(0), || Ok::<_, ()>(cached.clone())).unwrap()))

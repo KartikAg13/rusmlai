@@ -23,6 +23,8 @@ pub mod column_transformer;
 pub mod encoder;
 pub mod error;
 pub mod imputer;
+pub mod pca;
+pub mod sampler;
 pub mod scaler;
 pub mod target_encoder;
 
@@ -31,6 +33,8 @@ pub use column_transformer::ColumnTransformer;
 pub use encoder::{CountEncoder, LabelEncoder, OneHotEncoder, OrdinalEncoder};
 pub use error::PreprocessError;
 pub use imputer::SimpleImputer;
+pub use pca::{NComponents, PCA};
+pub use sampler::{RandomOverSampler, RandomUnderSampler, Sampler, SamplingStrategy};
 pub use scaler::{MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler};
 pub use target_encoder::TargetEncoder;
 
@@ -38,7 +42,10 @@ pub use target_encoder::TargetEncoder;
 pub type Exprs = IndexMap<String, Expr>;
 
 /// [`PreprocessError::Empty`] for a dataset with no rows, which a `fit` can learn nothing from.
-pub(crate) fn not_empty(dataset: &Dataset, transformer: &'static str) -> Result<(), PreprocessError> {
+pub(crate) fn not_empty(
+    dataset: &Dataset,
+    transformer: &'static str,
+) -> Result<(), PreprocessError> {
     match dataset.height() {
         0 => Err(PreprocessError::Empty { transformer }),
         _ => Ok(()),
@@ -59,22 +66,34 @@ pub(crate) fn finite(dataset: &Dataset, transformer: &'static str) -> Result<(),
             unstated.push(column);
         }
     }
-    let checks: Vec<Expr> = (unstated.iter().enumerate()).map(|(i, c)| col(c).is_infinite().any(true).alias(format!("{i}"))).collect();
+    let checks: Vec<Expr> = (unstated.iter().enumerate())
+        .map(|(i, c)| col(c).is_infinite().any(true).alias(format!("{i}")))
+        .collect();
     let any: DataFrame = match checks.is_empty() {
         true => DataFrame::empty(),
-        false => dataset.dataframe().clone().lazy().select(checks).collect()?,
+        false => dataset
+            .dataframe()
+            .clone()
+            .lazy()
+            .select(checks)
+            .collect()?,
     };
     for column in dataset.columns() {
         if dataset.try_column_info(&column)?.dtype.is_float() {
             let infinite: bool = match unstated.iter().position(|c| *c == column) {
-                Some(i) => any.columns()[i].bool().is_ok_and(|b| b.get(0) == Some(true)),
+                Some(i) => any.columns()[i]
+                    .bool()
+                    .is_ok_and(|b| b.get(0) == Some(true)),
                 None => {
                     let stats = dataset.try_numeric_stats(&column)?;
                     stats.min.is_infinite() || stats.max.is_infinite()
                 }
             };
             if infinite {
-                return Err(PreprocessError::Infinite { transformer, column });
+                return Err(PreprocessError::Infinite {
+                    transformer,
+                    column,
+                });
             }
         }
     }
@@ -83,16 +102,26 @@ pub(crate) fn finite(dataset: &Dataset, transformer: &'static str) -> Result<(),
 
 /// [`finite`], and a text column that holds "inf": a number transformer reads text as numbers,
 /// as scikit-learn does, so "inf" is infinity there (an encoder's "inf" is a category).
-pub(crate) fn numbers_finite(dataset: &Dataset, transformer: &'static str) -> Result<(), PreprocessError> {
+pub(crate) fn numbers_finite(
+    dataset: &Dataset,
+    transformer: &'static str,
+) -> Result<(), PreprocessError> {
     finite(dataset, transformer)?;
-    let texts: Vec<String> = (dataset.dataframe().columns().iter()).filter(|c| c.dtype().is_string()).map(|c| c.name().to_string()).collect();
+    let texts: Vec<String> = (dataset.dataframe().columns().iter())
+        .filter(|c| c.dtype().is_string())
+        .map(|c| c.name().to_string())
+        .collect();
     infinite_in(dataset, texts, transformer)
 }
 
 /// [`PreprocessError::Infinite`] for the first of `columns` (float, or text read as numbers)
 /// that holds ±inf, in one pass; and text that is no number ("bad"), which the cast would
 /// make a silent null: `ColumnNotNumeric` (scikit-learn: "could not convert string to float").
-fn infinite_in(dataset: &Dataset, columns: Vec<String>, transformer: &'static str) -> Result<(), PreprocessError> {
+fn infinite_in(
+    dataset: &Dataset,
+    columns: Vec<String>,
+    transformer: &'static str,
+) -> Result<(), PreprocessError> {
     if columns.is_empty() {
         return Ok(());
     }
@@ -100,20 +129,44 @@ fn infinite_in(dataset: &Dataset, columns: Vec<String>, transformer: &'static st
         .flat_map(|(i, c)| {
             let number: Expr = col(c).cast(DataType::Float64);
             [
-                number.clone().is_infinite().any(true).alias(format!("{i}:inf")),
-                number.is_null().and(col(c).is_not_null()).any(true).alias(format!("{i}:word")),
+                number
+                    .clone()
+                    .is_infinite()
+                    .any(true)
+                    .alias(format!("{i}:inf")),
+                number
+                    .is_null()
+                    .and(col(c).is_not_null())
+                    .any(true)
+                    .alias(format!("{i}:word")),
             ]
         })
         .collect();
-    let any: DataFrame = dataset.dataframe().clone().lazy().select(checks).collect()?;
-    let hit = |k: usize| any.columns()[k].bool().is_ok_and(|b| b.get(0) == Some(true));
+    let any: DataFrame = dataset
+        .dataframe()
+        .clone()
+        .lazy()
+        .select(checks)
+        .collect()?;
+    let hit = |k: usize| {
+        any.columns()[k]
+            .bool()
+            .is_ok_and(|b| b.get(0) == Some(true))
+    };
     for (i, column) in columns.into_iter().enumerate() {
         if hit(2 * i) {
-            return Err(PreprocessError::Infinite { transformer, column });
+            return Err(PreprocessError::Infinite {
+                transformer,
+                column,
+            });
         }
         if hit(2 * i + 1) {
             let actual_dtype: String = "text that is no number".into();
-            return Err(crate::dataset::error::DatasetError::ColumnNotNumeric { column, actual_dtype }.into());
+            return Err(crate::dataset::error::DatasetError::ColumnNotNumeric {
+                column,
+                actual_dtype,
+            }
+            .into());
         }
     }
     Ok(())
@@ -123,7 +176,9 @@ fn infinite_in(dataset: &Dataset, columns: Vec<String>, transformer: &'static st
 pub(crate) fn all_fitted(dataset: &Dataset, fitted: &[String]) -> Result<(), PreprocessError> {
     let have: Vec<String> = dataset.columns();
     match fitted.iter().find(|c| !have.contains(c)) {
-        Some(column) => Err(PreprocessError::MissingColumn { column: column.clone() }),
+        Some(column) => Err(PreprocessError::MissingColumn {
+            column: column.clone(),
+        }),
         None => Ok(()),
     }
 }
@@ -133,7 +188,12 @@ pub(crate) fn all_fitted(dataset: &Dataset, fitted: &[String]) -> Result<(), Pre
 /// stats (a transform's input often has none yet). A column that passes through unchanged or
 /// that no output reads may hold ±inf, as scikit-learn's `ColumnTransformer` lets its
 /// remainder hold it.
-pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'static str, numbers: bool) -> Result<(), PreprocessError> {
+pub(crate) fn no_infinity(
+    dataset: &Dataset,
+    outputs: &Exprs,
+    transformer: &'static str,
+    numbers: bool,
+) -> Result<(), PreprocessError> {
     let read: HashSet<&str> = (outputs.iter())
         .filter(|(name, expr)| **expr != col(name.as_str()))
         .flat_map(|(_, expr)| expr.into_iter())
@@ -143,7 +203,10 @@ pub(crate) fn no_infinity(dataset: &Dataset, outputs: &Exprs, transformer: &'sta
         })
         .collect();
     let read: Vec<String> = (dataset.dataframe().columns().iter())
-        .filter(|c| (c.dtype().is_float() || (numbers && c.dtype().is_string())) && read.contains(c.name().as_str()))
+        .filter(|c| {
+            (c.dtype().is_float() || (numbers && c.dtype().is_string()))
+                && read.contains(c.name().as_str())
+        })
         .map(|c| c.name().to_string())
         .collect();
     infinite_in(dataset, read, transformer)
@@ -222,7 +285,11 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// let error = prep.try_fit_with_target(&ds.select(&["c"]), &y).unwrap_err();
     /// assert!(matches!(error, PreprocessError::Step(_)));
     /// ```
-    fn try_fit_with_target(&mut self, dataset: &Dataset, y: &Series) -> Result<Option<Dataset>, PreprocessError> {
+    fn try_fit_with_target(
+        &mut self,
+        dataset: &Dataset,
+        y: &Series,
+    ) -> Result<Option<Dataset>, PreprocessError> {
         let _ = y;
         self.try_fit(dataset)?;
         Ok(None)
@@ -256,7 +323,10 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
     /// assert!(matches!(&error, PreprocessError::MissingColumn { column } if column == "x"));
     /// ```
     fn try_transform(&self, dataset: &Dataset) -> Result<Dataset, PreprocessError> {
-        let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
+        let name: &'static str = std::any::type_name::<Self>()
+            .rsplit("::")
+            .next()
+            .unwrap_or("Transform");
         all_fitted(dataset, &self.fitted_columns())?;
         let outputs: Exprs = self.exprs(&identity(dataset))?;
         no_infinity(dataset, &outputs, name, self.reads_numbers())?;
@@ -270,6 +340,14 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
         false
     }
 
+    /// Whether the fit reads a column's whole stats (the median and quartiles, the category
+    /// counts). [`ColumnTransformer`] then computes the missing ones in one pass first; a fit
+    /// that reads less computes only that. `true` costs time, a wrong `false` one pass per column.
+    #[doc(hidden)]
+    fn reads_stats(&self) -> bool {
+        true
+    }
+
     /// The checks `try_transform` makes on the input `columns` of `dataset`, for a
     /// [`ColumnTransformer`], which calls only `exprs`: text "inf" for a step that reads
     /// numbers. A step with checks of its own (`SimpleImputer`'s NaN) adds them.
@@ -278,7 +356,10 @@ pub trait Transform: Debug + CloneTransform + SaveTransform + Send + Sync {
         if !self.reads_numbers() {
             return Ok(());
         }
-        let name: &'static str = std::any::type_name::<Self>().rsplit("::").next().unwrap_or("Transform");
+        let name: &'static str = std::any::type_name::<Self>()
+            .rsplit("::")
+            .next()
+            .unwrap_or("Transform");
         let texts: Vec<String> = (columns.iter())
             .filter(|c| dataset.column(c).is_ok_and(|c| c.dtype().is_string()))
             .cloned()
@@ -388,9 +469,14 @@ impl<T: Transform + serde::Serialize + 'static> SaveTransform for T {
 }
 
 /// The step of type `kind` from its saved `state`.
-fn restore_transform(kind: &str, state: serde_json::Value) -> Result<Box<dyn Transform>, serde_json::Error> {
+fn restore_transform(
+    kind: &str,
+    state: serde_json::Value,
+) -> Result<Box<dyn Transform>, serde_json::Error> {
     use serde::de::Error;
-    fn boxed<T: Transform + serde::de::DeserializeOwned + 'static>(state: serde_json::Value) -> Result<Box<dyn Transform>, serde_json::Error> {
+    fn boxed<T: Transform + serde::de::DeserializeOwned + 'static>(
+        state: serde_json::Value,
+    ) -> Result<Box<dyn Transform>, serde_json::Error> {
         Ok(Box::new(serde_json::from_value::<T>(state)?))
     }
     match kind {
@@ -406,8 +492,11 @@ fn restore_transform(kind: &str, state: serde_json::Value) -> Result<Box<dyn Tra
         "TargetEncoder" => boxed::<TargetEncoder>(state),
         "KBinsDiscretizer" => boxed::<KBinsDiscretizer>(state),
         "QuantileTransformer" => boxed::<QuantileTransformer>(state),
+        "PCA" => boxed::<PCA>(state),
         "ColumnTransformer" => boxed::<ColumnTransformer>(state),
-        other => Err(serde_json::Error::custom(format!("'{other}' is not a step rusmlai can load"))),
+        other => Err(serde_json::Error::custom(format!(
+            "'{other}' is not a step rusmlai can load"
+        ))),
     }
 }
 
@@ -437,7 +526,10 @@ impl<'de> serde::Deserialize<'de> for Box<dyn Transform> {
 /// Runs `fit` on `this`, and puts `this` back as it was when it fails: a refit that refuses
 /// its data partway keeps the last fit whole, not one column's new categories beside the
 /// next one's old ones.
-pub(crate) fn all_or_nothing<T: Clone, R, E>(this: &mut T, fit: impl FnOnce(&mut T) -> Result<R, E>) -> Result<R, E> {
+pub(crate) fn all_or_nothing<T: Clone, R, E>(
+    this: &mut T,
+    fit: impl FnOnce(&mut T) -> Result<R, E>,
+) -> Result<R, E> {
     let before: T = this.clone();
     let done: Result<R, E> = fit(this);
     if done.is_err() {
@@ -473,23 +565,35 @@ pub(crate) mod literal {
     fn to(expr: &Expr) -> Literal {
         // A cast literal keeps its type: a null of a type (an all-null text column's fill), and
         // a 0 of the column's own type (a u64 column's), which came back as null.
-        if let Expr::Cast { expr: inner, dtype, .. } = expr
+        if let Expr::Cast {
+            expr: inner, dtype, ..
+        } = expr
             && let Expr::Literal(v) = inner.as_ref()
             && let Some(dtype) = dtype.as_literal()
         {
             let value: AnyValue = v.to_any_value().unwrap_or(AnyValue::Null);
-            let value: AnyValue = if value == AnyValue::Null { value } else { value.strict_cast(dtype).unwrap_or(AnyValue::Null) };
+            let value: AnyValue = if value == AnyValue::Null {
+                value
+            } else {
+                value.strict_cast(dtype).unwrap_or(AnyValue::Null)
+            };
             return Literal::Scalar(Scalar::new(dtype.clone(), value.into_static()));
         }
-        let Expr::Literal(v) = expr else { return Literal::Null };
+        let Expr::Literal(v) = expr else {
+            return Literal::Null;
+        };
         // A typed null that came back as a `Scalar` stays typed on its second trip.
         let dtype: polars::prelude::DataType = v.get_datatype();
-        if matches!(v.to_any_value(), Some(AnyValue::Null)) && !dtype.is_null() && !dtype.is_unknown() {
+        if matches!(v.to_any_value(), Some(AnyValue::Null))
+            && !dtype.is_null()
+            && !dtype.is_unknown()
+        {
             return Literal::Scalar(Scalar::new(dtype, AnyValue::Null));
         }
         match v.to_any_value() {
             Some(a) if a.extract::<f64>().is_some_and(f64::is_nan) => Literal::Nan,
-            Some(a) if a.extract::<f64>().is_some_and(f64::is_infinite) => match a.extract::<f64>() {
+            Some(a) if a.extract::<f64>().is_some_and(f64::is_infinite) => match a.extract::<f64>()
+            {
                 Some(x) if x > 0.0 => Literal::Inf,
                 _ => Literal::NegInf,
             },
@@ -522,18 +626,31 @@ pub(crate) mod literal {
         pub(crate) fn serialize<S: Serializer>(v: &Option<Expr>, s: S) -> Result<S::Ok, S::Error> {
             v.as_ref().map(to).serialize(s)
         }
-        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Expr>, D::Error> {
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            d: D,
+        ) -> Result<Option<Expr>, D::Error> {
             Ok(Option::<Literal>::deserialize(d)?.map(from))
         }
     }
 
     pub(crate) mod map {
         use super::*;
-        pub(crate) fn serialize<S: Serializer>(v: &IndexMap<String, Expr>, s: S) -> Result<S::Ok, S::Error> {
-            v.iter().map(|(k, e)| (k.clone(), to(e))).collect::<IndexMap<String, Literal>>().serialize(s)
+        pub(crate) fn serialize<S: Serializer>(
+            v: &IndexMap<String, Expr>,
+            s: S,
+        ) -> Result<S::Ok, S::Error> {
+            v.iter()
+                .map(|(k, e)| (k.clone(), to(e)))
+                .collect::<IndexMap<String, Literal>>()
+                .serialize(s)
         }
-        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<IndexMap<String, Expr>, D::Error> {
-            Ok(IndexMap::<String, Literal>::deserialize(d)?.into_iter().map(|(k, l)| (k, from(l))).collect())
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            d: D,
+        ) -> Result<IndexMap<String, Expr>, D::Error> {
+            Ok(IndexMap::<String, Literal>::deserialize(d)?
+                .into_iter()
+                .map(|(k, l)| (k, from(l)))
+                .collect())
         }
     }
 }

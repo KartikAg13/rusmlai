@@ -1,11 +1,12 @@
 """scikit-learn's and pandas' side of `benches/extras.rs`: python3 bench-python/extras.py [repeats]
 
 Like for like: the same rows, columns, settings and calls as the Rust bench. Each timing is the
-median of `repeats` runs (3 by default) after one warm-up run, on one thread
+median of `repeats` runs (10 by default) after one warm-up run, on one thread
 (`threadpool_limits(1)`, `n_jobs=1`) and on all cores (`n_jobs=-1`). Where scikit-learn has no
 `n_jobs` (metrics, splitters, encoders), both columns are the same code; only BLAS threads differ.
 """
 
+import os
 import sys
 
 import numpy as np
@@ -55,15 +56,13 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.utils.class_weight import compute_sample_weight
 from threadpoolctl import threadpool_limits
 
-from common import pr_display, roc_display
-from models import NUMERIC, ROOT, TEXT
-from trees import median_ms
+from common import NUMERIC, ROOT, TEXT, median_ms, pr_display, roc_display, wanted
 
 HEART = "Heart Disease"
 
 
 def main() -> None:
-    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     s6e1: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv").drop(columns=["id"])
     s6e2: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e2/train.csv").drop(columns=["id"])
     x2: np.ndarray = StandardScaler().fit_transform(s6e2.drop(columns=[HEART]).to_numpy(dtype=np.float64))
@@ -187,10 +186,10 @@ def main() -> None:
     print(f"median of {repeats} runs", file=sys.stderr)
     print(f"{'bench':<44} {'1 thread':>10} {'all cores':>10}", file=sys.stderr)
     for name, work in works.items():
-        if filters and not any(pattern in name for pattern in filters):
+        if not wanted(name) or filters and not any(pattern in name for pattern in filters):
             continue
         with threadpool_limits(limits=1):
-            one: float = median_ms(lambda: work(1), repeats)
+            one: float = float("nan") if os.environ.get("QUICK") else median_ms(lambda: work(1), repeats)
         many: float = median_ms(lambda: work(-1), repeats)
         print(f"{name:<44} {one:>8.1f}ms {many:>8.1f}ms", file=sys.stderr)
 

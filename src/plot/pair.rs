@@ -4,16 +4,16 @@ use polars::prelude::DataFrame;
 
 use crate::{
     dataset::Dataset,
-    metadata::dataset::role::ColumnRole,
     display::{Figure, escape},
     error::OrFatal,
+    metadata::dataset::role::ColumnRole,
     plot::{
         chart::{Body, Texts},
         density::{self, halo_path},
         error::PlotError,
         f64s, labels, optional, sample, slots,
         style::{Legend, Style, Theme},
-        svg::{self, HEIGHT, Tick, WIDTH, extent, legend_at, ordered},
+        svg::{self, HEIGHT, SMALL, TEXT, Tick, WIDTH, extent, legend_at, ordered},
         thin,
     },
 };
@@ -127,10 +127,14 @@ impl Dataset {
         let numeric: Vec<String> = if columns.is_empty() {
             // The missing stats in one parallel pass, not one column at a time below (an error
             // leaves each column to its own call, as before).
-            let _ = self.try_fill_stats();
-            let is_numeric = |c: &String| self.try_numeric_stats(c).is_ok();
+            let _ = self.try_fill_numeric_stats();
+            let is_numeric =
+                |c: &String| self.is_number_column(c) && self.try_numeric_stats(c).is_ok();
             // An id against every other column draws noise.
-            let identifier = |c: &String| self.try_role(c).is_ok_and(|role| role == ColumnRole::Identifier);
+            let identifier = |c: &String| {
+                self.try_role(c)
+                    .is_ok_and(|role| role == ColumnRole::Identifier)
+            };
             self.columns()
                 .into_iter()
                 .filter(|c| is_numeric(c) && !identifier(c) && Some(c) != hue.as_ref())
@@ -146,7 +150,7 @@ impl Dataset {
             named
         };
         if numeric.is_empty() {
-            return Err(PlotError::EmptyResult("the numeric columns".to_string()));
+            return Err(PlotError::EmptyResult(String::new()));
         }
         let all: usize = numeric.len();
         let picked: Vec<String> = numeric
@@ -253,13 +257,13 @@ pub(crate) fn render_pair(
                 .join(",  ")
         }
     };
-    let (left, top): (f64, f64) = (72.0, if subtitle.is_empty() { 92.0 } else { 110.0 });
+    let (left, top): (f64, f64) = (svg::LEFT, if subtitle.is_empty() { 92.0 } else { 110.0 });
     let right: f64 = if at == Legend::Right {
         svg::legend_width(&items)
     } else {
         24.0
     };
-    let bottom: f64 = 58.0;
+    let bottom: f64 = 62.0;
     let panel: f64 = ((card_w - left - right) / k as f64)
         .min((card_h - top - bottom) / k as f64)
         .max(MIN_PANEL);
@@ -355,14 +359,14 @@ pub(crate) fn render_pair(
         let step: f64 = svg::nice_step(ranges[c].1 - ranges[c].0, 3);
         for t in svg::nice_ticks(ranges[c].0, ranges[c].1, 3) {
             out.push_str(&format!(
-                r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="11" fill="{}" text-anchor="middle">{}</text>"##,
+                r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="{SMALL}" fill="{}" text-anchor="middle">{}</text>"##,
                 px(c, t),
-                base + 10.0,
+                base + 13.0,
                 theme.tick,
                 svg::format_tick(t, step)
             ));
             out.push_str(&format!(
-                r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="11" fill="{}" text-anchor="end">{}</text>"##,
+                r##"<text x="{:.2}" y="{:.2}" font-family="sans-serif" font-size="{SMALL}" fill="{}" text-anchor="end">{}</text>"##,
                 left - 6.0,
                 py(c, t) + 4.0,
                 theme.tick,
@@ -374,13 +378,13 @@ pub(crate) fn render_pair(
             &theme,
             name,
             x0(c) + inner / 2.0,
-            base + 30.0,
+            base + 33.0,
             panel,
             Tick::Flat,
         );
         let cy: f64 = y0(c) + inner / 2.0;
         out.push_str(&format!(
-            r##"<text x="16" y="{cy:.2}" font-family="sans-serif" font-size="12" fill="{}" text-anchor="middle" transform="rotate(-90 16 {cy:.2})"><title>{}</title>{}</text>"##,
+            r##"<text x="16" y="{cy:.2}" font-family="sans-serif" font-size="{TEXT}" fill="{}" text-anchor="middle" transform="rotate(-90 16 {cy:.2})"><title>{}</title>{}</text>"##,
             theme.tick,
             escape(name),
             escape(&svg::shorten(name, panel - 6.0))
@@ -452,15 +456,24 @@ fn diagonal(
     let curves: Vec<(usize, Vec<f64>, Vec<f64>)> = cols
         .iter()
         .filter_map(|&j| {
-            let group: Vec<f64> = kept.iter().filter(|&&r| hues[r] == Some(j)).map(|&r| values[r]).collect();
+            let group: Vec<f64> = kept
+                .iter()
+                .filter(|&&r| hues[r] == Some(j))
+                .map(|&r| values[r])
+                .collect();
             // Binned and drawn over the group's own range ± 3 bandwidths (seaborn's `cut`), inside
             // the panel, as seaborn's KDE reads the rows themselves: a narrow group in one bin
             // of the shared range had no spread, and on the shared grid no height.
-            let own: (f64, f64) = group.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(v), b.max(v)));
+            let own: (f64, f64) = group
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
+                    (a.min(v), b.max(v))
+                });
             let counts: Vec<f64> = density::bin(group.into_iter(), own, 256);
             let h: f64 = density::scott(&counts, own)?;
             let share: f64 = counts.iter().sum::<f64>() / total;
-            let xs: Vec<f64> = density::linspace((own.0 - 3.0 * h).max(lo), (own.1 + 3.0 * h).min(hi));
+            let xs: Vec<f64> =
+                density::linspace((own.0 - 3.0 * h).max(lo), (own.1 + 3.0 * h).min(hi));
             let ds: Vec<f64> = density::kde(&counts, own, h, &xs);
             Some((j, xs, ds.into_iter().map(|d| d * share).collect()))
         })
@@ -488,7 +501,11 @@ fn diagonal(
 fn pearson(a: &[f64], b: &[f64], rows: &[usize]) -> f64 {
     let n: f64 = rows.len() as f64;
     let deviations = |v: &[f64]| -> Option<Vec<f64>> {
-        let (lo, hi) = rows.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &r| (lo.min(v[r]), hi.max(v[r])));
+        let (lo, hi) = rows
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &r| {
+                (lo.min(v[r]), hi.max(v[r]))
+            });
         if lo >= hi {
             return None;
         }
@@ -496,7 +513,8 @@ fn pearson(a: &[f64], b: &[f64], rows: &[usize]) -> f64 {
         // one, the mean of their distances from the smaller is not. Halved (exact) only past
         // 1e300, where it may overflow: half of 5e-324 rounds to 0.
         // Up by 2^600 for a range below 1e-250, whose mean is not a float ([0, 5e-324]).
-        let h: f64 = match (lo.abs() > 1e300 || hi.abs() > 1e300, hi - lo < 1e-250) { // lo < hi here
+        let h: f64 = match (lo.abs() > 1e300 || hi.abs() > 1e300, hi - lo < 1e-250) {
+            // lo < hi here
             (true, _) => 0.5,
             (false, true) => 2f64.powi(600),
             (false, false) => 1.0,

@@ -1,369 +1,369 @@
-<svg width="720" height="469" viewBox="0 0 720 469" xmlns="http://www.w3.org/2000/svg" style="background-color:#FFFFFF"><rect x="0" y="0" width="720" height="469" fill="#FFFFFF"/><text x="36" y="48" font-family="sans-serif" font-size="22" font-weight="bold" fill="#16181D"><title>Mean score by hours of sleep</title>Mean score by hours of sleep</text><text x="36" y="70" font-family="sans-serif" font-size="13" fill="#5B606B"><title>each point is the mean of y at that x</title>each point is the mean of y at that x</text><line x1="72" y1="397.50675722793267" x2="570" y2="397.50675722793267" stroke="#ECEEF1" stroke-width="1"/><text x="62" y="401.50675722793267" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="end">20</text><line x1="72" y1="323.0308084963948" x2="570" y2="323.0308084963948" stroke="#ECEEF1" stroke-width="1"/><text x="62" y="327.0308084963948" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="end">40</text><line x1="72" y1="248.55485976485681" x2="570" y2="248.55485976485681" stroke="#ECEEF1" stroke-width="1"/><text x="62" y="252.55485976485681" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="end">60</text><line x1="72" y1="174.07891103331892" x2="570" y2="174.07891103331892" stroke="#ECEEF1" stroke-width="1"/><text x="62" y="178.07891103331892" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="end">80</text><line x1="72" y1="132" x2="570" y2="132" stroke="#ECEEF1" stroke-width="1"/><text x="62" y="136" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="end">91.30</text><text x="235.13793103448276" y="421" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="middle">6</text><text x="406.8620689655172" y="421" font-family="sans-serif" font-size="12" fill="#5B606B" text-anchor="middle">8</text><path d="M 72.00 282.21 L 80.59 279.53 L 89.17 278.55 L 97.76 270.66 L 106.34 270.43 L 114.93 273.42 L 116.65 343.88 L 119.22 297.34 L 123.52 277.75 L 132.10 261.28 L 140.69 275.27 L 149.28 275.34 L 157.86 271.91 L 166.45 274.44 L 175.03 279.26 L 183.62 275.00 L 192.21 274.76 L 200.79 265.55 L 209.38 258.36 L 217.97 269.83 L 226.55 265.57 L 235.14 272.36 L 243.72 268.87 L 252.31 260.86 L 260.90 267.48 L 269.48 259.66 L 278.07 267.79 L 286.66 267.02 L 295.24 263.90 L 303.83 258.24 L 312.41 255.57 L 321.00 255.20 L 329.59 258.21 L 338.17 258.94 L 346.76 260.66 L 355.34 258.94 L 363.93 258.62 L 372.52 258.34 L 381.10 254.36 L 389.69 254.16 L 398.28 250.34 L 406.86 242.11 L 415.45 252.39 L 424.03 239.95 L 432.62 256.22 L 441.21 250.58 L 449.79 249.55 L 458.38 248.22 L 466.97 243.17 L 475.55 250.85 L 484.14 253.12 L 492.72 244.63 L 501.31 244.67 L 509.90 245.74 L 518.48 247.21 L 527.07 248.60 L 535.66 245.98 L 544.24 244.90 L 552.83 242.71 L 561.41 242.61 L 570.00 240.13 " fill="none" stroke="#1F487E" stroke-width="2"/><path d="M 72.00 244.80 L 80.59 235.20 L 89.17 241.06 L 97.76 236.13 L 98.62 399.00 L 106.34 233.10 L 110.64 132.00 L 111.50 342.39 L 114.93 226.32 L 123.52 236.45 L 132.10 221.47 L 140.69 229.47 L 149.28 233.42 L 157.86 233.94 L 166.45 234.18 L 175.03 232.66 L 183.62 234.02 L 192.21 235.88 L 200.79 224.89 L 209.38 223.16 L 217.97 226.08 L 226.55 223.28 L 235.14 230.64 L 243.72 222.07 L 252.31 218.37 L 260.90 223.19 L 269.48 219.54 L 278.07 227.98 L 286.66 225.55 L 295.24 219.40 L 303.83 216.27 L 312.41 216.32 L 321.00 215.17 L 329.59 221.84 L 338.17 228.63 L 346.76 222.83 L 355.34 220.59 L 363.93 220.55 L 372.52 216.95 L 381.10 218.19 L 389.69 216.89 L 398.28 213.63 L 406.86 208.50 L 415.45 212.60 L 424.03 206.47 L 432.62 218.64 L 441.21 213.57 L 449.79 209.71 L 458.38 209.44 L 466.97 207.16 L 475.55 215.02 L 484.14 214.25 L 492.72 206.09 L 501.31 203.61 L 509.90 207.33 L 518.48 204.99 L 527.07 207.63 L 535.66 208.47 L 544.24 204.73 L 552.83 201.02 L 561.41 202.35 L 570.00 199.47 " fill="none" stroke="#8FB0DA" stroke-width="2"/><path d="M 72.00 265.22 L 76.29 321.91 L 80.59 256.78 L 89.17 261.54 L 97.76 255.18 L 106.34 257.14 L 114.93 253.65 L 123.52 259.41 L 132.10 238.30 L 133.82 334.95 L 140.69 250.10 L 149.28 249.08 L 157.86 253.76 L 166.45 253.30 L 175.03 256.08 L 183.62 255.12 L 192.21 257.00 L 200.79 242.90 L 209.38 239.88 L 217.97 245.64 L 226.55 243.83 L 235.14 252.62 L 243.72 246.38 L 252.31 237.53 L 260.90 244.41 L 269.48 239.76 L 278.07 249.56 L 286.66 247.07 L 295.24 242.03 L 303.83 237.01 L 312.41 236.85 L 321.00 233.16 L 329.59 242.37 L 338.17 244.98 L 346.76 243.07 L 355.34 241.31 L 363.93 239.74 L 372.52 237.42 L 381.10 236.81 L 389.69 236.60 L 398.28 230.70 L 406.86 224.64 L 415.45 232.64 L 424.03 222.40 L 432.62 235.80 L 441.21 233.21 L 449.79 227.93 L 458.38 227.80 L 466.97 223.20 L 475.55 228.99 L 484.14 228.61 L 492.72 222.15 L 501.31 219.02 L 509.90 223.36 L 518.48 223.10 L 527.07 226.58 L 535.66 224.90 L 544.24 223.03 L 552.83 216.96 L 561.41 219.01 L 570.00 216.74 " fill="none" stroke="#436DA6" stroke-width="2"/><style>.pt:hover{fill-opacity:1}</style><circle cx="72.00" cy="282.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
+<svg width="720" height="469" viewBox="0 0 720 469" xmlns="http://www.w3.org/2000/svg" style="background-color:#FFFFFF"><rect x="0" y="0" width="720" height="469" fill="#FFFFFF"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#16181D"><title>Mean score by hours of sleep</title>Mean score by hours of sleep</text><text x="36" y="70" font-family="sans-serif" font-size="15" fill="#5B606B"><title>each point is the mean of y at that x</title>each point is the mean of y at that x</text><line x1="82" y1="397.50675722793267" x2="570" y2="397.50675722793267" stroke="#ECEEF1" stroke-width="1"/><text x="72" y="402.50675722793267" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="end">20</text><line x1="82" y1="323.0308084963948" x2="570" y2="323.0308084963948" stroke="#ECEEF1" stroke-width="1"/><text x="72" y="328.0308084963948" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="end">40</text><line x1="82" y1="248.55485976485681" x2="570" y2="248.55485976485681" stroke="#ECEEF1" stroke-width="1"/><text x="72" y="253.55485976485681" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="end">60</text><line x1="82" y1="174.07891103331892" x2="570" y2="174.07891103331892" stroke="#ECEEF1" stroke-width="1"/><text x="72" y="179.07891103331892" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="end">80</text><line x1="82" y1="132" x2="570" y2="132" stroke="#ECEEF1" stroke-width="1"/><text x="72" y="137" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="end">91.30</text><text x="241.86206896551724" y="421" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="middle">6</text><text x="410.13793103448273" y="421" font-family="sans-serif" font-size="14" fill="#5B606B" text-anchor="middle">8</text><path d="M 82.00 282.21 L 90.41 279.53 L 98.83 278.55 L 107.24 270.66 L 115.66 270.43 L 124.07 273.42 L 125.75 343.88 L 128.28 297.34 L 132.48 277.75 L 140.90 261.28 L 149.31 275.27 L 157.72 275.34 L 166.14 271.91 L 174.55 274.44 L 182.97 279.26 L 191.38 275.00 L 199.79 274.76 L 208.21 265.55 L 216.62 258.36 L 225.03 269.83 L 233.45 265.57 L 241.86 272.36 L 250.28 268.87 L 258.69 260.86 L 267.10 267.48 L 275.52 259.66 L 283.93 267.79 L 292.34 267.02 L 300.76 263.90 L 309.17 258.24 L 317.59 255.57 L 326.00 255.20 L 334.41 258.21 L 342.83 258.94 L 351.24 260.66 L 359.66 258.94 L 368.07 258.62 L 376.48 258.34 L 384.90 254.36 L 393.31 254.16 L 401.72 250.34 L 410.14 242.11 L 418.55 252.39 L 426.97 239.95 L 435.38 256.22 L 443.79 250.58 L 452.21 249.55 L 460.62 248.22 L 469.03 243.17 L 477.45 250.85 L 485.86 253.12 L 494.28 244.63 L 502.69 244.67 L 511.10 245.74 L 519.52 247.21 L 527.93 248.60 L 536.34 245.98 L 544.76 244.90 L 553.17 242.71 L 561.59 242.61 L 570.00 240.13 " fill="none" stroke="#1F487E" stroke-width="2"/><path d="M 82.00 244.80 L 90.41 235.20 L 98.83 241.06 L 107.24 236.13 L 108.08 399.00 L 115.66 233.10 L 119.86 132.00 L 120.70 342.39 L 124.07 226.32 L 132.48 236.45 L 140.90 221.47 L 149.31 229.47 L 157.72 233.42 L 166.14 233.94 L 174.55 234.18 L 182.97 232.66 L 191.38 234.02 L 199.79 235.88 L 208.21 224.89 L 216.62 223.16 L 225.03 226.08 L 233.45 223.28 L 241.86 230.64 L 250.28 222.07 L 258.69 218.37 L 267.10 223.19 L 275.52 219.54 L 283.93 227.98 L 292.34 225.55 L 300.76 219.40 L 309.17 216.27 L 317.59 216.32 L 326.00 215.17 L 334.41 221.84 L 342.83 228.63 L 351.24 222.83 L 359.66 220.59 L 368.07 220.55 L 376.48 216.95 L 384.90 218.19 L 393.31 216.89 L 401.72 213.63 L 410.14 208.50 L 418.55 212.60 L 426.97 206.47 L 435.38 218.64 L 443.79 213.57 L 452.21 209.71 L 460.62 209.44 L 469.03 207.16 L 477.45 215.02 L 485.86 214.25 L 494.28 206.09 L 502.69 203.61 L 511.10 207.33 L 519.52 204.99 L 527.93 207.63 L 536.34 208.47 L 544.76 204.73 L 553.17 201.02 L 561.59 202.35 L 570.00 199.47 " fill="none" stroke="#8FB0DA" stroke-width="2"/><path d="M 82.00 265.22 L 86.21 321.91 L 90.41 256.78 L 98.83 261.54 L 107.24 255.18 L 115.66 257.14 L 124.07 253.65 L 132.48 259.41 L 140.90 238.30 L 142.58 334.95 L 149.31 250.10 L 157.72 249.08 L 166.14 253.76 L 174.55 253.30 L 182.97 256.08 L 191.38 255.12 L 199.79 257.00 L 208.21 242.90 L 216.62 239.88 L 225.03 245.64 L 233.45 243.83 L 241.86 252.62 L 250.28 246.38 L 258.69 237.53 L 267.10 244.41 L 275.52 239.76 L 283.93 249.56 L 292.34 247.07 L 300.76 242.03 L 309.17 237.01 L 317.59 236.85 L 326.00 233.16 L 334.41 242.37 L 342.83 244.98 L 351.24 243.07 L 359.66 241.31 L 368.07 239.74 L 376.48 237.42 L 384.90 236.81 L 393.31 236.60 L 401.72 230.70 L 410.14 224.64 L 418.55 232.64 L 426.97 222.40 L 435.38 235.80 L 443.79 233.21 L 452.21 227.93 L 460.62 227.80 L 469.03 223.20 L 477.45 228.99 L 485.86 228.61 L 494.28 222.15 L 502.69 219.02 L 511.10 223.36 L 519.52 223.10 L 527.93 226.58 L 536.34 224.90 L 544.76 223.03 L 553.17 216.96 L 561.59 219.01 L 570.00 216.74 " fill="none" stroke="#436DA6" stroke-width="2"/><style>.pt:hover{fill-opacity:1}</style><circle cx="82.00" cy="282.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
 exam_score = 50.96
-sleep_quality = poor</title></circle><circle cx="80.59" cy="279.53" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
+sleep_quality = poor</title></circle><circle cx="90.41" cy="279.53" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
 exam_score = 51.68
-sleep_quality = poor</title></circle><circle cx="89.17" cy="278.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
+sleep_quality = poor</title></circle><circle cx="98.83" cy="278.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
 exam_score = 51.95
-sleep_quality = poor</title></circle><circle cx="97.76" cy="270.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
+sleep_quality = poor</title></circle><circle cx="107.24" cy="270.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
 exam_score = 54.06
-sleep_quality = poor</title></circle><circle cx="106.34" cy="270.43" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
+sleep_quality = poor</title></circle><circle cx="115.66" cy="270.43" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
 exam_score = 54.13
-sleep_quality = poor</title></circle><circle cx="114.93" cy="273.42" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
+sleep_quality = poor</title></circle><circle cx="124.07" cy="273.42" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
 exam_score = 53.32
-sleep_quality = poor</title></circle><circle cx="116.65" cy="343.88" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.62
+sleep_quality = poor</title></circle><circle cx="125.75" cy="343.88" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.62
 exam_score = 34.40
-sleep_quality = poor</title></circle><circle cx="119.22" cy="297.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.65
+sleep_quality = poor</title></circle><circle cx="128.28" cy="297.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.65
 exam_score = 46.90
-sleep_quality = poor</title></circle><circle cx="123.52" cy="277.75" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
+sleep_quality = poor</title></circle><circle cx="132.48" cy="277.75" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
 exam_score = 52.16
-sleep_quality = poor</title></circle><circle cx="132.10" cy="261.28" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
+sleep_quality = poor</title></circle><circle cx="140.90" cy="261.28" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
 exam_score = 56.58
-sleep_quality = poor</title></circle><circle cx="140.69" cy="275.27" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
+sleep_quality = poor</title></circle><circle cx="149.31" cy="275.27" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
 exam_score = 52.83
-sleep_quality = poor</title></circle><circle cx="149.28" cy="275.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5
+sleep_quality = poor</title></circle><circle cx="157.72" cy="275.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5
 exam_score = 52.81
-sleep_quality = poor</title></circle><circle cx="157.86" cy="271.91" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
+sleep_quality = poor</title></circle><circle cx="166.14" cy="271.91" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
 exam_score = 53.73
-sleep_quality = poor</title></circle><circle cx="166.45" cy="274.44" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
+sleep_quality = poor</title></circle><circle cx="174.55" cy="274.44" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
 exam_score = 53.05
-sleep_quality = poor</title></circle><circle cx="175.03" cy="279.26" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
+sleep_quality = poor</title></circle><circle cx="182.97" cy="279.26" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
 exam_score = 51.76
-sleep_quality = poor</title></circle><circle cx="183.62" cy="275.00" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
+sleep_quality = poor</title></circle><circle cx="191.38" cy="275.00" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
 exam_score = 52.90
-sleep_quality = poor</title></circle><circle cx="192.21" cy="274.76" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
+sleep_quality = poor</title></circle><circle cx="199.79" cy="274.76" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
 exam_score = 52.96
-sleep_quality = poor</title></circle><circle cx="200.79" cy="265.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
+sleep_quality = poor</title></circle><circle cx="208.21" cy="265.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
 exam_score = 55.44
-sleep_quality = poor</title></circle><circle cx="209.38" cy="258.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
+sleep_quality = poor</title></circle><circle cx="216.62" cy="258.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
 exam_score = 57.37
-sleep_quality = poor</title></circle><circle cx="217.97" cy="269.83" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
+sleep_quality = poor</title></circle><circle cx="225.03" cy="269.83" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
 exam_score = 54.29
-sleep_quality = poor</title></circle><circle cx="226.55" cy="265.57" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
+sleep_quality = poor</title></circle><circle cx="233.45" cy="265.57" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
 exam_score = 55.43
-sleep_quality = poor</title></circle><circle cx="235.14" cy="272.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6
+sleep_quality = poor</title></circle><circle cx="241.86" cy="272.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6
 exam_score = 53.61
-sleep_quality = poor</title></circle><circle cx="243.72" cy="268.87" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
+sleep_quality = poor</title></circle><circle cx="250.28" cy="268.87" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
 exam_score = 54.54
-sleep_quality = poor</title></circle><circle cx="252.31" cy="260.86" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
+sleep_quality = poor</title></circle><circle cx="258.69" cy="260.86" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
 exam_score = 56.70
-sleep_quality = poor</title></circle><circle cx="260.90" cy="267.48" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
+sleep_quality = poor</title></circle><circle cx="267.10" cy="267.48" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
 exam_score = 54.92
-sleep_quality = poor</title></circle><circle cx="269.48" cy="259.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
+sleep_quality = poor</title></circle><circle cx="275.52" cy="259.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
 exam_score = 57.02
-sleep_quality = poor</title></circle><circle cx="278.07" cy="267.79" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
+sleep_quality = poor</title></circle><circle cx="283.93" cy="267.79" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
 exam_score = 54.84
-sleep_quality = poor</title></circle><circle cx="286.66" cy="267.02" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
+sleep_quality = poor</title></circle><circle cx="292.34" cy="267.02" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
 exam_score = 55.04
-sleep_quality = poor</title></circle><circle cx="295.24" cy="263.90" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
+sleep_quality = poor</title></circle><circle cx="300.76" cy="263.90" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
 exam_score = 55.88
-sleep_quality = poor</title></circle><circle cx="303.83" cy="258.24" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
+sleep_quality = poor</title></circle><circle cx="309.17" cy="258.24" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
 exam_score = 57.40
-sleep_quality = poor</title></circle><circle cx="312.41" cy="255.57" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
+sleep_quality = poor</title></circle><circle cx="317.59" cy="255.57" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
 exam_score = 58.12
-sleep_quality = poor</title></circle><circle cx="321.00" cy="255.20" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7
+sleep_quality = poor</title></circle><circle cx="326.00" cy="255.20" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7
 exam_score = 58.22
-sleep_quality = poor</title></circle><circle cx="329.59" cy="258.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
+sleep_quality = poor</title></circle><circle cx="334.41" cy="258.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
 exam_score = 57.41
-sleep_quality = poor</title></circle><circle cx="338.17" cy="258.94" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
+sleep_quality = poor</title></circle><circle cx="342.83" cy="258.94" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
 exam_score = 57.21
-sleep_quality = poor</title></circle><circle cx="346.76" cy="260.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
+sleep_quality = poor</title></circle><circle cx="351.24" cy="260.66" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
 exam_score = 56.75
-sleep_quality = poor</title></circle><circle cx="355.34" cy="258.94" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
+sleep_quality = poor</title></circle><circle cx="359.66" cy="258.94" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
 exam_score = 57.21
-sleep_quality = poor</title></circle><circle cx="363.93" cy="258.62" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
+sleep_quality = poor</title></circle><circle cx="368.07" cy="258.62" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
 exam_score = 57.30
-sleep_quality = poor</title></circle><circle cx="372.52" cy="258.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
+sleep_quality = poor</title></circle><circle cx="376.48" cy="258.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
 exam_score = 57.37
-sleep_quality = poor</title></circle><circle cx="381.10" cy="254.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
+sleep_quality = poor</title></circle><circle cx="384.90" cy="254.36" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
 exam_score = 58.44
-sleep_quality = poor</title></circle><circle cx="389.69" cy="254.16" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
+sleep_quality = poor</title></circle><circle cx="393.31" cy="254.16" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
 exam_score = 58.49
-sleep_quality = poor</title></circle><circle cx="398.28" cy="250.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
+sleep_quality = poor</title></circle><circle cx="401.72" cy="250.34" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
 exam_score = 59.52
-sleep_quality = poor</title></circle><circle cx="406.86" cy="242.11" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8
+sleep_quality = poor</title></circle><circle cx="410.14" cy="242.11" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8
 exam_score = 61.73
-sleep_quality = poor</title></circle><circle cx="415.45" cy="252.39" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
+sleep_quality = poor</title></circle><circle cx="418.55" cy="252.39" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
 exam_score = 58.97
-sleep_quality = poor</title></circle><circle cx="424.03" cy="239.95" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
+sleep_quality = poor</title></circle><circle cx="426.97" cy="239.95" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
 exam_score = 62.31
-sleep_quality = poor</title></circle><circle cx="432.62" cy="256.22" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
+sleep_quality = poor</title></circle><circle cx="435.38" cy="256.22" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
 exam_score = 57.94
-sleep_quality = poor</title></circle><circle cx="441.21" cy="250.58" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
+sleep_quality = poor</title></circle><circle cx="443.79" cy="250.58" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
 exam_score = 59.46
-sleep_quality = poor</title></circle><circle cx="449.79" cy="249.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
+sleep_quality = poor</title></circle><circle cx="452.21" cy="249.55" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
 exam_score = 59.73
-sleep_quality = poor</title></circle><circle cx="458.38" cy="248.22" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
+sleep_quality = poor</title></circle><circle cx="460.62" cy="248.22" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
 exam_score = 60.09
-sleep_quality = poor</title></circle><circle cx="466.97" cy="243.17" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
+sleep_quality = poor</title></circle><circle cx="469.03" cy="243.17" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
 exam_score = 61.45
-sleep_quality = poor</title></circle><circle cx="475.55" cy="250.85" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
+sleep_quality = poor</title></circle><circle cx="477.45" cy="250.85" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
 exam_score = 59.38
-sleep_quality = poor</title></circle><circle cx="484.14" cy="253.12" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
+sleep_quality = poor</title></circle><circle cx="485.86" cy="253.12" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
 exam_score = 58.77
-sleep_quality = poor</title></circle><circle cx="492.72" cy="244.63" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9
+sleep_quality = poor</title></circle><circle cx="494.28" cy="244.63" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9
 exam_score = 61.05
-sleep_quality = poor</title></circle><circle cx="501.31" cy="244.67" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
+sleep_quality = poor</title></circle><circle cx="502.69" cy="244.67" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
 exam_score = 61.04
-sleep_quality = poor</title></circle><circle cx="509.90" cy="245.74" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
+sleep_quality = poor</title></circle><circle cx="511.10" cy="245.74" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
 exam_score = 60.76
-sleep_quality = poor</title></circle><circle cx="518.48" cy="247.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
+sleep_quality = poor</title></circle><circle cx="519.52" cy="247.21" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
 exam_score = 60.36
-sleep_quality = poor</title></circle><circle cx="527.07" cy="248.60" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
+sleep_quality = poor</title></circle><circle cx="527.93" cy="248.60" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
 exam_score = 59.99
-sleep_quality = poor</title></circle><circle cx="535.66" cy="245.98" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
+sleep_quality = poor</title></circle><circle cx="536.34" cy="245.98" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
 exam_score = 60.69
-sleep_quality = poor</title></circle><circle cx="544.24" cy="244.90" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
+sleep_quality = poor</title></circle><circle cx="544.76" cy="244.90" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
 exam_score = 60.98
-sleep_quality = poor</title></circle><circle cx="552.83" cy="242.71" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
+sleep_quality = poor</title></circle><circle cx="553.17" cy="242.71" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
 exam_score = 61.57
-sleep_quality = poor</title></circle><circle cx="561.41" cy="242.61" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
+sleep_quality = poor</title></circle><circle cx="561.59" cy="242.61" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
 exam_score = 61.60
 sleep_quality = poor</title></circle><circle cx="570.00" cy="240.13" r="5" fill="#1F487E" fill-opacity="0" class="pt"><title>sleep_hours = 9.90
 exam_score = 62.26
-sleep_quality = poor</title></circle><circle cx="72.00" cy="244.80" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
+sleep_quality = poor</title></circle><circle cx="82.00" cy="244.80" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
 exam_score = 61.01
-sleep_quality = good</title></circle><circle cx="80.59" cy="235.20" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
+sleep_quality = good</title></circle><circle cx="90.41" cy="235.20" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
 exam_score = 63.59
-sleep_quality = good</title></circle><circle cx="89.17" cy="241.06" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
+sleep_quality = good</title></circle><circle cx="98.83" cy="241.06" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
 exam_score = 62.01
-sleep_quality = good</title></circle><circle cx="97.76" cy="236.13" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
+sleep_quality = good</title></circle><circle cx="107.24" cy="236.13" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
 exam_score = 63.34
-sleep_quality = good</title></circle><circle cx="98.62" cy="399.00" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.41
+sleep_quality = good</title></circle><circle cx="108.08" cy="399.00" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.41
 exam_score = 19.60
-sleep_quality = good</title></circle><circle cx="106.34" cy="233.10" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
+sleep_quality = good</title></circle><circle cx="115.66" cy="233.10" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
 exam_score = 64.15
-sleep_quality = good</title></circle><circle cx="110.64" cy="132.00" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.55
+sleep_quality = good</title></circle><circle cx="119.86" cy="132.00" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.55
 exam_score = 91.30
-sleep_quality = good</title></circle><circle cx="111.50" cy="342.39" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.56
+sleep_quality = good</title></circle><circle cx="120.70" cy="342.39" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.56
 exam_score = 34.80
-sleep_quality = good</title></circle><circle cx="114.93" cy="226.32" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
+sleep_quality = good</title></circle><circle cx="124.07" cy="226.32" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
 exam_score = 65.97
-sleep_quality = good</title></circle><circle cx="123.52" cy="236.45" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
+sleep_quality = good</title></circle><circle cx="132.48" cy="236.45" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
 exam_score = 63.25
-sleep_quality = good</title></circle><circle cx="132.10" cy="221.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
+sleep_quality = good</title></circle><circle cx="140.90" cy="221.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
 exam_score = 67.27
-sleep_quality = good</title></circle><circle cx="140.69" cy="229.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
+sleep_quality = good</title></circle><circle cx="149.31" cy="229.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
 exam_score = 65.13
-sleep_quality = good</title></circle><circle cx="149.28" cy="233.42" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5
+sleep_quality = good</title></circle><circle cx="157.72" cy="233.42" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5
 exam_score = 64.06
-sleep_quality = good</title></circle><circle cx="157.86" cy="233.94" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
+sleep_quality = good</title></circle><circle cx="166.14" cy="233.94" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
 exam_score = 63.92
-sleep_quality = good</title></circle><circle cx="166.45" cy="234.18" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
+sleep_quality = good</title></circle><circle cx="174.55" cy="234.18" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
 exam_score = 63.86
-sleep_quality = good</title></circle><circle cx="175.03" cy="232.66" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
+sleep_quality = good</title></circle><circle cx="182.97" cy="232.66" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
 exam_score = 64.27
-sleep_quality = good</title></circle><circle cx="183.62" cy="234.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
+sleep_quality = good</title></circle><circle cx="191.38" cy="234.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
 exam_score = 63.90
-sleep_quality = good</title></circle><circle cx="192.21" cy="235.88" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
+sleep_quality = good</title></circle><circle cx="199.79" cy="235.88" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
 exam_score = 63.40
-sleep_quality = good</title></circle><circle cx="200.79" cy="224.89" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
+sleep_quality = good</title></circle><circle cx="208.21" cy="224.89" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
 exam_score = 66.36
-sleep_quality = good</title></circle><circle cx="209.38" cy="223.16" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
+sleep_quality = good</title></circle><circle cx="216.62" cy="223.16" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
 exam_score = 66.82
-sleep_quality = good</title></circle><circle cx="217.97" cy="226.08" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
+sleep_quality = good</title></circle><circle cx="225.03" cy="226.08" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
 exam_score = 66.04
-sleep_quality = good</title></circle><circle cx="226.55" cy="223.28" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
+sleep_quality = good</title></circle><circle cx="233.45" cy="223.28" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
 exam_score = 66.79
-sleep_quality = good</title></circle><circle cx="235.14" cy="230.64" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6
+sleep_quality = good</title></circle><circle cx="241.86" cy="230.64" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6
 exam_score = 64.81
-sleep_quality = good</title></circle><circle cx="243.72" cy="222.07" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
+sleep_quality = good</title></circle><circle cx="250.28" cy="222.07" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
 exam_score = 67.11
-sleep_quality = good</title></circle><circle cx="252.31" cy="218.37" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
+sleep_quality = good</title></circle><circle cx="258.69" cy="218.37" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
 exam_score = 68.11
-sleep_quality = good</title></circle><circle cx="260.90" cy="223.19" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
+sleep_quality = good</title></circle><circle cx="267.10" cy="223.19" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
 exam_score = 66.81
-sleep_quality = good</title></circle><circle cx="269.48" cy="219.54" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
+sleep_quality = good</title></circle><circle cx="275.52" cy="219.54" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
 exam_score = 67.79
-sleep_quality = good</title></circle><circle cx="278.07" cy="227.98" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
+sleep_quality = good</title></circle><circle cx="283.93" cy="227.98" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
 exam_score = 65.53
-sleep_quality = good</title></circle><circle cx="286.66" cy="225.55" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
+sleep_quality = good</title></circle><circle cx="292.34" cy="225.55" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
 exam_score = 66.18
-sleep_quality = good</title></circle><circle cx="295.24" cy="219.40" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
+sleep_quality = good</title></circle><circle cx="300.76" cy="219.40" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
 exam_score = 67.83
-sleep_quality = good</title></circle><circle cx="303.83" cy="216.27" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
+sleep_quality = good</title></circle><circle cx="309.17" cy="216.27" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
 exam_score = 68.67
-sleep_quality = good</title></circle><circle cx="312.41" cy="216.32" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
+sleep_quality = good</title></circle><circle cx="317.59" cy="216.32" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
 exam_score = 68.66
-sleep_quality = good</title></circle><circle cx="321.00" cy="215.17" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7
+sleep_quality = good</title></circle><circle cx="326.00" cy="215.17" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7
 exam_score = 68.97
-sleep_quality = good</title></circle><circle cx="329.59" cy="221.84" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
+sleep_quality = good</title></circle><circle cx="334.41" cy="221.84" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
 exam_score = 67.17
-sleep_quality = good</title></circle><circle cx="338.17" cy="228.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
+sleep_quality = good</title></circle><circle cx="342.83" cy="228.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
 exam_score = 65.35
-sleep_quality = good</title></circle><circle cx="346.76" cy="222.83" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
+sleep_quality = good</title></circle><circle cx="351.24" cy="222.83" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
 exam_score = 66.91
-sleep_quality = good</title></circle><circle cx="355.34" cy="220.59" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
+sleep_quality = good</title></circle><circle cx="359.66" cy="220.59" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
 exam_score = 67.51
-sleep_quality = good</title></circle><circle cx="363.93" cy="220.55" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
+sleep_quality = good</title></circle><circle cx="368.07" cy="220.55" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
 exam_score = 67.52
-sleep_quality = good</title></circle><circle cx="372.52" cy="216.95" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
+sleep_quality = good</title></circle><circle cx="376.48" cy="216.95" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
 exam_score = 68.49
-sleep_quality = good</title></circle><circle cx="381.10" cy="218.19" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
+sleep_quality = good</title></circle><circle cx="384.90" cy="218.19" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
 exam_score = 68.15
-sleep_quality = good</title></circle><circle cx="389.69" cy="216.89" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
+sleep_quality = good</title></circle><circle cx="393.31" cy="216.89" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
 exam_score = 68.50
-sleep_quality = good</title></circle><circle cx="398.28" cy="213.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
+sleep_quality = good</title></circle><circle cx="401.72" cy="213.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
 exam_score = 69.38
-sleep_quality = good</title></circle><circle cx="406.86" cy="208.50" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8
+sleep_quality = good</title></circle><circle cx="410.14" cy="208.50" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8
 exam_score = 70.76
-sleep_quality = good</title></circle><circle cx="415.45" cy="212.60" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
+sleep_quality = good</title></circle><circle cx="418.55" cy="212.60" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
 exam_score = 69.65
-sleep_quality = good</title></circle><circle cx="424.03" cy="206.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
+sleep_quality = good</title></circle><circle cx="426.97" cy="206.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
 exam_score = 71.30
-sleep_quality = good</title></circle><circle cx="432.62" cy="218.64" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
+sleep_quality = good</title></circle><circle cx="435.38" cy="218.64" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
 exam_score = 68.03
-sleep_quality = good</title></circle><circle cx="441.21" cy="213.57" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
+sleep_quality = good</title></circle><circle cx="443.79" cy="213.57" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
 exam_score = 69.40
-sleep_quality = good</title></circle><circle cx="449.79" cy="209.71" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
+sleep_quality = good</title></circle><circle cx="452.21" cy="209.71" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
 exam_score = 70.43
-sleep_quality = good</title></circle><circle cx="458.38" cy="209.44" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
+sleep_quality = good</title></circle><circle cx="460.62" cy="209.44" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
 exam_score = 70.50
-sleep_quality = good</title></circle><circle cx="466.97" cy="207.16" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
+sleep_quality = good</title></circle><circle cx="469.03" cy="207.16" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
 exam_score = 71.12
-sleep_quality = good</title></circle><circle cx="475.55" cy="215.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
+sleep_quality = good</title></circle><circle cx="477.45" cy="215.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
 exam_score = 69.00
-sleep_quality = good</title></circle><circle cx="484.14" cy="214.25" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
+sleep_quality = good</title></circle><circle cx="485.86" cy="214.25" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
 exam_score = 69.21
-sleep_quality = good</title></circle><circle cx="492.72" cy="206.09" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9
+sleep_quality = good</title></circle><circle cx="494.28" cy="206.09" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9
 exam_score = 71.40
-sleep_quality = good</title></circle><circle cx="501.31" cy="203.61" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
+sleep_quality = good</title></circle><circle cx="502.69" cy="203.61" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
 exam_score = 72.07
-sleep_quality = good</title></circle><circle cx="509.90" cy="207.33" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
+sleep_quality = good</title></circle><circle cx="511.10" cy="207.33" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
 exam_score = 71.07
-sleep_quality = good</title></circle><circle cx="518.48" cy="204.99" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
+sleep_quality = good</title></circle><circle cx="519.52" cy="204.99" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
 exam_score = 71.70
-sleep_quality = good</title></circle><circle cx="527.07" cy="207.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
+sleep_quality = good</title></circle><circle cx="527.93" cy="207.63" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
 exam_score = 70.99
-sleep_quality = good</title></circle><circle cx="535.66" cy="208.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
+sleep_quality = good</title></circle><circle cx="536.34" cy="208.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
 exam_score = 70.77
-sleep_quality = good</title></circle><circle cx="544.24" cy="204.73" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
+sleep_quality = good</title></circle><circle cx="544.76" cy="204.73" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
 exam_score = 71.77
-sleep_quality = good</title></circle><circle cx="552.83" cy="201.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
+sleep_quality = good</title></circle><circle cx="553.17" cy="201.02" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
 exam_score = 72.77
-sleep_quality = good</title></circle><circle cx="561.41" cy="202.35" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
+sleep_quality = good</title></circle><circle cx="561.59" cy="202.35" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
 exam_score = 72.41
 sleep_quality = good</title></circle><circle cx="570.00" cy="199.47" r="5" fill="#8FB0DA" fill-opacity="0" class="pt"><title>sleep_hours = 9.90
 exam_score = 73.18
-sleep_quality = good</title></circle><circle cx="72.00" cy="265.22" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
+sleep_quality = good</title></circle><circle cx="82.00" cy="265.22" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.10
 exam_score = 55.52
-sleep_quality = average</title></circle><circle cx="76.29" cy="321.91" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.15
+sleep_quality = average</title></circle><circle cx="86.21" cy="321.91" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.15
 exam_score = 40.30
-sleep_quality = average</title></circle><circle cx="80.59" cy="256.78" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
+sleep_quality = average</title></circle><circle cx="90.41" cy="256.78" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.20
 exam_score = 57.79
-sleep_quality = average</title></circle><circle cx="89.17" cy="261.54" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
+sleep_quality = average</title></circle><circle cx="98.83" cy="261.54" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.30
 exam_score = 56.51
-sleep_quality = average</title></circle><circle cx="97.76" cy="255.18" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
+sleep_quality = average</title></circle><circle cx="107.24" cy="255.18" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.40
 exam_score = 58.22
-sleep_quality = average</title></circle><circle cx="106.34" cy="257.14" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
+sleep_quality = average</title></circle><circle cx="115.66" cy="257.14" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.50
 exam_score = 57.70
-sleep_quality = average</title></circle><circle cx="114.93" cy="253.65" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
+sleep_quality = average</title></circle><circle cx="124.07" cy="253.65" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.60
 exam_score = 58.63
-sleep_quality = average</title></circle><circle cx="123.52" cy="259.41" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
+sleep_quality = average</title></circle><circle cx="132.48" cy="259.41" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.70
 exam_score = 57.08
-sleep_quality = average</title></circle><circle cx="132.10" cy="238.30" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
+sleep_quality = average</title></circle><circle cx="140.90" cy="238.30" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.80
 exam_score = 62.75
-sleep_quality = average</title></circle><circle cx="133.82" cy="334.95" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.82
+sleep_quality = average</title></circle><circle cx="142.58" cy="334.95" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.82
 exam_score = 36.80
-sleep_quality = average</title></circle><circle cx="140.69" cy="250.10" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
+sleep_quality = average</title></circle><circle cx="149.31" cy="250.10" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 4.90
 exam_score = 59.59
-sleep_quality = average</title></circle><circle cx="149.28" cy="249.08" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5
+sleep_quality = average</title></circle><circle cx="157.72" cy="249.08" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5
 exam_score = 59.86
-sleep_quality = average</title></circle><circle cx="157.86" cy="253.76" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
+sleep_quality = average</title></circle><circle cx="166.14" cy="253.76" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.10
 exam_score = 58.60
-sleep_quality = average</title></circle><circle cx="166.45" cy="253.30" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
+sleep_quality = average</title></circle><circle cx="174.55" cy="253.30" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.20
 exam_score = 58.73
-sleep_quality = average</title></circle><circle cx="175.03" cy="256.08" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
+sleep_quality = average</title></circle><circle cx="182.97" cy="256.08" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.30
 exam_score = 57.98
-sleep_quality = average</title></circle><circle cx="183.62" cy="255.12" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
+sleep_quality = average</title></circle><circle cx="191.38" cy="255.12" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.40
 exam_score = 58.24
-sleep_quality = average</title></circle><circle cx="192.21" cy="257.00" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
+sleep_quality = average</title></circle><circle cx="199.79" cy="257.00" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.50
 exam_score = 57.73
-sleep_quality = average</title></circle><circle cx="200.79" cy="242.90" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
+sleep_quality = average</title></circle><circle cx="208.21" cy="242.90" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.60
 exam_score = 61.52
-sleep_quality = average</title></circle><circle cx="209.38" cy="239.88" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
+sleep_quality = average</title></circle><circle cx="216.62" cy="239.88" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.70
 exam_score = 62.33
-sleep_quality = average</title></circle><circle cx="217.97" cy="245.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
+sleep_quality = average</title></circle><circle cx="225.03" cy="245.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.80
 exam_score = 60.78
-sleep_quality = average</title></circle><circle cx="226.55" cy="243.83" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
+sleep_quality = average</title></circle><circle cx="233.45" cy="243.83" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 5.90
 exam_score = 61.27
-sleep_quality = average</title></circle><circle cx="235.14" cy="252.62" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6
+sleep_quality = average</title></circle><circle cx="241.86" cy="252.62" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6
 exam_score = 58.91
-sleep_quality = average</title></circle><circle cx="243.72" cy="246.38" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
+sleep_quality = average</title></circle><circle cx="250.28" cy="246.38" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.10
 exam_score = 60.58
-sleep_quality = average</title></circle><circle cx="252.31" cy="237.53" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
+sleep_quality = average</title></circle><circle cx="258.69" cy="237.53" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.20
 exam_score = 62.96
-sleep_quality = average</title></circle><circle cx="260.90" cy="244.41" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
+sleep_quality = average</title></circle><circle cx="267.10" cy="244.41" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.30
 exam_score = 61.11
-sleep_quality = average</title></circle><circle cx="269.48" cy="239.76" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
+sleep_quality = average</title></circle><circle cx="275.52" cy="239.76" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.40
 exam_score = 62.36
-sleep_quality = average</title></circle><circle cx="278.07" cy="249.56" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
+sleep_quality = average</title></circle><circle cx="283.93" cy="249.56" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.50
 exam_score = 59.73
-sleep_quality = average</title></circle><circle cx="286.66" cy="247.07" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
+sleep_quality = average</title></circle><circle cx="292.34" cy="247.07" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.60
 exam_score = 60.40
-sleep_quality = average</title></circle><circle cx="295.24" cy="242.03" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
+sleep_quality = average</title></circle><circle cx="300.76" cy="242.03" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.70
 exam_score = 61.75
-sleep_quality = average</title></circle><circle cx="303.83" cy="237.01" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
+sleep_quality = average</title></circle><circle cx="309.17" cy="237.01" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.80
 exam_score = 63.10
-sleep_quality = average</title></circle><circle cx="312.41" cy="236.85" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
+sleep_quality = average</title></circle><circle cx="317.59" cy="236.85" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 6.90
 exam_score = 63.14
-sleep_quality = average</title></circle><circle cx="321.00" cy="233.16" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7
+sleep_quality = average</title></circle><circle cx="326.00" cy="233.16" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7
 exam_score = 64.13
-sleep_quality = average</title></circle><circle cx="329.59" cy="242.37" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
+sleep_quality = average</title></circle><circle cx="334.41" cy="242.37" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.10
 exam_score = 61.66
-sleep_quality = average</title></circle><circle cx="338.17" cy="244.98" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
+sleep_quality = average</title></circle><circle cx="342.83" cy="244.98" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.20
 exam_score = 60.96
-sleep_quality = average</title></circle><circle cx="346.76" cy="243.07" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
+sleep_quality = average</title></circle><circle cx="351.24" cy="243.07" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.30
 exam_score = 61.47
-sleep_quality = average</title></circle><circle cx="355.34" cy="241.31" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
+sleep_quality = average</title></circle><circle cx="359.66" cy="241.31" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.40
 exam_score = 61.95
-sleep_quality = average</title></circle><circle cx="363.93" cy="239.74" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
+sleep_quality = average</title></circle><circle cx="368.07" cy="239.74" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.50
 exam_score = 62.37
-sleep_quality = average</title></circle><circle cx="372.52" cy="237.42" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
+sleep_quality = average</title></circle><circle cx="376.48" cy="237.42" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.60
 exam_score = 62.99
-sleep_quality = average</title></circle><circle cx="381.10" cy="236.81" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
+sleep_quality = average</title></circle><circle cx="384.90" cy="236.81" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.70
 exam_score = 63.15
-sleep_quality = average</title></circle><circle cx="389.69" cy="236.60" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
+sleep_quality = average</title></circle><circle cx="393.31" cy="236.60" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.80
 exam_score = 63.21
-sleep_quality = average</title></circle><circle cx="398.28" cy="230.70" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
+sleep_quality = average</title></circle><circle cx="401.72" cy="230.70" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 7.90
 exam_score = 64.79
-sleep_quality = average</title></circle><circle cx="406.86" cy="224.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8
+sleep_quality = average</title></circle><circle cx="410.14" cy="224.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8
 exam_score = 66.42
-sleep_quality = average</title></circle><circle cx="415.45" cy="232.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
+sleep_quality = average</title></circle><circle cx="418.55" cy="232.64" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.10
 exam_score = 64.27
-sleep_quality = average</title></circle><circle cx="424.03" cy="222.40" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
+sleep_quality = average</title></circle><circle cx="426.97" cy="222.40" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.20
 exam_score = 67.02
-sleep_quality = average</title></circle><circle cx="432.62" cy="235.80" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
+sleep_quality = average</title></circle><circle cx="435.38" cy="235.80" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.30
 exam_score = 63.42
-sleep_quality = average</title></circle><circle cx="441.21" cy="233.21" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
+sleep_quality = average</title></circle><circle cx="443.79" cy="233.21" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.40
 exam_score = 64.12
-sleep_quality = average</title></circle><circle cx="449.79" cy="227.93" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
+sleep_quality = average</title></circle><circle cx="452.21" cy="227.93" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.50
 exam_score = 65.54
-sleep_quality = average</title></circle><circle cx="458.38" cy="227.80" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
+sleep_quality = average</title></circle><circle cx="460.62" cy="227.80" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.60
 exam_score = 65.57
-sleep_quality = average</title></circle><circle cx="466.97" cy="223.20" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
+sleep_quality = average</title></circle><circle cx="469.03" cy="223.20" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.70
 exam_score = 66.81
-sleep_quality = average</title></circle><circle cx="475.55" cy="228.99" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
+sleep_quality = average</title></circle><circle cx="477.45" cy="228.99" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.80
 exam_score = 65.25
-sleep_quality = average</title></circle><circle cx="484.14" cy="228.61" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
+sleep_quality = average</title></circle><circle cx="485.86" cy="228.61" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 8.90
 exam_score = 65.36
-sleep_quality = average</title></circle><circle cx="492.72" cy="222.15" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9
+sleep_quality = average</title></circle><circle cx="494.28" cy="222.15" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9
 exam_score = 67.09
-sleep_quality = average</title></circle><circle cx="501.31" cy="219.02" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
+sleep_quality = average</title></circle><circle cx="502.69" cy="219.02" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.10
 exam_score = 67.93
-sleep_quality = average</title></circle><circle cx="509.90" cy="223.36" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
+sleep_quality = average</title></circle><circle cx="511.10" cy="223.36" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.20
 exam_score = 66.77
-sleep_quality = average</title></circle><circle cx="518.48" cy="223.10" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
+sleep_quality = average</title></circle><circle cx="519.52" cy="223.10" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.30
 exam_score = 66.83
-sleep_quality = average</title></circle><circle cx="527.07" cy="226.58" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
+sleep_quality = average</title></circle><circle cx="527.93" cy="226.58" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.40
 exam_score = 65.90
-sleep_quality = average</title></circle><circle cx="535.66" cy="224.90" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
+sleep_quality = average</title></circle><circle cx="536.34" cy="224.90" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.50
 exam_score = 66.35
-sleep_quality = average</title></circle><circle cx="544.24" cy="223.03" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
+sleep_quality = average</title></circle><circle cx="544.76" cy="223.03" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.60
 exam_score = 66.85
-sleep_quality = average</title></circle><circle cx="552.83" cy="216.96" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
+sleep_quality = average</title></circle><circle cx="553.17" cy="216.96" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.70
 exam_score = 68.48
-sleep_quality = average</title></circle><circle cx="561.41" cy="219.01" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
+sleep_quality = average</title></circle><circle cx="561.59" cy="219.01" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.80
 exam_score = 67.93
 sleep_quality = average</title></circle><circle cx="570.00" cy="216.74" r="5" fill="#436DA6" fill-opacity="0" class="pt"><title>sleep_hours = 9.90
 exam_score = 68.54
-sleep_quality = average</title></circle><rect x="586" y="108" width="12" height="12" rx="2" fill="#1F487E"/><text x="604" y="118" font-family="sans-serif" font-size="12" fill="#5B606B">poor</text><rect x="586" y="130" width="12" height="12" rx="2" fill="#436DA6"/><text x="604" y="140" font-family="sans-serif" font-size="12" fill="#5B606B">average</text><rect x="586" y="152" width="12" height="12" rx="2" fill="#8FB0DA"/><text x="604" y="162" font-family="sans-serif" font-size="12" fill="#5B606B">good</text><text x="321" y="451" font-family="sans-serif" font-size="13" fill="#5B606B" text-anchor="middle">sleep (hours)</text><text x="16" y="254.5" font-family="sans-serif" font-size="13" fill="#5B606B" text-anchor="middle" transform="rotate(-90 16 254.5)">mean exam score</text></svg>
+sleep_quality = average</title></circle><rect x="586" y="108" width="12" height="12" rx="2" fill="#1F487E"/><text x="604" y="118" font-family="sans-serif" font-size="14" fill="#5B606B">poor</text><rect x="586" y="132" width="12" height="12" rx="2" fill="#436DA6"/><text x="604" y="142" font-family="sans-serif" font-size="14" fill="#5B606B">average</text><rect x="586" y="156" width="12" height="12" rx="2" fill="#8FB0DA"/><text x="604" y="166" font-family="sans-serif" font-size="14" fill="#5B606B">good</text><text x="326" y="451" font-family="sans-serif" font-size="15" fill="#5B606B" text-anchor="middle">sleep (hours)</text><text x="16" y="254.5" font-family="sans-serif" font-size="15" fill="#5B606B" text-anchor="middle" transform="rotate(-90 16 254.5)">mean exam score</text></svg>

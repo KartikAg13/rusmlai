@@ -7,9 +7,10 @@ side. numpy's argsort and sums use one thread whatever the setting, so one timin
 """
 
 import sys
-import time
 
 import numpy as np
+
+from common import median_ms, wanted
 
 ROWS = 630_000
 
@@ -57,27 +58,23 @@ def climb(x, y, scores, tol=1e-5):
 
 
 def main():
-    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     x, y = models()
     for name, scores in [("roc_auc", multiple_roc_auc_scores), ("neg_root_mean_squared_error", rmse_scores)]:
-        print(f"{name}: score, steps {climb(x, y, scores)[:2]}", file=sys.stderr)
-        times = []
-        for _ in range(repeats):
-            start = time.perf_counter()
-            climb(x, y, scores)
-            times.append(time.perf_counter() - start)
-        print(f"fit/HillClimbing/{name:<32} {np.median(times) * 1000:>10.1f}ms", file=sys.stderr)
+        if not wanted(f"fit/HillClimbing/{name}"):
+            continue
+        found = []  # up to 2 minutes a climb: no warm-up
+        took = median_ms(lambda: found.append(climb(x, y, scores)[:2]), repeats, warm_up=False)
+        print(f"{name}: score, steps {found[0]}", file=sys.stderr)
+        print(f"{'fit/HillClimbing/' + name:<49} {took:>10.1f}ms", file=sys.stderr)
+    if not wanted("predict/HillClimbing"):
+        return
     # A blend's predict, as rusmlai's after its default fit (RMSE): each model the climb kept
     # times its weight.
     weights = climb(x, y, rmse_scores)[2]
     used = np.flatnonzero(weights)
     kept, shares = x[:, used], weights[used]
-    times = []
-    for _ in range(max(repeats, 7)):
-        start = time.perf_counter()
-        kept @ shares
-        times.append(time.perf_counter() - start)
-    print(f"{'predict/HillClimbing':<49} {np.median(times) * 1000:>10.2f}ms", file=sys.stderr)
+    print(f"{'predict/HillClimbing':<49} {median_ms(lambda: kept @ shares, max(repeats, 7)):>10.2f}ms", file=sys.stderr)
 
 
 if __name__ == "__main__":

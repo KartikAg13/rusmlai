@@ -5,10 +5,11 @@ scikit-learn's default is 100, so that this script ends), and the same call (a w
 forest prints its size and scores, so a faster fit of a smaller or worse forest would show.
 
 `RandomForest*` and `Bagging*` grow scikit-learn's exact trees, one tree per thread with
-`n_jobs=-1`. Each timing is the median of `repeats` runs (3 by default) after one warm-up run,
+`n_jobs=-1`. Each timing is the median of `repeats` runs (10 by default) after one warm-up run,
 on one thread and on all cores.
 """
 
+import os
 import sys
 
 import numpy as np
@@ -18,12 +19,11 @@ from sklearn.preprocessing import OrdinalEncoder
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from threadpoolctl import threadpool_limits
 
-from models import NUMERIC, ROOT, TEXT
-from trees import median_ms
+from common import NUMERIC, ROOT, TEXT, median_ms, wanted
 
 
 def main() -> None:
-    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     s6e1: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
     codes: np.ndarray = OrdinalEncoder().fit_transform(s6e1[TEXT])
     x: np.ndarray = np.ascontiguousarray(np.hstack([codes, s6e1[NUMERIC].to_numpy(dtype=np.float64)]))
@@ -60,8 +60,10 @@ def main() -> None:
     print(f"S6E1 {x.shape[0]} x {x.shape[1]}, S6E2 {xc.shape[0]} x {xc.shape[1]}, median of {repeats} runs", file=sys.stderr)
     print(f"{'bench':<44} {'1 thread':>10} {'all cores':>10}", file=sys.stderr)
     for name, (make, features, target) in fits.items():
+        if not wanted(name):
+            continue
         with threadpool_limits(limits=1):
-            one: float = median_ms(lambda: make(1).fit(features, target), repeats)
+            one: float = float("nan") if os.environ.get("QUICK") else median_ms(lambda: make(1).fit(features, target), repeats)
         many: float = median_ms(lambda: make(-1).fit(features, target), repeats)
         print(f"{name:<44} {one:>8.1f}ms {many:>8.1f}ms", file=sys.stderr)
     predicts = {
@@ -70,9 +72,11 @@ def main() -> None:
         "predict_proba/RandomForestClassifier": (fitted["fit/RandomForestClassifier"], "predict_proba", xc),
     }
     for name, (model, method, features) in predicts.items():
+        if not wanted(name):
+            continue
         with threadpool_limits(limits=1):
             model.set_params(n_jobs=1)
-            one = median_ms(lambda: getattr(model, method)(features), repeats)
+            one = float("nan") if os.environ.get("QUICK") else median_ms(lambda: getattr(model, method)(features), repeats)
         model.set_params(n_jobs=-1)
         many = median_ms(lambda: getattr(model, method)(features), repeats)
         print(f"{name:<44} {one:>8.1f}ms {many:>8.1f}ms", file=sys.stderr)

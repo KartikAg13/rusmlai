@@ -10,12 +10,11 @@ use crate::{
     display::{Figure, escape},
     error::OrFatal,
     plot::{
-        own,
         SAMPLE, VALUE,
-        chart::{Body, Chart, Texts},
+        chart::{Body, Chart, Regions, Texts, Under},
         check_columns,
         error::PlotError,
-        f64s, labels, optional, rows, sample, sample_subtitle, slots,
+        f64s, labels, optional, own, rows, sample, sample_subtitle, slots,
         style::{Style, Theme},
         svg::{self, Layout, XScale, YScale, extent, finish, hlines, layout, ordered, range},
         thin, unique,
@@ -411,6 +410,7 @@ pub(crate) fn line_figure(
         points,
         rows: 0,
         fit: None,
+        under: Under::Nothing,
     };
     let chart: Chart = Chart {
         name: "plot",
@@ -433,7 +433,11 @@ pub(crate) fn thin_line(line: &[(f64, f64)]) -> Vec<(f64, f64)> {
     for run in line.chunks(k) {
         // The two kept in the line's own order: by x alone, two points of one x (a
         // precision-recall step) could swap and draw the step backwards.
-        let at = |by: fn(f64, f64) -> bool| (0..run.len()).reduce(|best, i| if by(run[i].1, run[best].1) { i } else { best }).unwrap();
+        let at = |by: fn(f64, f64) -> bool| {
+            (0..run.len())
+                .reduce(|best, i| if by(run[i].1, run[best].1) { i } else { best })
+                .unwrap()
+        };
         let (low, high): (usize, usize) = (at(|a, b| a < b), at(|a, b| a > b));
         kept.push(run[low.min(high)]);
         if low != high {
@@ -456,11 +460,17 @@ pub(crate) fn thin_line(line: &[(f64, f64)]) -> Vec<(f64, f64)> {
 /// The path data of a line through `ends`, each segment cut to `window` (x0, x1, y0, y1) as
 /// matplotlib clips: clamping its ends to `.xlim` / `.ylim` changed the slope, and a curve past
 /// `.ylim` ran flat along the edge. `px` maps a point to the page.
-pub(crate) fn clipped_path(ends: &[(f64, f64)], window: (f64, f64, f64, f64), px: impl Fn((f64, f64)) -> (f64, f64)) -> String {
+pub(crate) fn clipped_path(
+    ends: &[(f64, f64)],
+    window: (f64, f64, f64, f64),
+    px: impl Fn((f64, f64)) -> (f64, f64),
+) -> String {
     let mut d: String = String::new();
     let mut at: Option<(f64, f64)> = None;
     for pair in ends.windows(2) {
-        let Some((from, to)) = clip(pair[0], pair[1], window) else { continue };
+        let Some((from, to)) = clip(pair[0], pair[1], window) else {
+            continue;
+        };
         if at != Some(from) {
             let (x, y): (f64, f64) = px(from);
             d += &format!("M {x:.2} {y:.2} ");
@@ -473,14 +483,23 @@ pub(crate) fn clipped_path(ends: &[(f64, f64)], window: (f64, f64, f64, f64), px
 }
 
 /// The part of the segment a → b inside [x0, x1] × [y0, y1] (Liang–Barsky), or `None`.
-fn clip(a: (f64, f64), b: (f64, f64), (x0, x1, y0, y1): (f64, f64, f64, f64)) -> Option<((f64, f64), (f64, f64))> {
+fn clip(
+    a: (f64, f64),
+    b: (f64, f64),
+    (x0, x1, y0, y1): (f64, f64, f64, f64),
+) -> Option<((f64, f64), (f64, f64))> {
     // A NaN end passed every test below (1.0.min(NaN) is 1.0) and wrote "MNaN" into the path.
     if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) {
         return None;
     }
     let (dx, dy): (f64, f64) = (b.0 - a.0, b.1 - a.1);
     let (mut t0, mut t1): (f64, f64) = (0.0, 1.0);
-    for (p, q) in [(-dx, a.0 - x0), (dx, x1 - a.0), (-dy, a.1 - y0), (dy, y1 - a.1)] {
+    for (p, q) in [
+        (-dx, a.0 - x0),
+        (dx, x1 - a.0),
+        (-dy, a.1 - y0),
+        (dy, y1 - a.1),
+    ] {
         if p == 0.0 {
             if q < 0.0 {
                 return None;
@@ -491,7 +510,15 @@ fn clip(a: (f64, f64), b: (f64, f64), (x0, x1, y0, y1): (f64, f64, f64, f64)) ->
             t1 = t1.min(q / p);
         }
     }
-    let at = |t: f64| if t == 0.0 { a } else if t == 1.0 { b } else { (a.0 + t * dx, a.1 + t * dy) };
+    let at = |t: f64| {
+        if t == 0.0 {
+            a
+        } else if t == 1.0 {
+            b
+        } else {
+            (a.0 + t * dx, a.1 + t * dy)
+        }
+    };
     (t0 <= t1).then(|| (at(t0), at(t1)))
 }
 
@@ -539,6 +566,7 @@ fn try_sampled(
         points,
         rows,
         fit,
+        under: Under::Nothing,
     };
     Ok(dataset.figure(name, texts, body))
 }
@@ -555,7 +583,12 @@ fn xy_texts(x: &str, y: &str, hue: Option<String>) -> Texts {
 
 /// Intercept and slope of y = a + b·x over all rows with a value in every one of `columns`
 /// (x, y and the hue: the rows the points come from).
-fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Result<Option<(f64, f64, f64)>, PlotError> {
+fn least_squares(
+    dataset: &Dataset,
+    x: &str,
+    y: &str,
+    columns: &[&str],
+) -> Result<Option<(f64, f64, f64)>, PlotError> {
     // Cast inside each expression: a select of col(x) and col(y) fails with x = y (same name).
     let (fx, fy): (Expr, Expr) = (
         col(x).cast(DataType::Float64),
@@ -568,20 +601,41 @@ fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Resul
     // Halved only past 1e300, where x − min may overflow: half of 5e-324 rounds to 0.
     // In Rust over the two columns (`heat::near_of`, `unit_of`): the expressions read min and
     // max inside every branch, which Polars computes again for each (507 ms on S6E1).
-    let picked: DataFrame = rows(dataset, columns).select([fx.alias("x"), fy.alias("y")]).collect()?;
+    let picked: DataFrame = rows(dataset, columns)
+        .select([fx.alias("x"), fy.alias("y")])
+        .collect()?;
     let (xs, ys): (Vec<f64>, Vec<f64>) = (f64s(&picked, "x")?, f64s(&picked, "y")?);
-    let (x0, y0): (f64, f64) = (crate::metadata::dataset::stats::extent(&xs).0, crate::metadata::dataset::stats::extent(&ys).0);
-    let ((hx, nx, mx), (hy, ny, my)) = (crate::plot::heat::near_of(&xs), crate::plot::heat::near_of(&ys));
+    let (x0, y0): (f64, f64) = (
+        crate::metadata::dataset::stats::extent(&xs).0,
+        crate::metadata::dataset::stats::extent(&ys).0,
+    );
+    let ((hx, nx, mx), (hy, ny, my)) = (
+        crate::plot::heat::near_of(&xs),
+        crate::plot::heat::near_of(&ys),
+    );
     let rx: f64 = crate::metadata::dataset::stats::extent(&nx).1; // 0 for one x value, which rounding must not turn into a slope
-    let (mut ux, mut uy): (Vec<f64>, Vec<f64>) = (nx.iter().map(|v| v - mx).collect(), ny.iter().map(|v| v - my).collect());
-    let (sx, sy): (f64, f64) = (crate::plot::heat::unit_of(&mut ux), crate::plot::heat::unit_of(&mut uy));
-    let (sxy, sxx): (f64, f64) = (crate::plot::heat::dot(&ux, &uy), crate::plot::heat::dot(&ux, &ux));
+    let (mut ux, mut uy): (Vec<f64>, Vec<f64>) = (
+        nx.iter().map(|v| v - mx).collect(),
+        ny.iter().map(|v| v - my).collect(),
+    );
+    let (sx, sy): (f64, f64) = (
+        crate::plot::heat::unit_of(&mut ux),
+        crate::plot::heat::unit_of(&mut uy),
+    );
+    let (sxy, sxx): (f64, f64) = (
+        crate::plot::heat::dot(&ux, &uy),
+        crate::plot::heat::dot(&ux, &ux),
+    );
     if !(rx > 0.0 && sx > 0.0 && sxx > 0.0) {
         return Ok(None); // one x value: no line
     }
     // A constant y (sy = 0, its scaled sums NaN) is the flat line through it. The halves (h)
     // come back out of the slope and the means.
-    let slope: f64 = if sy > 0.0 { sxy / sxx * (sy / sx) * (hx / hy) } else { 0.0 };
+    let slope: f64 = if sy > 0.0 {
+        sxy / sxx * (sy / sx) * (hx / hy)
+    } else {
+        0.0
+    };
     // Through the means, from the smallest x: x̄ − x0 and ȳ − y0.
     let at_x0: f64 = y0 + (my / hy - slope * (mx / hx));
     Ok((slope.is_finite() && at_x0.is_finite()).then_some((x0, at_x0, slope)))
@@ -591,9 +645,17 @@ fn least_squares(dataset: &Dataset, x: &str, y: &str, columns: &[&str]) -> Resul
 /// `rows > 0` marks sampled points: `.sample(n)` draws n of them.
 /// Whether chart `name` draws lines (`plot` and the curves of `plot::model`), not dots.
 pub(crate) fn is_line(name: &str) -> bool {
-    matches!(name, "plot" | "RocCurveDisplay" | "PrecisionRecallDisplay" | "CalibrationDisplay")
+    matches!(
+        name,
+        "plot"
+            | "RocCurveDisplay"
+            | "PrecisionRecallDisplay"
+            | "CalibrationDisplay"
+            | "LearningCurveDisplay"
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_xy(
     name: &str,
     texts: &Texts,
@@ -601,6 +663,7 @@ pub(crate) fn render_xy(
     points: &[(f64, f64, usize)],
     rows: usize,
     fit: Option<(f64, f64, f64)>,
+    under: &Under,
     style: &Style,
 ) -> String {
     let theme: Theme = style.theme();
@@ -614,7 +677,8 @@ pub(crate) fn render_xy(
     let hidden = |p: &(f64, f64, usize)| grouped && !cols.contains(&p.2);
     let mut rows: usize = rows;
     let points: Vec<(f64, f64, usize)> = if rows > 0 {
-        let visible: Vec<(f64, f64, usize)> = points.iter().filter(|p| !hidden(p)).copied().collect();
+        let visible: Vec<(f64, f64, usize)> =
+            points.iter().filter(|p| !hidden(p)).copied().collect();
         rows -= points.len() - visible.len(); // a hidden group is no part of "sampled from"
         thin(&visible, style.sample.unwrap_or(SAMPLE))
     } else {
@@ -622,7 +686,10 @@ pub(crate) fn render_xy(
     };
     // A NaN point (a ROC curve with no positive row) is not drawn, as matplotlib skips it: in
     // the SVG it would be cy="NaN", which no renderer reads.
-    let points: Vec<(f64, f64, usize)> = points.into_iter().filter(|p| p.0.is_finite() && p.1.is_finite()).collect();
+    let points: Vec<(f64, f64, usize)> = points
+        .into_iter()
+        .filter(|p| p.0.is_finite() && p.1.is_finite())
+        .collect();
     let mut color_of: Vec<Option<String>> = vec![None; hue_labels.len().max(1)];
     for (s, &j) in cols.iter().enumerate() {
         color_of[j] = Some(if grouped {
@@ -634,8 +701,17 @@ pub(crate) fn render_xy(
     let shown = || points.iter().filter(|p| color_of[p.2].is_some());
     // scikit-learn draws the perfectly calibrated line from (0, 0) to (1, 1), so its axes
     // always hold it (a slice of negative rows only had none in view).
-    let unit: &[f64] = if name == "CalibrationDisplay" { &[0.0, 1.0] } else { &[] };
-    let (x_lo, x_hi): (f64, f64) = style.xlim.unwrap_or_else(|| {
+    let unit: &[f64] = if name == "CalibrationDisplay" {
+        &[0.0, 1.0]
+    } else {
+        &[]
+    };
+    let regions: Option<&Regions> = if let Under::Regions(regions) = under {
+        Some(regions)
+    } else {
+        None
+    };
+    let (x_lo, x_hi): (f64, f64) = style.xlim.or(regions.map(|r| r.x)).unwrap_or_else(|| {
         extent(
             shown()
                 .map(|p| p.0)
@@ -657,10 +733,22 @@ pub(crate) fn render_xy(
     }
     let l: Layout = layout(style, subtitle, 1, 0.0, &items);
     // Lines use the data range like seaborn; points keep the old axis from 0.
-    let (y_lo, y_hi): (f64, f64) = match (name, style.ylim) {
+    let bands: &[(f64, f64, f64, usize)] = if let Under::Bands(bands) = under {
+        bands
+    } else {
+        &[]
+    };
+    let bands = || {
+        bands
+            .iter()
+            .filter(|b| color_of[b.3].is_some() && b.1.is_finite() && b.2.is_finite())
+    };
+    let (y_lo, y_hi): (f64, f64) = match (name, style.ylim.or(regions.map(|r| r.y))) {
+        (_, Some(limits)) => limits,
         (name, None) if is_line(name) => extent(
             shown()
                 .map(|p| p.1)
+                .chain(bands().flat_map(|b| [b.1, b.2]))
                 .chain(style.hlines.iter().map(|line| line.0))
                 .chain(unit.iter().copied()),
         ),
@@ -671,12 +759,45 @@ pub(crate) fn render_xy(
     let window: (f64, f64, f64, f64) = (x_lo, x_hi, y_lo, y_hi);
 
     let mut out: String = svg::card(&theme, &texts.title(style), subtitle, l.width, l.height);
+    if let Some(regions) = regions {
+        let named = |k: usize| {
+            color_of[k]
+                .as_deref()
+                .map(|color| (color, format!("{} = {}", texts.hue, hue_labels[k])))
+        };
+        draw_regions(&mut out, regions, window, (&xscale, &scale), named);
+    }
     scale.draw(&mut out, &theme, l.left, l.width - l.right);
     xscale.draw(&mut out, &theme, scale.bottom() + 22.0);
+    // The band of each line: its upper edge forward, its lower edge back, inside the plot.
+    for (j, color) in color_of.iter().enumerate() {
+        let Some(color) = color else { continue };
+        let band: Vec<(f64, f64, f64)> = (bands()
+            .filter(|b| b.3 == j && (x_lo..=x_hi).contains(&b.0)))
+        .map(|b| (b.0, b.1.clamp(y_lo, y_hi), b.2.clamp(y_lo, y_hi)))
+        .collect();
+        if band.len() > 1 {
+            let edge = band
+                .iter()
+                .map(|b| (b.0, b.2))
+                .chain(band.iter().rev().map(|b| (b.0, b.1)));
+            let points: Vec<String> = edge
+                .map(|(x, y)| format!("{:.2},{:.2}", xscale.x(x), scale.y(y)))
+                .collect();
+            out.push_str(&format!(
+                r##"<polygon points="{}" fill="{color}" fill-opacity="0.2"/>"##,
+                points.join(" ")
+            ));
+        }
+    }
     if is_line(name) {
         for (j, color) in color_of.iter().enumerate() {
             let Some(color) = color else { continue };
-            let ends: Vec<(f64, f64)> = points.iter().filter(|p| p.2 == j).map(|p| (p.0, p.1)).collect();
+            let ends: Vec<(f64, f64)> = points
+                .iter()
+                .filter(|p| p.2 == j)
+                .map(|p| (p.0, p.1))
+                .collect();
             let d: String = clipped_path(&ends, window, |(x, y)| (xscale.x(x), scale.y(y)));
             out.push_str(&format!(
                 r##"<path d="{d}" fill="none" stroke="{color}" stroke-width="2"/>"##
@@ -692,6 +813,11 @@ pub(crate) fn render_xy(
     } else {
         ("3.5", "0.6")
     };
+    // A dot on a region of its own color shows by its edge.
+    let edge: String = match regions {
+        Some(_) => format!(r##" stroke="{}" stroke-width="1""##, theme.background),
+        None => String::new(),
+    };
     // A line of one point draws nothing: its point shows instead (one calibration bin).
     let mut per_group: Vec<usize> = vec![0; color_of.len()];
     points.iter().for_each(|p| per_group[p.2] += 1);
@@ -699,6 +825,7 @@ pub(crate) fn render_xy(
         let Some(color) = &color_of[j] else { continue };
         let opacity: &str = match is_line(name) && per_group[j] == 1 {
             true => "1",
+            false if regions.is_some() => "0.95",
             false => opacity,
         };
         // A point outside `.xlim` / `.ylim` is not drawn, as in matplotlib (not stuck to the edge).
@@ -716,7 +843,7 @@ pub(crate) fn render_xy(
             hover += &format!("\n{} = {}", texts.hue, hue_labels[j]);
         }
         out.push_str(&format!(
-            r##"<circle cx="{:.2}" cy="{:.2}" r="{radius}" fill="{color}" fill-opacity="{opacity}"><title>{}</title></circle>"##,
+            r##"<circle cx="{:.2}" cy="{:.2}" r="{radius}" fill="{color}" fill-opacity="{opacity}"{edge}><title>{}</title></circle>"##,
             xscale.x(px),
             scale.y(py),
             escape(&hover)
@@ -757,6 +884,58 @@ pub(crate) fn render_xy(
     out
 }
 
+/// The regions of `DecisionBoundaryDisplay` under the axes: a rectangle per run of grid points
+/// with one class and one strength in a row, not 10,000 squares. `named` gives a class its color
+/// and hover text (`None`: hidden by `.hue_order`).
+fn draw_regions<'a>(
+    out: &mut String,
+    regions: &Regions,
+    (x_lo, x_hi, y_lo, y_hi): (f64, f64, f64, f64),
+    (xscale, scale): (&XScale, &YScale),
+    named: impl Fn(usize) -> Option<(&'a str, String)>,
+) {
+    const LEVELS: f64 = 12.0;
+    let n: usize = regions.size;
+    // Point i stands for the span halfway to its neighbours, cut to the plot.
+    let span = |i: usize, (lo, hi): (f64, f64), (from, to): (f64, f64)| {
+        let at = |i: f64| lo + (hi - lo) * (i / (n - 1) as f64).clamp(0.0, 1.0);
+        (
+            at(i as f64 - 0.5).clamp(from, to),
+            at(i as f64 + 0.5).clamp(from, to),
+        )
+    };
+    let level = |sure: f64| (sure.clamp(0.0, 1.0) * LEVELS).round();
+    // Whole pixels of the PNG (drawn at 2×): neighbours meet, where rounded sizes left a seam.
+    let snap = |v: f64| (v * 2.0).round() / 2.0;
+    for (r, row) in regions.cells.chunks(n).enumerate() {
+        let (low, high): (f64, f64) = span(r, regions.y, (y_lo, y_hi));
+        let mut start: usize = 0;
+        while start < n {
+            let (class, sure): (usize, f64) = (row[start].0, level(row[start].1));
+            let len: usize = row[start..]
+                .iter()
+                .take_while(|c| c.0 == class && level(c.1) == sure)
+                .count();
+            let (left, right): (f64, f64) = (
+                span(start, regions.x, (x_lo, x_hi)).0,
+                span(start + len - 1, regions.x, (x_lo, x_hi)).1,
+            );
+            start += len;
+            let Some((color, hover)) = named(class).filter(|_| right > left && high > low) else {
+                continue;
+            };
+            let (x, y): (f64, f64) = (snap(xscale.x(left)), snap(scale.y(high)));
+            out.push_str(&format!(
+                r##"<rect x="{x}" y="{y}" width="{}" height="{}" fill="{color}" fill-opacity="{:.2}" shape-rendering="crispEdges"><title>{}</title></rect>"##,
+                snap(xscale.x(right)) - x,
+                snap(scale.y(low)) - y,
+                0.08 + 0.42 * sure / LEVELS,
+                escape(&hover)
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,9 +953,13 @@ mod tests {
     #[test]
     fn thin_keeps_the_order_of_points_with_one_x() {
         // Below the cap every point stays; above it the kept points are a subsequence.
-        let step: Vec<(f64, f64)> = (0..1_001).map(|i| (f64::from(i / 2), f64::from(1_001 - i))).collect();
+        let step: Vec<(f64, f64)> = (0..1_001)
+            .map(|i| (f64::from(i / 2), f64::from(1_001 - i)))
+            .collect();
         assert_eq!(thin_line(&step), step);
-        let long: Vec<(f64, f64)> = (0..10_000).map(|i| (f64::from(i / 2), f64::from(10_000 - i))).collect();
+        let long: Vec<(f64, f64)> = (0..10_000)
+            .map(|i| (f64::from(i / 2), f64::from(10_000 - i)))
+            .collect();
         let kept: Vec<(f64, f64)> = thin_line(&long);
         let mut rest = long.iter();
         assert!(kept.iter().all(|k| rest.any(|p| p == k)));

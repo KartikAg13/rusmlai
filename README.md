@@ -2,7 +2,7 @@
 
 A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn and seaborn. Tables run on [Polars](https://docs.pola.rs/). The same code works in a `.rs` program and in a Jupyter notebook through the [evcxr](https://github.com/evcxr/evcxr) kernel.
 
-rusmlai is young, but it works end to end today: load a CSV, look at it, clean it, draw 18 kinds of chart, preprocess, split, train linear models, trees, forests and boosters, score them, and compare every run in a training journal. Speed comparisons against the Python stack are being re-run on the current code; the numbers will be published once the long benchmark is done.
+It covers a whole workflow: load a CSV, look at it, clean it, draw charts, preprocess, split, train linear models, trees, forests, boosters and rankers, score them, and compare every run in a training journal. A trained model can go back to Python as the scikit-learn, XGBoost, LightGBM or CatBoost object it stands for.
 
 ## Install
 
@@ -16,9 +16,24 @@ cargo add rusmlai
 
 rusmlai runs on Polars, a large crate: the first build prints `Compiling` lines for a few minutes, once. Later builds take seconds.
 
-## What works today
+In a Jupyter notebook, install the [evcxr kernel](https://github.com/evcxr/evcxr/tree/main/evcxr_jupyter) and start with this cell. `:cache` keeps the compiled Polars for the next notebook:
 
-```rust
+```text
+:cache 5000
+:dep rusmlai = "1.0"
+```
+
+The API reference, with examples in Rust and in Python, is on [docs.rs](https://docs.rs/rusmlai).
+
+rusmlai follows semantic versioning:
+
+- Code that compiles with 1.0 compiles with every 1.x release, except where it uses Polars types (`ds.dataframe()`, the `Series` from `predict`). Those follow Polars' own releases; take them from `rusmlai::polars` and they always match.
+- A model saved with `model.save` loads in every later 1.x release.
+- The same data, settings and `random_state` give the same model on one machine and one release. A fix that brings a number closer to the Python library's can ship in any release.
+
+## What it does
+
+```rust,no_run
 use rusmlai::prelude::*;
 
 fn main() {
@@ -50,12 +65,16 @@ fn main() {
 - The stats go into a `metadata/` folder next to the CSV, with the size and modification time of the file. The next `read_csv` of an unchanged file loads them and does not compute them again.
 - The `metadata/` folder is trusted like code: its files set what scalers, imputers and models learn. For a data folder that came from someone else with its `metadata/` folder, call `set_cache(false)` first (or set `RUSMLAI_CACHE=off`). rusmlai then reads and writes nothing next to your data.
 - `select` and `drop` share the stats of the original dataset. They do not copy or compute them again.
-- Chart results get the same cache. The aggregated numbers of each chart are stored per CSV, so a chart comes back instantly, also after a restart.
-- Tables print as text in a terminal and as HTML tables in a Jupyter notebook. `notebooks/s6e1.ipynb` and `s6e2.ipynb` are sample notebooks with every chart, one per cell.
+- Chart results get the same cache. The aggregated numbers of each chart are stored per CSV, so drawing it again computes nothing, also after a restart.
+- Cleaning and reshaping use pandas' names: `dropna`, `fillna`, `astype`, `query`, `assign`, `merge`, `concat`, `groupby`, `pivot_table`, `melt`, `get_dummies`, `sort_values`, `value_counts`, `corr`, `rank` and more. `to_csv` writes the table and its stats.
+- Tables print as text in a terminal and as HTML tables in a Jupyter notebook.
 
 Charts use seaborn's names and draw SVG with hover values:
 
-```rust
+```rust,no_run
+use rusmlai::prelude::*;
+
+let ds = read_csv("train.csv");
 ds.countplot("course", "");
 ds.bar("gender", "exam_score", "course", "mean")
     .palette("colorblind")
@@ -72,11 +91,12 @@ ds.bar("course", "exam_score", "", "mean")
 ```
 
 - The charts are `bar`, `countplot`, `describe_bar`, `pie`, `hist`, `boxplot`, `stripplot`, `violinplot`, `kdeplot`, `qqplot`, `heatmap`, `corrplot`, `scatter`, `plot`, `regplot`, `pairplot`, `missing` and `missing_matrix`.
+- Model charts have scikit-learn's names: `ConfusionMatrixDisplay`, `RocCurveDisplay`, `PrecisionRecallDisplay`, `PredictionErrorDisplay`, `CalibrationDisplay`, `LearningCurveDisplay` and `DecisionBoundaryDisplay`.
 - Options chain like keyword arguments in Python: `title`, `subtitle`, `xlabel`, `ylabel`, `palette`, `colors`, `color`, `color_map`, `theme`, `size`, `order`, `hue_order`, `sort`, `top`, `values`, `ylim`, `xlim`, `cmap`, `sample`, `horizontal`, `percent`, `stacked`, `hline`, `vline`, `legend`, `kde`. `set_theme` and `set_palette` set defaults for a whole notebook.
 - Colors take hex codes or names: `"teal"`, `"tab:blue"`, or `"C0"` for the first color of the current palette. By default each category gets its own color from the `rusmlai` palette; `colorblind`, `tab10`, `deep` and five more palettes are options.
 - Heatmaps draw a color scale. Long category names tilt instead of being cut.
 - In a notebook, a chart shows itself. In a program, it saves itself to `metadata/plots/{title}.png` next to the CSV, unless you call `.save(path)` (`.png` or `.svg`).
-- A PNG takes about 0.1 s to draw when dependencies are optimized, and about 0.5 s in a plain debug build. To make `cargo run` fast for charts and for Polars, add this to your `Cargo.toml` (the first build then takes longer):
+- A plain `cargo run` builds everything without optimization, which slows down charts and Polars. To optimize the dependencies only, add this to your `Cargo.toml` (the first build then takes longer):
 
   ```toml
   [profile.dev.package."*"]
@@ -85,8 +105,8 @@ ds.bar("course", "exam_score", "", "mean")
 
 ## Models
 
-```rust
-use rusmlai::{prelude::*, steps};
+```rust,no_run
+use rusmlai::prelude::*;
 
 fn main() {
     let ds: Dataset = read_csv("train.csv").drop(&["id"]);
@@ -101,11 +121,27 @@ fn main() {
 }
 ```
 
-- Transformers: `StandardScaler`, `MinMaxScaler`, `MaxAbsScaler`, `RobustScaler`, `SimpleImputer`, `OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `CountEncoder`, `TargetEncoder`, `KBinsDiscretizer` and `QuantileTransformer`, with scikit-learn's settings. They learn from the cached stats, so a fit makes no pass over the data.
-- Models: `LinearRegression`, `Ridge`, `Lasso`, `ElasticNet`, `RidgeCV`, `LogisticRegression` (two or more classes), `LogisticRegressionCV`, `RidgeClassifier` and `DummyRegressor`. They give scikit-learn's coefficients. `DecisionTreeClassifier` and `DecisionTreeRegressor` grow scikit-learn's tree when each feature has at most 255 distinct values (more values go into 255 buckets), and take missing values as they are. `RandomForestClassifier` and `RandomForestRegressor` grow many of those trees on all cores, and `BaggingClassifier` and `BaggingRegressor` average copies of any model. `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor` are scikit-learn's histogram gradient boosting, tree for tree: early stopping, its five regression losses (squared and absolute error, quantile, Poisson, gamma), class weights, and text columns as categorical features with no encoding; plus LightGBM's `subsample`, `l1_regularization` and `min_split_gain`. `AdaBoostClassifier` is SAMME on decision trees. `ExtraTreesClassifier` and `ExtraTreesRegressor` draw random splits. `XGBRegressor` / `XGBClassifier`, `LGBMRegressor` / `LGBMClassifier` and `CatBoostRegressor` / `CatBoostClassifier` keep their library's names, defaults and split rules. The boosters take an eval set (`fit_eval_set`), and XGB and LGBM take `early_stopping_rounds`, which stop where XGBoost and LightGBM stop. `StackingClassifier`, `StackingRegressor` and `HillClimbing` combine models. The tree and forest classifiers take `class_weight`, and every tree model takes `max_leaf_nodes`. Their scores agree with scikit-learn's as two of its own seeds agree.
-- Metrics with scikit-learn's names: `r2_score`, `mean_squared_error`, `accuracy_score`, `balanced_accuracy_score`, `precision_score`, `recall_score`, `f1_score`, `classification_report`, `log_loss`, `roc_auc_score`, `confusion_matrix` and more.
-- Model selection: `GridSearchCV` (scikit-learn's folds, `cv_results_`, `best_params_`, nested names such as `estimator__max_depth`), `cross_val_score`, `cross_val_predict`, `KFold` and `StratifiedKFold`. The fits run in parallel, and the candidates of a fold share its bins.
-- A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file.
+- Transformers: `StandardScaler`, `MinMaxScaler`, `MaxAbsScaler`, `RobustScaler`, `SimpleImputer`, `OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `CountEncoder`, `TargetEncoder`, `KBinsDiscretizer`, `QuantileTransformer` and `PCA`, with scikit-learn's settings. Most learn from the cached stats, so their fit makes no pass over the data. `RandomOverSampler` and `RandomUnderSampler` even out the classes of a `Pipeline`'s training rows, with imbalanced-learn's draws.
+- Models, each with its library's names, defaults and settings:
+
+  | Family | Types |
+  |---|---|
+  | Linear | `LinearRegression` (with an OLS `summary`), `Ridge`, `Lasso`, `ElasticNet`, `RidgeCV`, `RidgeClassifier`, `LogisticRegression` (two or more classes), `LogisticRegressionCV` |
+  | Trees and forests | `DecisionTree*`, `RandomForest*`, `ExtraTrees*`, `Bagging*` (copies of any model), `AdaBoostClassifier` |
+  | Boosting | `HistGradientBoosting*`, `XGBRegressor` / `XGBClassifier`, `LGBMRegressor` / `LGBMClassifier`, `CatBoostRegressor` / `CatBoostClassifier` |
+  | Ranking | `XGBRanker`, `LGBMRanker` |
+  | Naive Bayes | `GaussianNB`, `CategoricalNB` (text columns as they are) |
+  | Combining models | `StackingClassifier`, `StackingRegressor`, `HillClimbing` |
+  | Baseline | `DummyRegressor` |
+
+  `*` stands for both `Classifier` and `Regressor`.
+- How close they are to Python: the linear models and naive Bayes give scikit-learn's numbers. A decision tree is scikit-learn's tree when each feature has at most 255 distinct values (more values go into 255 buckets, and `max_bins` raises that; on a small table it can matter). A forest draws its own random rows, so its scores agree with scikit-learn's as two of scikit-learn's own seeds agree. The boosters follow the split rules of the library they are named after, and the tests compare them with it on fixed data.
+- Trees take missing values as they are, and the boosters take text columns with no encoding. The boosters also take an eval set (`fit_eval_set`), and XGB and LGBM take `early_stopping_rounds`, which stop where XGBoost and LightGBM stop (`LGBMRanker` as with `eval_at=[5]`).
+- A ranker learns the order of rows inside a group, such as the results of one search. `XGBRanker::new("query")` names the column that says which rows belong together, and `ndcg_score` scores the order. Hold out whole groups with `GroupKFold::new("query")`.
+- Metrics with scikit-learn's names: `r2_score`, `mean_squared_error`, `accuracy_score`, `balanced_accuracy_score`, `precision_score`, `recall_score`, `f1_score`, `classification_report`, `log_loss`, `roc_auc_score`, `ndcg_score`, `confusion_matrix` and more.
+- Model selection: `GridSearchCV` and `RandomizedSearchCV` (scikit-learn's folds, one scorer or several, `cv_results_`, `best_params_`, nested names such as `estimator__max_depth`), `cross_val_score`, `cross_val_predict`, `learning_curve` and `validation_curve`, with `KFold`, `StratifiedKFold`, `GroupKFold`, `ShuffleSplit`, `TimeSeriesSplit` and `RepeatedKFold`, which give scikit-learn's rows for the same seed. The fits run in parallel, and the candidates of a fold share its bins.
+- A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file. `model.save_skops(path)` writes a file that Python's `skops.io.load` reads as the fitted scikit-learn, XGBoost, LightGBM or CatBoost model, alone or in a `Pipeline`, bag, stack or search. A model that Python trained can't be loaded in rusmlai yet.
+- `TreeExplainer` and `LinearExplainer` give SHAP values, and `.beeswarm()` draws them. `permutation_importance` works on every model. The tree and forest classifiers take `class_weight`, and tree models take monotone constraints; the boosters take interaction constraints too (CatBoost has none). XGB and LGBM take dropout (DART) and leave out the trees that XGBoost and LightGBM leave out. LGBM takes gradient sampling (GOSS) and the random forest mode (`rf`), and draws the rows that LightGBM draws with `n_jobs=1`.
 - Errors name the fix: `feature 'course' is str, not a number: encode it with OneHotEncoder or OrdinalEncoder in the ColumnTransformer`.
 
 ## Conventions
@@ -116,7 +152,7 @@ fn main() {
 
 ## Roadmap
 
-Done: everything above. Next, for 1.0: a learning-curve chart, more of scikit-learn's settings on each model, and monotone and interaction constraints on the boosters. kNN, naive Bayes and the unsupervised models (k-means, PCA and others) come in 1.2.
+Next: more of scikit-learn's settings on each model. kNN and clustering (k-means and others) come in 1.2.
 
 ## Contributing
 

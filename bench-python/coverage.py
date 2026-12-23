@@ -2,7 +2,7 @@
 
 The cases the benchmark audit of 2026-12-21 (Part 1A) found untimed, like for like: the same rows,
 columns, settings and calls as the Rust bench, each named as its criterion bench. The median of
-`repeats` runs (3 by default) after one warm-up run, on one thread (`threadpool_limits(1)`,
+`repeats` runs (10 by default) after one warm-up run, on one thread (`threadpool_limits(1)`,
 `n_jobs=1`) and on all cores (`n_jobs=os.cpu_count()`). Where a library has no threads, both
 columns are the same code. pandas has no CountEncoder: `value_counts` and `map` stand in, as in
 extras.py. Save and load are `joblib.dump` / `joblib.load`. The journal's `load_run` has no Python
@@ -18,24 +18,41 @@ import sys
 import joblib
 import numpy as np
 import pandas as pd
-from catboost import CatBoostRegressor
-from lightgbm import LGBMRegressor, early_stopping
+from catboost import CatBoostClassifier, CatBoostRegressor
+from lightgbm import LGBMClassifier, LGBMRegressor, early_stopping
 from sklearn.calibration import CalibrationDisplay
 from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import (
+    AdaBoostClassifier,
+    BaggingClassifier,
     BaggingRegressor,
+    ExtraTreesClassifier,
     ExtraTreesRegressor,
+    HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
+    RandomForestClassifier,
     RandomForestRegressor,
+    StackingClassifier,
     StackingRegressor,
 )
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import (
+    ElasticNet,
+    Lasso,
+    LinearRegression,
+    LogisticRegression,
+    LogisticRegressionCV,
+    Ridge,
+    RidgeClassifier,
+    RidgeCV,
+)
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     PredictionErrorDisplay,
     confusion_matrix,
     f1_score,
+    get_scorer,
     precision_score,
     recall_score,
 )
@@ -53,9 +70,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from threadpoolctl import threadpool_limits
 from xgboost import XGBClassifier, XGBRegressor
 
-from common import DPI, SIZE, plt, pr_display, roc_display
-from models import NUMERIC, ROOT, TEXT
-from trees import median_ms
+from common import DPI, NUMERIC, ROOT, SIZE, TEXT, median_ms, plt, pr_display, roc_display, wanted
 
 HEART = "Heart Disease"
 ROWS = 100_000
@@ -82,8 +97,69 @@ def svg(display) -> bytes:
     return out.getvalue()
 
 
+def every_type(works: dict, xr: np.ndarray, yr: np.ndarray, xc: np.ndarray, yc: np.ndarray) -> None:
+    """coverage.rs's `every_type`, on the same 20,000 rows: save / load of each other model type,
+    the classifiers' eval set, two more native exports, stacking's transform and a scorer.
+    Python has no model journal, so `load_run` has no row here."""
+    y01 = (yc == "Presence").astype(int)  # XGBoost takes classes 0 and 1
+    reg = {
+        "DummyRegressor": DummyRegressor(),
+        "Ridge": Ridge(random_state=42),
+        "Lasso": Lasso(random_state=42),
+        "ElasticNet": ElasticNet(random_state=42),
+        "RidgeCV": RidgeCV(),
+        "ExtraTreesRegressor": ExtraTreesRegressor(n_estimators=10, random_state=42),
+        "BaggingRegressor": BaggingRegressor(DecisionTreeRegressor(random_state=42), random_state=42),
+    }
+    clf = {
+        "RidgeClassifier": RidgeClassifier(random_state=42),
+        "LogisticRegression": LogisticRegression(solver="newton-cholesky", random_state=42),
+        "LogisticRegressionCV": LogisticRegressionCV(solver="newton-cholesky", scoring="accuracy", random_state=42),
+        "DecisionTreeClassifier": DecisionTreeClassifier(random_state=42),
+        "RandomForestClassifier": RandomForestClassifier(n_estimators=10, random_state=42),
+        "ExtraTreesClassifier": ExtraTreesClassifier(n_estimators=10, random_state=42),
+        "BaggingClassifier": BaggingClassifier(DecisionTreeClassifier(random_state=42), random_state=42),
+        "AdaBoostClassifier": AdaBoostClassifier(random_state=42),
+        "HistGradientBoostingClassifier": HistGradientBoostingClassifier(early_stopping=False, random_state=42),
+        "XGBClassifier": XGBClassifier(random_state=42),
+        "LGBMClassifier": LGBMClassifier(random_state=42, verbose=-1),
+        "CatBoostClassifier": CatBoostClassifier(iterations=100, verbose=0, random_seed=42, allow_writing_files=False),
+    }
+    fitted = {name: model.fit(xr, yr) for name, model in reg.items()}
+    fitted |= {name: model.fit(xc, y01 if name == "XGBClassifier" else yc) for name, model in clf.items()}
+    for name, model in fitted.items():
+        path = OUT / f"{name}.joblib"
+        joblib.dump(model, path)
+        print(f"{name}: {path.stat().st_size // 1000} kB", file=sys.stderr)
+        works[f"save/{name}"] = lambda jobs, m=model, p=path: joblib.dump(m, p)
+        works[f"load/{name}"] = lambda jobs, p=path: joblib.load(p)
+
+    xt, yt, xe, ye = xc[:16_000], y01[:16_000], xc[16_000:], y01[16_000:]
+    works |= {
+        "fit_eval_set/XGBClassifier": lambda jobs: XGBClassifier(early_stopping_rounds=10, n_jobs=jobs).fit(
+            xt, yt, eval_set=[(xe, ye)], verbose=False),
+        "fit_eval_set/LGBMClassifier": lambda jobs: LGBMClassifier(n_jobs=jobs, verbose=-1).fit(
+            xt, yt, eval_set=[(xe, ye)], callbacks=[early_stopping(10, verbose=False)]),
+        "fit_eval_set/HistGradientBoostingClassifier": lambda jobs: HistGradientBoostingClassifier(
+            early_stopping=True, random_state=42).fit(xt, yt, X_val=xe, y_val=ye),
+    }
+    lgbm, catboost = fitted["LGBMClassifier"], fitted["CatBoostClassifier"]
+    works["export/LGBMClassifier"] = lambda jobs: lgbm.booster_.save_model(OUT / "lgbm-classifier.txt")
+    works["export/CatBoostClassifier"] = lambda jobs: catboost.save_model(str(OUT / "catboost-classifier.json"), format="json")
+    accuracy, logistic = get_scorer("accuracy"), fitted["LogisticRegression"]
+    works["evaluate/LogisticRegression"] = lambda jobs: accuracy(logistic, xc, yc)
+
+    regressors = StackingRegressor(
+        [("ridge", Ridge()), ("tree", DecisionTreeRegressor(max_depth=8, random_state=42))]).fit(xr, yr)
+    classifiers = StackingClassifier(
+        [("logistic", LogisticRegression(solver="newton-cholesky")),
+         ("tree", DecisionTreeClassifier(max_depth=8, random_state=42))]).fit(xc, yc)
+    works["transform/StackingRegressor"] = lambda jobs: regressors.transform(xr)
+    works["transform/StackingClassifier"] = lambda jobs: classifiers.transform(xc)
+
+
 def main() -> None:
-    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    repeats: int = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     OUT.mkdir(parents=True, exist_ok=True)
     raw1: pd.DataFrame = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
     s6e1: pd.DataFrame = raw1.drop(columns=["id"])
@@ -251,15 +327,16 @@ def main() -> None:
         works[f"load/{name}"] = lambda jobs, p=path: joblib.load(p)
     xgb = XGBClassifier().fit(xh, (yh == "Presence").astype(int))
     works["export/XGBClassifier"] = lambda jobs: xgb.save_model(OUT / "xgb-classifier.json")
+    every_type(works, codes[:20_000], yr[:20_000], x2raw[:20_000], y2[:20_000])
 
     filters = sys.argv[2:]
     print(f"median of {repeats} runs", file=sys.stderr)
     print(f"{'bench':<56} {'1 thread':>10} {'all cores':>10}", file=sys.stderr)
     for name, work in works.items():
-        if filters and not any(pattern in name for pattern in filters):
+        if not wanted(name) or filters and not any(pattern in name for pattern in filters):
             continue
         with threadpool_limits(limits=1):
-            one: float = median_ms(lambda: work(1), repeats)
+            one: float = float("nan") if os.environ.get("QUICK") else median_ms(lambda: work(1), repeats)
         many: float = median_ms(lambda: work(ALL), repeats)
         print(f"{name:<56} {one:>8.1f}ms {many:>8.1f}ms", file=sys.stderr)
 

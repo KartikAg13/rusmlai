@@ -35,7 +35,9 @@ pub fn file_fingerprint(path: impl AsRef<Path>) -> io::Result<(u64, u64)> {
     let meta: Metadata = fs::metadata(path)?;
     let mtime: u64 = match meta.modified()?.duration_since(UNIX_EPOCH) {
         Ok(since) => since.as_nanos() as u64,
-        Err(before) => i64::try_from(before.duration().as_nanos()).map_err(io::Error::other)?.wrapping_neg() as u64,
+        Err(before) => i64::try_from(before.duration().as_nanos())
+            .map_err(io::Error::other)?
+            .wrapping_neg() as u64,
     };
     Ok((meta.len(), mtime))
 }
@@ -72,7 +74,9 @@ pub fn read_jsonl<T: DeserializeOwned>(path: &Path, fingerprint: (u64, u64)) -> 
     // Bytes: a line cut inside a multibyte character is no UTF-8, and must not take the rest.
     let bytes: Vec<u8> = fs::read(path).ok()?;
     let mut lines = bytes.split(|b| *b == b'\n');
-    if serde_json::from_slice::<(u64, u64, u32)>(lines.next()?).ok()? != (fingerprint.0, fingerprint.1, PLOTS_VERSION) {
+    if serde_json::from_slice::<(u64, u64, u32)>(lines.next()?).ok()?
+        != (fingerprint.0, fingerprint.1, PLOTS_VERSION)
+    {
         return None;
     }
     Some(
@@ -89,8 +93,12 @@ pub fn read_jsonl<T: DeserializeOwned>(path: &Path, fingerprint: (u64, u64)) -> 
 pub(crate) fn starts_with(path: &Path, fingerprint: (u64, u64)) -> bool {
     use std::io::BufRead;
     let mut first: String = String::new();
-    let read = fs::File::open(path).map(io::BufReader::new).and_then(|mut f| f.read_line(&mut first));
-    read.is_ok() && serde_json::from_str::<(u64, u64, u32)>(first.trim_end()).ok() == Some((fingerprint.0, fingerprint.1, PLOTS_VERSION))
+    let read = fs::File::open(path)
+        .map(io::BufReader::new)
+        .and_then(|mut f| f.read_line(&mut first));
+    read.is_ok()
+        && serde_json::from_str::<(u64, u64, u32)>(first.trim_end()).ok()
+            == Some((fingerprint.0, fingerprint.1, PLOTS_VERSION))
 }
 
 /// `options` that refuse to open a symlink in place of the file (Unix): a cache next to a CSV
@@ -104,6 +112,15 @@ pub(crate) fn no_symlink(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
 
+/// `e` with the file it was about, in full: an `io::Error` alone names none.
+pub(crate) fn at_path(e: io::Error, verb: &str, path: &Path) -> io::Error {
+    let path: PathBuf = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    io::Error::new(
+        e.kind(),
+        format!("could not {verb} {}: {e}", path.display()),
+    )
+}
+
 /// Writes `bytes` to the cache file at `path`, creating its folder. A symlink there is refused,
 /// as [`no_symlink`] refuses it; the file is replaced whole ([`replace_file`]).
 pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -111,7 +128,9 @@ pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(io::Error::other("it is a symlink, which a cache file never is"));
+        return Err(io::Error::other(
+            "it is a symlink, which a cache file never is",
+        ));
     }
     replace_file(path, |file| file.write_all(bytes))
 }
@@ -120,13 +139,22 @@ pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// process or a failed write leaves the old file whole, and a reader never sees half of the new
 /// one. The new file keeps the old one's permissions. Only a caller that syncs in `write`
 /// (`Model::save`) also survives a power cut; a cache file is rebuilt instead.
-pub(crate) fn replace_file(path: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
-    let name: Cow<str> = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
+pub(crate) fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let name: Cow<str> = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("no file name"))?
+        .to_string_lossy();
     // A counter too, so two threads of one process never pick the same name.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n: u64 = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos: u32 = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let temp: PathBuf = path.with_file_name(format!(".{name}.{}-{nanos}-{n}.tmp", std::process::id()));
+    let nanos: u32 = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let temp: PathBuf =
+        path.with_file_name(format!(".{name}.{}-{nanos}-{n}.tmp", std::process::id()));
     let written = no_symlink(OpenOptions::new().write(true).create_new(true))
         .open(&temp)
         .and_then(|mut file| {
@@ -149,7 +177,8 @@ pub fn write_jsonl<T: Serialize>(
     fingerprint: (u64, u64),
     entries: &[T],
 ) -> io::Result<()> {
-    let mut out: String = serde_json::to_string(&(fingerprint.0, fingerprint.1, PLOTS_VERSION))? + "\n";
+    let mut out: String =
+        serde_json::to_string(&(fingerprint.0, fingerprint.1, PLOTS_VERSION))? + "\n";
     for entry in entries {
         out += &(serde_json::to_string(entry)? + "\n");
     }
@@ -264,7 +293,10 @@ mod tests {
     fn unwrap_f64_gives_nan_for_a_null() {
         let frame: DataFrame = polars::df!("x" => [None::<f64>]).unwrap();
         assert!(unwrap_f64(&frame, "x").unwrap().is_nan());
-        assert!(unwrap_f64(&frame, "missing").is_err());
+        assert!(
+            unwrap_f64(&frame, "missing")
+                .is_err_and(|e| format!("{e:?}").starts_with(r#"Polars(ColumnNotFound(ErrString"#))
+        );
     }
 
     #[cfg(unix)]
@@ -276,8 +308,10 @@ mod tests {
         let link: PathBuf = dir.join("metadata").join("train.json");
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&victim, &link).unwrap();
-        assert!(write_cache(&link, b"overwritten").is_err());
-        assert!(append_jsonl(&link, &1).is_err());
+        assert!(
+            write_cache(&link, b"overwritten").is_err_and(|e| e.to_string().contains("symlink"))
+        );
+        assert!(append_jsonl(&link, &1).is_err_and(|e| e.raw_os_error() == Some(libc::ELOOP)));
         assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
     }
 
@@ -291,7 +325,7 @@ mod tests {
             file.write_all(b"half")?;
             Err(io::Error::other("disk full"))
         });
-        assert!(failed.is_err());
+        assert!(failed.is_err_and(|e| e.to_string() == "disk full"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "old");
         write_cache(&path, b"new").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");

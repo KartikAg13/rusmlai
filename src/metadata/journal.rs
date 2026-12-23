@@ -16,7 +16,7 @@ use crate::{
     metadata::{
         constants::JOURNAL,
         models::{Entry, FitRecord, ModelCache, ScoreRecord},
-        utils::{cache_path, print_saved, write_cache},
+        utils::{at_path, cache_path, print_saved, write_cache},
     },
     models::ModelError,
     plot::{
@@ -113,7 +113,8 @@ fn chart(run: &Run) -> String {
         let top: f64 = (lines.iter().flat_map(|(_, line)| line))
             .fold(f64::MIN_POSITIVE, |top, point| top.max(point.1));
         // A deviance (Poisson, Gamma, Tweedie) can be below 0: then from its lowest point.
-        let low: f64 = (lines.iter().flat_map(|(_, line)| line)).fold(0.0, |low, point| low.min(point.1));
+        let low: f64 =
+            (lines.iter().flat_map(|(_, line)| line)).fold(0.0, |low, point| low.min(point.1));
         let two: bool = lines.iter().any(|(name, _)| *name == "validation");
         let (names, lines): (Vec<String>, Vec<Vec<(f64, f64)>>) =
             lines.into_iter().map(|(n, l)| (n.to_string(), l)).unzip();
@@ -127,7 +128,9 @@ fn chart(run: &Run) -> String {
             // From 0, so the drop reads at its true size: 41.2 to 40.1 is 3%, not a cliff.
             // Not when top − low overflows (losses of ±1e308), which `ylim` refuses.
             .map(|fig| match (top - low).is_finite() {
-                true => fig.title("Loss per round").ylim(low, top.max(low + f64::MIN_POSITIVE)),
+                true => fig
+                    .title("Loss per round")
+                    .ylim(low, top.max(low + f64::MIN_POSITIVE)),
                 false => fig.title("Loss per round"),
             })
     } else {
@@ -415,7 +418,8 @@ impl Dataset {
 pub(crate) fn write(cache: &ModelCache) -> Result<PathBuf, ModelError> {
     let entries: Vec<Entry> = cache.entries();
     let path: PathBuf = cache_path(&cache.csv, JOURNAL);
-    write_cache(&path, page(&cache.csv, &runs(&entries)).as_bytes())?;
+    write_cache(&path, page(&cache.csv, &runs(&entries)).as_bytes())
+        .map_err(|e| at_path(e, "write", &path))?;
     print_saved(&path);
     Ok(path)
 }
@@ -425,9 +429,7 @@ mod tests {
     use super::*;
     use crate::{
         dataset::read_csv,
-        models::{
-            Classifier, DummyRegressor, Lasso, LogisticRegression, Model, Regressor,
-        },
+        models::{Classifier, DummyRegressor, Lasso, LogisticRegression, Model, Regressor},
     };
 
     #[test]

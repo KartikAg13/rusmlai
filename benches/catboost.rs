@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::{hint::black_box, path::PathBuf, time::Duration};
+use std::{hint::black_box, path::PathBuf};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use rusmlai::polars::prelude::*;
@@ -16,18 +16,25 @@ const ROUNDS: usize = 200;
 
 /// The training rows and the held-out rows of a Kaggle file, without `id`.
 fn split(name: &str) -> (DataFrame, Dataset) {
-    let csv: String = format!("{}/tests/fixtures/{name}/train.csv", env!("CARGO_MANIFEST_DIR"));
+    let csv: String = format!(
+        "{}/tests/fixtures/{name}/train.csv",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let frame: DataFrame = common::load(&PathBuf::from(csv));
     let part = |held: bool| {
         let keep = (col("id") % lit(5)).eq(lit(0)).eq(lit(held));
-        frame.clone().lazy().filter(keep).drop(Selector::ByName { names: ["id".into()].into(), strict: true }).collect().unwrap()
+        frame
+            .clone()
+            .lazy()
+            .filter(keep)
+            .drop(Selector::ByName {
+                names: ["id".into()].into(),
+                strict: true,
+            })
+            .collect()
+            .unwrap()
     };
     (part(false), Dataset::new(part(true), ""))
-}
-
-fn seconds() -> Duration {
-    let seconds: Option<u64> = std::env::var("RUSMLAI_BENCH_SECONDS").ok().and_then(|s| s.parse().ok());
-    Duration::from_secs(seconds.unwrap_or(60))
 }
 
 fn catboost(c: &mut Criterion) {
@@ -45,8 +52,19 @@ fn catboost(c: &mut Criterion) {
         (middle - start).as_secs_f64(),
         middle.elapsed().as_secs_f64()
     );
-    let y: Series = test2.dataframe().column("Heart Disease").unwrap().as_materialized_series().clone();
-    let p: Series = classifier.predict_proba(&test2).dataframe().column("Presence").unwrap().as_materialized_series().clone();
+    let y: Series = test2
+        .dataframe()
+        .column("Heart Disease")
+        .unwrap()
+        .as_materialized_series()
+        .clone();
+    let p: Series = classifier
+        .predict_proba(&test2)
+        .dataframe()
+        .column("Presence")
+        .unwrap()
+        .as_materialized_series()
+        .clone();
     eprintln!(
         "CatBoostRegressor: held-out r2 {:.6}, rate {}; CatBoostClassifier: held-out accuracy {:.6}, roc_auc {:.6}, rate {}",
         regressor.score(&test1, "exam_score"),
@@ -57,10 +75,10 @@ fn catboost(c: &mut Criterion) {
     );
 
     let mut g = c.benchmark_group("catboost");
-    g.sample_size(10).measurement_time(seconds());
+    g.sample_size(10).measurement_time(common::seconds(60));
     g.bench_function("fit/CatBoostRegressor", |b| {
         b.iter_batched(
-            || Dataset::new(train1.clone(), ""),
+            || Dataset::new(train1.clone(), "").without_stats("exam_score"),
             |ds| {
                 let mut model = CatBoostRegressor::new().iterations(ROUNDS);
                 model.fit(&ds, "exam_score");
@@ -71,7 +89,8 @@ fn catboost(c: &mut Criterion) {
     });
     g.bench_function("fit/CatBoostClassifier", |b| {
         b.iter_batched(
-            || Dataset::new(train2.clone(), ""),
+            // No stats for the target: the classes are found inside the timing.
+            || Dataset::new(train2.clone(), "").without_stats("Heart Disease"),
             |ds| {
                 let mut model = CatBoostClassifier::new().iterations(ROUNDS);
                 model.fit(&ds, "Heart Disease");
@@ -80,8 +99,12 @@ fn catboost(c: &mut Criterion) {
             BatchSize::PerIteration,
         )
     });
-    g.bench_function("predict/CatBoostRegressor", |b| b.iter(|| black_box(regressor.predict(&test1))));
-    g.bench_function("predict_proba/CatBoostClassifier", |b| b.iter(|| black_box(classifier.predict_proba(&test2))));
+    g.bench_function("predict/CatBoostRegressor", |b| {
+        b.iter(|| black_box(regressor.predict(&test1)))
+    });
+    g.bench_function("predict_proba/CatBoostClassifier", |b| {
+        b.iter(|| black_box(classifier.predict_proba(&test2)))
+    });
     g.finish();
 }
 

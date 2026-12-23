@@ -5,13 +5,13 @@ use polars::prelude::{DataType, NamedFrom, Series};
 use polars_core::runtime::THREAD_POOL;
 use rayon::prelude::*;
 
+use crate::models::at_least_zero;
 use crate::{
     dataset::Dataset,
     error::OrFatal,
     metrics::positive,
     models::{ModelError, check, design::column, hist::feature, numeric_target},
 };
-use crate::models::{at_least_zero};
 
 const SCORINGS: &str = "\"roc_auc\", \"neg_log_loss\", \"neg_root_mean_squared_error\", \
                         \"neg_mean_squared_error\", \"neg_mean_absolute_error\" or \"r2\"";
@@ -144,7 +144,9 @@ fn rank01(x: &[f64]) -> Vec<f64> {
         }
         // Ranks i + 1 to j + 1, their mean, minus one.
         let rank: f64 = (i + j) as f64 / 2.0;
-        order[i..=j].iter().for_each(|r| out[*r as usize] = rank / (n - 1) as f64);
+        order[i..=j]
+            .iter()
+            .for_each(|r| out[*r as usize] = rank / (n - 1) as f64);
         i = j + 1;
     }
     out
@@ -157,7 +159,11 @@ fn auc(y: &[bool], score: &[f64]) -> f64 {
     // its label: one contiguous sort.
     let key = |v: f64| -> u64 {
         let bits: u64 = (v + 0.0).to_bits(); // -0.0 sorts as 0.0
-        if bits >> 63 == 1 { !bits } else { bits | 1 << 63 }
+        if bits >> 63 == 1 {
+            !bits
+        } else {
+            bits | 1 << 63
+        }
     };
     let mut pairs: Vec<(u64, bool)> = score.iter().zip(y).map(|(v, y)| (key(*v), *y)).collect();
     pairs.sort_unstable_by_key(|p| p.0);
@@ -187,14 +193,19 @@ impl Truth {
             (Truth::Binary(y), _) => {
                 // neg_log_loss, the probabilities kept inside (ε, 1 − ε) like scikit-learn.
                 let eps: f64 = f64::EPSILON;
-                let sum: f64 = y.iter().zip(p).map(|(y, p)| {
-                    let p: f64 = p.clamp(eps, 1.0 - eps);
-                    if *y { p.ln() } else { (1.0 - p).ln() }
-                }).sum();
+                let sum: f64 = y
+                    .iter()
+                    .zip(p)
+                    .map(|(y, p)| {
+                        let p: f64 = p.clamp(eps, 1.0 - eps);
+                        if *y { p.ln() } else { (1.0 - p).ln() }
+                    })
+                    .sum();
                 sum / n
             }
             (Truth::Number(y), _) => {
-                let error = |f: fn(f64) -> f64| y.iter().zip(p).map(|(y, p)| f(y - p)).sum::<f64>() / n;
+                let error =
+                    |f: fn(f64) -> f64| y.iter().zip(p).map(|(y, p)| f(y - p)).sum::<f64>() / n;
                 // numpy's sums, as the climb is checked against numpy; the scaled ones of the
                 // metrics where those overflow or underflow (2e200 and 1e200 both scored -inf,
                 // and the first, worse, won).
@@ -219,6 +230,98 @@ impl Truth {
     }
 }
 
+/// The score of every `(model, weight)` mixed into `blend`. A candidate that cannot be the
+/// best is NaN, which never wins: for the squared errors, the sum of squares of a mix is
+/// `A − 2wB + w²C` from one pass per model, so only the candidates within the rounding of the
+/// smallest are scored in full, and the winner (ties to the first) is the one a full pass finds.
+fn candidate_scores(
+    truth: &Truth,
+    scoring: &str,
+    blend: &[f64],
+    x: &[Vec<f64>],
+    candidates: &[(usize, f64)],
+    shortcut: bool,
+) -> Vec<f64> {
+    let exact = |(k, w): &(usize, f64)| {
+        let mixed: Vec<f64> = blend
+            .iter()
+            .zip(&x[*k])
+            .map(|(b, v)| b * (1.0 - w) + v * w)
+            .collect();
+        truth.score(scoring, &mixed)
+    };
+    if shortcut
+        && let Truth::Number(y) = truth
+        && matches!(
+            scoring,
+            "neg_mean_squared_error" | "neg_root_mean_squared_error"
+        )
+        && let Some(bounds) = squared_error_bounds(y, blend, x, candidates)
+    {
+        let least: f64 = bounds
+            .iter()
+            .map(|(sum, slack)| sum + slack)
+            .fold(f64::INFINITY, f64::min);
+        return THREAD_POOL.install(|| {
+            (candidates.par_iter().zip(&bounds))
+                .map(|(c, (sum, slack))| {
+                    if sum - slack <= least {
+                        exact(c)
+                    } else {
+                        f64::NAN
+                    }
+                })
+                .collect()
+        });
+    }
+    THREAD_POOL.install(|| candidates.par_iter().map(exact).collect())
+}
+
+/// For each candidate, its sum of squared errors from `A − 2wB + w²C` and a bound on how far
+/// the sum of the mixed values can lie from it (rounding of the values, and of n adds). `None`
+/// when a value is not finite or past 1e100, where the full pass has its own scaling.
+fn squared_error_bounds(
+    y: &[f64],
+    blend: &[f64],
+    x: &[Vec<f64>],
+    candidates: &[(usize, f64)],
+) -> Option<Vec<(f64, f64)>> {
+    let mut used: Vec<usize> = candidates.iter().map(|c| c.0).collect();
+    used.sort_unstable();
+    used.dedup();
+    let a: f64 = y.iter().zip(blend).map(|(y, b)| (y - b) * (y - b)).sum();
+    let sums: Vec<(f64, f64, f64)> = THREAD_POOL.install(|| {
+        used.par_iter()
+            .map(|k| {
+                let (mut b, mut c, mut s): (f64, f64, f64) = (0.0, 0.0, 0.0);
+                for ((y, m), x) in y.iter().zip(blend).zip(&x[*k]) {
+                    let (r, d, big): (f64, f64, f64) = (y - m, x - m, y.abs() + m.abs() + x.abs());
+                    (b, c, s) = (b + r * d, c + d * d, s + big * big);
+                }
+                (b, c, s)
+            })
+            .collect()
+    });
+    if !a.is_finite()
+        || sums
+            .iter()
+            .any(|(b, c, s)| !(b.is_finite() && c.is_finite() && *s < 1e200))
+    {
+        return None;
+    }
+    let n: f64 = y.len() as f64;
+    candidates
+        .iter()
+        .map(|(k, w)| {
+            let (b, c, s): (f64, f64, f64) = sums[used.binary_search(k).ok()?];
+            Some((
+                a - 2.0 * w * b + w * w * c,
+                8.0 * n * f64::EPSILON * (1.0 + w.abs()).powi(2) * s,
+            ))
+        })
+        .collect()
+}
+
 impl HillClimbing {
     /// Scored by `"neg_root_mean_squared_error"`, weights −0.5 to 0.5 by 0.01, `tol` 1e-5.
     pub fn new() -> Self {
@@ -236,7 +339,12 @@ impl HillClimbing {
     pub fn scoring(mut self, scoring: &str) -> Self {
         let ok: bool = matches!(
             scoring,
-            "roc_auc" | "neg_log_loss" | "neg_root_mean_squared_error" | "neg_mean_squared_error" | "neg_mean_absolute_error" | "r2"
+            "roc_auc"
+                | "neg_log_loss"
+                | "neg_root_mean_squared_error"
+                | "neg_mean_squared_error"
+                | "neg_mean_absolute_error"
+                | "r2"
         );
         check(ok, "scoring", scoring, SCORINGS);
         self.scoring = scoring.into();
@@ -248,8 +356,18 @@ impl HillClimbing {
     /// the weights of the grid from 0 to 1).
     #[track_caller]
     pub fn weights(mut self, start: f64, stop: f64, step: f64) -> Self {
-        let ok: bool = start.is_finite() && stop.is_finite() && start <= stop && step > 0.0 && step.is_finite() && (stop - start) / step < 1e6;
-        check(ok, "weights", format!("({start}, {stop}, {step})"), "start ≤ stop and a step above 0");
+        let ok: bool = start.is_finite()
+            && stop.is_finite()
+            && start <= stop
+            && step > 0.0
+            && step.is_finite()
+            && (stop - start) / step < 1e6;
+        check(
+            ok,
+            "weights",
+            format!("({start}, {stop}, {step})"),
+            "start ≤ stop and a step above 0",
+        );
         (self.start, self.stop, self.step) = (start, stop, step);
         self
     }
@@ -287,13 +405,18 @@ impl HillClimbing {
     /// `ranks` is set.
     fn columns(&self, dataset: &Dataset, names: &[String]) -> Result<Vec<Vec<f64>>, ModelError> {
         THREAD_POOL.install(|| {
-            names.par_iter().map(|name| {
-                let values: Vec<f64> = column(&feature(dataset, name)?).to_vec();
-                if values.iter().any(|v| !v.is_finite()) {
-                    return Err(ModelError::NotFinite { column: name.clone() });
-                }
-                Ok(if self.ranks { rank01(&values) } else { values })
-            }).collect()
+            names
+                .par_iter()
+                .map(|name| {
+                    let values: Vec<f64> = column(&feature(dataset, name)?).to_vec();
+                    if values.iter().any(|v| !v.is_finite()) {
+                        return Err(ModelError::NotFinite {
+                            column: name.clone(),
+                        });
+                    }
+                    Ok(if self.ranks { rank01(&values) } else { values })
+                })
+                .collect()
         })
     }
 
@@ -306,9 +429,15 @@ impl HillClimbing {
 
     /// [`HillClimbing::fit`], or why it could not.
     pub fn try_fit(&mut self, dataset: &Dataset, target: &str) -> Result<&mut Self, ModelError> {
-        let names: Vec<String> = dataset.columns().into_iter().filter(|c| c != target).collect();
+        let names: Vec<String> = dataset
+            .columns()
+            .into_iter()
+            .filter(|c| c != target)
+            .collect();
         if names.is_empty() {
-            return Err(ModelError::NoFeatures { target: target.into() });
+            return Err(ModelError::NoFeatures {
+                target: target.into(),
+            });
         }
         let y: Series = dataset.column(target)?.as_materialized_series().clone();
         let truth: Truth = match self.scoring.as_str() {
@@ -319,11 +448,22 @@ impl HillClimbing {
                     false => 0,
                 };
                 if y.null_count() + nan > 0 {
-                    return Err(ModelError::TargetNulls { column: target.into(), nulls: y.null_count() + nan });
+                    return Err(ModelError::TargetNulls {
+                        column: target.into(),
+                        nulls: y.null_count() + nan,
+                    });
                 }
                 // Nor is infinity: `roc_auc_score` refuses it.
-                if y.dtype().is_float() && y.cast(&DataType::Float64)?.f64()?.iter().flatten().any(f64::is_infinite) {
-                    return Err(ModelError::NotFinite { column: target.into() });
+                if y.dtype().is_float()
+                    && y.cast(&DataType::Float64)?
+                        .f64()?
+                        .iter()
+                        .flatten()
+                        .any(f64::is_infinite)
+                {
+                    return Err(ModelError::NotFinite {
+                        column: target.into(),
+                    });
                 }
                 Truth::Binary(positive(&y, "")?)
             }
@@ -336,27 +476,44 @@ impl HillClimbing {
         // scikit-learn's log_loss refuses values outside [0, 1]: scored clipped, such a column
         // would win a blend whose predictions are no probabilities.
         if self.scoring == "neg_log_loss"
-            && let Some((name, v)) = names.iter().zip(&x).find_map(|(n, c)| c.iter().find(|v| !(0.0..=1.0).contains(*v)).map(|v| (n, *v)))
+            && let Some((name, v)) = names.iter().zip(&x).find_map(|(n, c)| {
+                c.iter()
+                    .find(|v| !(0.0..=1.0).contains(*v))
+                    .map(|v| (n, *v))
+            })
         {
-            return Err(ModelError::InvalidSetting { setting: "neg_log_loss", value: format!("{v} in column '{name}'"), expected: "probabilities in [0, 1]" });
+            return Err(ModelError::InvalidSetting {
+                setting: "neg_log_loss",
+                value: format!("{v} in column '{name}'"),
+                expected: "probabilities in [0, 1]",
+            });
         }
         let scoring: &str = &self.scoring;
-        let singles: Vec<f64> = THREAD_POOL.install(|| x.par_iter().map(|c| truth.score(scoring, c)).collect());
-        let start: usize = match self.first.as_str() {
-            "" => crate::models::first_best(&singles), // a NaN score never wins
-            first => names.iter().position(|n| n == first).ok_or_else(|| ModelError::InvalidSetting {
-                setting: "first",
-                value: first.into(),
-                expected: "one of the model columns, or \"\" for the best single model",
-            })?,
-        };
+        let singles: Vec<f64> =
+            THREAD_POOL.install(|| x.par_iter().map(|c| truth.score(scoring, c)).collect());
+        let start: usize =
+            match self.first.as_str() {
+                "" => crate::models::first_best(&singles), // a NaN score never wins
+                first => names.iter().position(|n| n == first).ok_or_else(|| {
+                    ModelError::InvalidSetting {
+                        setting: "first",
+                        value: first.into(),
+                        expected: "one of the model columns, or \"\" for the best single model",
+                    }
+                })?,
+            };
         // The steps that fit, with a relative allowance for rounding (0.5 / 0.01 is 100 − ε),
         // and no weight past `stop`: a step of 1e-10 over [0, 0] gives 0 alone.
         let steps: usize = ((self.stop - self.start) / self.step + 1e-9).floor() as usize;
-        let grid: Vec<f64> = (0..=steps).map(|j| (self.start + j as f64 * self.step).min(self.stop)).collect();
+        let grid: Vec<f64> = (0..=steps)
+            .map(|j| (self.start + j as f64 * self.step).min(self.stop))
+            .collect();
         // Log loss reads probabilities: only a mix (0 ≤ w ≤ 1) of two keeps one.
         let grid: Vec<f64> = match self.scoring.as_str() {
-            "neg_log_loss" => grid.into_iter().filter(|w| (0.0..=1.0).contains(w)).collect(),
+            "neg_log_loss" => grid
+                .into_iter()
+                .filter(|w| (0.0..=1.0).contains(w))
+                .collect(),
             _ => grid,
         };
         let mut blend: Vec<f64> = x[start].clone();
@@ -370,16 +527,14 @@ impl HillClimbing {
             // distinct models in the blend the climb goes on among them, reweighting.
             let full: bool = used.iter().filter(|u| **u).count() >= self.max_models;
             let open: Vec<usize> = (0..names.len()).filter(|k| !full || used[*k]).collect();
-            let candidates: Vec<(usize, f64)> = open.iter().flat_map(|k| grid.iter().map(move |w| (*k, *w))).collect();
+            let candidates: Vec<(usize, f64)> = open
+                .iter()
+                .flat_map(|k| grid.iter().map(move |w| (*k, *w)))
+                .collect();
             if candidates.is_empty() {
                 break; // a log-loss grid with no weight in [0, 1]
             }
-            let scores: Vec<f64> = THREAD_POOL.install(|| {
-                candidates.par_iter().map(|(k, w)| {
-                    let mixed: Vec<f64> = blend.iter().zip(&x[*k]).map(|(b, v)| b * (1.0 - w) + v * w).collect();
-                    truth.score(scoring, &mixed)
-                }).collect()
-            });
+            let scores: Vec<f64> = candidate_scores(&truth, scoring, &blend, &x, &candidates, true);
             let best: usize = crate::models::first_best(&scores); // a NaN score never wins
             // `!(gain > 0)` also stops a NaN score and a plateau under `tol(0.0)`, which would
             // pick the same model forever.
@@ -388,7 +543,10 @@ impl HillClimbing {
                 break;
             }
             let (k, w): (usize, f64) = candidates[best];
-            blend.iter_mut().zip(&x[k]).for_each(|(b, v)| *b = *b * (1.0 - w) + v * w);
+            blend
+                .iter_mut()
+                .zip(&x[k])
+                .for_each(|(b, v)| *b = *b * (1.0 - w) + v * w);
             score = scores[best];
             steps.push((k, w));
             used[k] = true;
@@ -402,7 +560,10 @@ impl HillClimbing {
             chain.push((*k, *w));
         }
         chain.iter().for_each(|(k, share)| shares[*k] += share);
-        let mut weights: Vec<(String, f64)> = (0..names.len()).filter(|k| used[*k]).map(|k| (names[k].clone(), shares[k])).collect();
+        let mut weights: Vec<(String, f64)> = (0..names.len())
+            .filter(|k| used[*k])
+            .map(|k| (names[k].clone(), shares[k]))
+            .collect();
         weights.sort_by(|a, b| b.1.total_cmp(&a.1));
         self.weights_ = weights;
         self.score_ = score;
@@ -421,13 +582,17 @@ impl HillClimbing {
     /// [`HillClimbing::predict`], or why it could not.
     pub fn try_predict(&self, dataset: &Dataset) -> Result<Series, ModelError> {
         if self.weights_.is_empty() {
-            return Err(ModelError::NotFitted { model: "HillClimbing" });
+            return Err(ModelError::NotFitted {
+                model: "HillClimbing",
+            });
         }
         let names: Vec<String> = self.weights_.iter().map(|(n, _)| n.clone()).collect();
         let x: Vec<Vec<f64>> = self.columns(dataset, &names)?;
         let mut out: Vec<f64> = vec![0.0; dataset.height()];
         for (values, (_, weight)) in x.iter().zip(&self.weights_) {
-            out.iter_mut().zip(values).for_each(|(o, v)| *o += weight * v);
+            out.iter_mut()
+                .zip(values)
+                .for_each(|(o, v)| *o += weight * v);
         }
         Ok(Series::new("blend".into(), out))
     }
@@ -442,35 +607,102 @@ mod tests {
     #[test]
     fn a_constant_target_scores_r2_as_the_public_metric() {
         // scikit-learn: r2_score([2, 2, 2], [2, 2, 2]) == 1, r2_score([2, 2, 2], [1, 2, 3]) == 0.
-        let ds: Dataset = Dataset::new(polars::df!("off" => [1.0, 2.0, 3.0], "hit" => [2.0, 2.0, 2.0], "y" => [2.0, 2.0, 2.0]).unwrap(), "");
+        let ds: Dataset = Dataset::new(
+            polars::df!("off" => [1.0, 2.0, 3.0], "hit" => [2.0, 2.0, 2.0], "y" => [2.0, 2.0, 2.0])
+                .unwrap(),
+            "",
+        );
         let mut blend: HillClimbing = HillClimbing::new().scoring("r2");
         blend.try_fit(&ds, "y").unwrap();
         assert_eq!(blend.score_, 1.0);
-        assert_eq!(Truth::Number(vec![2.0; 3]).score("r2", &[1.0, 2.0, 3.0]), 0.0);
+        assert_eq!(
+            Truth::Number(vec![2.0; 3]).score("r2", &[1.0, 2.0, 3.0]),
+            0.0
+        );
     }
 
     /// 300 rows and four "models" of a 0/1 target: the formulas of
     /// `analysis/2026-11-20/hill/parity.py`.
     pub(crate) fn models(n: usize) -> Dataset {
         let i = |r: usize| r as f64;
-        let y: Vec<i64> = (0..n).map(|r| i64::from((i(r) * 0.37).sin() + (i(r) * 0.11).cos() > 0.3)).collect();
+        let y: Vec<i64> = (0..n)
+            .map(|r| i64::from((i(r) * 0.37).sin() + (i(r) * 0.11).cos() > 0.3))
+            .collect();
         let truth: Vec<f64> = y.iter().map(|v| *v as f64).collect();
         let m = |a: f64, b: f64| -> Vec<f64> {
-            (0..n).map(|r| (truth[r] * a + ((i(r) * b).sin() * 0.5 + 0.5) * (1.0 - a)).clamp(0.0, 1.0)).collect()
+            (0..n)
+                .map(|r| {
+                    (truth[r] * a + ((i(r) * b).sin() * 0.5 + 0.5) * (1.0 - a)).clamp(0.0, 1.0)
+                })
+                .collect()
         };
-        let frame: DataFrame = DataFrame::new(n, vec![
-            Column::new("m1".into(), m(0.3, 1.7)),
-            Column::new("m2".into(), m(0.25, 2.3)),
-            Column::new("m3".into(), m(0.2, 0.9)),
-            Column::new("m4".into(), m(0.15, 3.1)),
-            Column::new("y".into(), y),
-        ]).unwrap();
+        let frame: DataFrame = DataFrame::new(
+            n,
+            vec![
+                Column::new("m1".into(), m(0.3, 1.7)),
+                Column::new("m2".into(), m(0.25, 2.3)),
+                Column::new("m3".into(), m(0.2, 0.9)),
+                Column::new("m4".into(), m(0.15, 3.1)),
+                Column::new("y".into(), y),
+            ],
+        )
+        .unwrap();
         Dataset::new(frame, "")
+    }
+
+    /// The shortlist of squared-error candidates leaves the winner and its score as a full
+    /// pass finds them: random blends, a model equal to another, a perfect one, and a blend
+    /// that is already the target.
+    #[test]
+    fn the_squared_error_shortcut_finds_the_winner_of_a_full_pass() {
+        let ds: Dataset = models(3000);
+        let y: Vec<f64> = ds.to_list("y");
+        let mut x: Vec<Vec<f64>> = ["m1", "m2", "m3", "m4"]
+            .iter()
+            .map(|c| ds.to_list(c))
+            .collect();
+        x.push(x[0].clone()); // a tie with the first model
+        x.push(y.clone()); // a perfect model
+        let grid: Vec<f64> = (-50..=50).map(|j| f64::from(j) * 0.01).collect();
+        let candidates: Vec<(usize, f64)> = (0..x.len())
+            .flat_map(|k| grid.iter().map(move |w| (k, *w)))
+            .collect();
+        let truth: Truth = Truth::Number(y.clone());
+        let mut blends: Vec<Vec<f64>> = vec![
+            x[0].clone(),
+            x[1].iter()
+                .zip(&x[2])
+                .map(|(a, b)| a * 0.4 + b * 0.6)
+                .collect(),
+            y.clone(),
+            vec![0.5; y.len()],
+        ];
+        blends.push(x[3].iter().map(|v| v * 1e-9).collect());
+        for scoring in ["neg_mean_squared_error", "neg_root_mean_squared_error"] {
+            for blend in &blends {
+                let full: Vec<f64> =
+                    candidate_scores(&truth, scoring, blend, &x, &candidates, false);
+                let fast: Vec<f64> =
+                    candidate_scores(&truth, scoring, blend, &x, &candidates, true);
+                let (a, b): (usize, usize) = (
+                    crate::models::first_best(&full),
+                    crate::models::first_best(&fast),
+                );
+                assert_eq!((a, full[a].to_bits()), (b, fast[b].to_bits()), "{scoring}");
+                assert!(
+                    fast.iter().filter(|s| !s.is_nan()).count() < candidates.len() / 4,
+                    "the shortlist is short"
+                );
+            }
+        }
     }
 
     #[test]
     fn rank01_is_scipys_average_rank_scaled() {
-        assert_eq!(rank01(&[3.0, 1.0, 3.0, 2.0, 5.0]), [0.625, 0.0, 0.625, 0.25, 1.0]);
+        assert_eq!(
+            rank01(&[3.0, 1.0, 3.0, 2.0, 5.0]),
+            [0.625, 0.0, 0.625, 0.25, 1.0]
+        );
     }
 
     /// Against Deotte's loop in numpy, from `analysis/2026-11-20/hill/parity.py`.
@@ -484,16 +716,56 @@ mod tests {
         let mut rmse = HillClimbing::new();
         rmse.fit(&ds, "y");
         let path = |b: &HillClimbing| -> Vec<(String, i64)> {
-            b.history_.iter().map(|(m, w, _)| (m.clone(), (w * 100.0).round() as i64)).collect()
+            b.history_
+                .iter()
+                .map(|(m, w, _)| (m.clone(), (w * 100.0).round() as i64))
+                .collect()
         };
-        let want = |steps: &[(&str, i64)]| -> Vec<(String, i64)> { steps.iter().map(|(m, w)| (m.to_string(), *w)).collect() };
+        let want = |steps: &[(&str, i64)]| -> Vec<(String, i64)> {
+            steps.iter().map(|(m, w)| (m.to_string(), *w)).collect()
+        };
         let cases = [
-            (&auc, 0.9014728288471304, want(&[("m1", 100), ("m2", 42), ("m3", 26), ("m4", 9), ("m3", -4), ("m1", 6), ("m4", 2), ("m3", -1), ("m2", -1)])),
-            (&ranked, 0.891361558705388, want(&[("m1", 100), ("m2", 39), ("m3", 28), ("m4", 17), ("m3", -3), ("m4", -6), ("m3", -2), ("m1", 3)])),
-            (&rmse, -0.39506343255007487, want(&[("m1", 100), ("m2", 38), ("m3", 17), ("m4", 4), ("m2", -3)])),
+            (
+                &auc,
+                0.9014728288471304,
+                want(&[
+                    ("m1", 100),
+                    ("m2", 42),
+                    ("m3", 26),
+                    ("m4", 9),
+                    ("m3", -4),
+                    ("m1", 6),
+                    ("m4", 2),
+                    ("m3", -1),
+                    ("m2", -1),
+                ]),
+            ),
+            (
+                &ranked,
+                0.891361558705388,
+                want(&[
+                    ("m1", 100),
+                    ("m2", 39),
+                    ("m3", 28),
+                    ("m4", 17),
+                    ("m3", -3),
+                    ("m4", -6),
+                    ("m3", -2),
+                    ("m1", 3),
+                ]),
+            ),
+            (
+                &rmse,
+                -0.39506343255007487,
+                want(&[("m1", 100), ("m2", 38), ("m3", 17), ("m4", 4), ("m2", -3)]),
+            ),
         ];
         for (blend, score, steps) in cases {
-            assert!((blend.score_ - score).abs() < 1e-12, "{} against {score}", blend.score_);
+            assert!(
+                (blend.score_ - score).abs() < 1e-12,
+                "{} against {score}",
+                blend.score_
+            );
             assert_eq!(path(blend), steps);
         }
         let total: f64 = rmse.weights_.iter().map(|w| w.1).sum();
@@ -504,5 +776,4 @@ mod tests {
         let score: f64 = Truth::Number(y).score("neg_root_mean_squared_error", &blended);
         assert!((score - rmse.score_).abs() < 1e-12);
     }
-
 }

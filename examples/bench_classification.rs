@@ -1,13 +1,14 @@
-//! rusmlai's side of the classification bench (analysis/2026-12-20/): one classifier trained on
+//! rusmlai's side of the classification bench (benches/run.sh): one classifier trained on
 //! Kaggle S6E12 (binary) or S6E4 (multiclass), timed the way bench-python/classification.py
 //! times its counterpart.
 //!
 //!     python3 bench-python/classification.py prep       # the shared inputs, once
 //!     RUSMLAI_CACHE=off [POLARS_MAX_THREADS=1] cargo run --profile bench --example bench_classification -- DATASET MODEL OUT
 //!
-//! Timed like examples/bench_regression.rs: a cold fit, then 5 more (3 past 20 s, 1 past 2 min;
+//! Timed like examples/bench_regression.rs: a cold fit, then 3 more (2 past 20 s, none past 2 min;
 //! `BENCH_REPEATS` overrides it), each on a freshly read table and followed by timed predictions
-//! on the test rows. Probabilities and margins have their own timings where available.
+//! on the test rows. Probabilities and margins have their own timings where available. The train
+//! table has no stats for the target, so `fit` finds the classes in the timing, as scikit-learn does.
 
 use std::time::Instant;
 
@@ -27,7 +28,10 @@ fn target(dataset: &str) -> &'static str {
 fn input(model: &str) -> &'static str {
     match model {
         "LogisticRegression" | "LogisticRegressionCV" | "RidgeClassifier" => "onehot",
-        "HistGradientBoostingClassifier" | "XGBClassifier" | "LGBMClassifier" | "CatBoostClassifier" => "text",
+        "HistGradientBoostingClassifier"
+        | "XGBClassifier"
+        | "LGBMClassifier"
+        | "CatBoostClassifier" => "text",
         _ => "codes",
     }
 }
@@ -54,7 +58,9 @@ fn bench<M: Classifier + Clone>(template: M, dataset: &str, name: &str) -> Value
     let mut decision_supported: bool = true;
     let mut model: M = template.clone();
     while fits.len() <= repeats {
-        let train: Dataset = table(dataset, name, "train");
+        // No stats for the target, so `fit` finds the classes inside the timing, as
+        // scikit-learn's does.
+        let train: Dataset = table(dataset, name, "train").without_stats(y);
         model = template.clone();
         let start: Instant = Instant::now();
         model.fit(&train, y);
@@ -77,29 +83,63 @@ fn bench<M: Classifier + Clone>(template: M, dataset: &str, name: &str) -> Value
                     decisions.push(start.elapsed().as_secs_f64());
                     std::hint::black_box(decision);
                 }
-                Err(ModelError::InvalidSetting { setting: "method", .. }) => decision_supported = false,
+                Err(ModelError::InvalidSetting {
+                    setting: "method", ..
+                }) => decision_supported = false,
                 Err(error) => panic!("{name} decision_function failed: {error}"),
             }
         }
         if fits.len() == 1 {
-            repeats = std::env::var("BENCH_REPEATS").ok().and_then(|n| n.parse().ok()).unwrap_or(if fits[0] < 20.0 { 5 } else if fits[0] < 120.0 { 3 } else { 1 });
+            repeats = std::env::var("BENCH_REPEATS")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(if fits[0] < 20.0 {
+                    3
+                } else if fits[0] < 120.0 {
+                    2
+                } else {
+                    0
+                });
         }
-        eprintln!("{dataset} {name} fit {:.3} s, predict {:.3} s", fits.last().unwrap(), predicts.last().unwrap());
+        eprintln!(
+            "{dataset} {name} fit {:.3} s, predict {:.3} s",
+            fits.last().unwrap(),
+            predicts.last().unwrap()
+        );
     }
-    let truth: Series = test.dataframe().column(y).unwrap().as_materialized_series().clone();
+    let truth: Series = test
+        .dataframe()
+        .column(y)
+        .unwrap()
+        .as_materialized_series()
+        .clone();
     let classes: usize = truth.n_unique().unwrap();
     let auc: Option<f64> = match (&proba, classes) {
         (Some(p), 2) => {
-            let last: Series = p.dataframe().columns().last().unwrap().as_materialized_series().clone();
+            let last: Series = p
+                .dataframe()
+                .columns()
+                .last()
+                .unwrap()
+                .as_materialized_series()
+                .clone();
             Some(roc_auc_score(&truth, &last))
         }
         _ => None,
     };
     let median = |v: &[f64]| {
-        let mut v: Vec<f64> = if v.len() > 1 { v[1..].to_vec() } else { v.to_vec() };
+        let mut v: Vec<f64> = if v.len() > 1 {
+            v[1..].to_vec()
+        } else {
+            v.to_vec()
+        };
         v.sort_by(f64::total_cmp);
         let n: usize = v.len();
-        if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+        if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        }
     };
     json!({
         "side": "rusmlai",
@@ -138,24 +178,53 @@ fn main() {
         "LogisticRegressionCV" => bench(LogisticRegressionCV::new(), dataset, name),
         "RidgeClassifier" => bench(RidgeClassifier::new(), dataset, name),
         "DecisionTreeClassifier" => bench(DecisionTreeClassifier::new(), dataset, name),
-        "RandomForestClassifier" => bench(RandomForestClassifier::new().n_estimators(10), dataset, name),
-        "ExtraTreesClassifier" => bench(ExtraTreesClassifier::new().n_estimators(10), dataset, name),
-        "BaggingClassifier" => bench(BaggingClassifier::new(DecisionTreeClassifier::new()), dataset, name),
-        "AdaBoostClassifier" => bench(AdaBoostClassifier::new(), dataset, name),
-        "StackingClassifier" => bench(
-            StackingClassifier::new()
-                .add("logistic", LogisticRegression::new())
-                .add("hgb", HistGradientBoostingClassifier::new().early_stopping(false)),
+        "RandomForestClassifier" => bench(
+            RandomForestClassifier::new().n_estimators(10),
             dataset,
             name,
         ),
-        "HistGradientBoostingClassifier" => bench(HistGradientBoostingClassifier::new().early_stopping(false), dataset, name),
+        "ExtraTreesClassifier" => {
+            bench(ExtraTreesClassifier::new().n_estimators(10), dataset, name)
+        }
+        "BaggingClassifier" => bench(
+            BaggingClassifier::new(DecisionTreeClassifier::new()),
+            dataset,
+            name,
+        ),
+        "AdaBoostClassifier" => {
+            let rounds: usize =
+                std::env::var("BENCH_ADABOOST_ROUNDS").map_or(50, |n| n.parse().unwrap());
+            bench(
+                AdaBoostClassifier::new().n_estimators(rounds),
+                dataset,
+                name,
+            )
+        }
+        "StackingClassifier" => bench(
+            StackingClassifier::new()
+                .add("logistic", LogisticRegression::new())
+                .add(
+                    "hgb",
+                    HistGradientBoostingClassifier::new().early_stopping(false),
+                ),
+            dataset,
+            name,
+        ),
+        "HistGradientBoostingClassifier" => bench(
+            HistGradientBoostingClassifier::new().early_stopping(false),
+            dataset,
+            name,
+        ),
         "XGBClassifier" => bench(XGBClassifier::new(), dataset, name),
         "LGBMClassifier" => bench(LGBMClassifier::new(), dataset, name),
         "CatBoostClassifier" => bench(CatBoostClassifier::new(), dataset, name),
         other => panic!("unknown model {other}"),
     };
     result["threads"] = json!(std::env::var("POLARS_MAX_THREADS").unwrap_or("all".to_string()));
-    result["cpus"] = json!(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0));
+    result["cpus"] = json!(
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(0)
+    );
     std::fs::write(out, serde_json::to_string_pretty(&result).unwrap()).unwrap();
 }

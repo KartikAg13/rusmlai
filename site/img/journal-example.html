@@ -1,0 +1,277 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Journal: train.csv</title><style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: #15171C; color: #F2F3F5; font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.lede { color: #8B8F9A; margin: 0 0 24px; }
+.run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; padding: 20px;
+  margin-bottom: 20px; background: #1B1E24; border: 1px solid #2A2D35; border-radius: 8px; }
+.chart svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+.empty { color: #8B8F9A; }
+.info header h2 { font-size: 18px; margin: 0; }
+.label { color: #199E70; font-family: ui-monospace, monospace; margin-right: 6px; }
+.meta { color: #8B8F9A; margin: 2px 0 16px; }
+.total { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+.total span { color: #8B8F9A; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
+.total strong { font-size: 28px; font-variant-numeric: tabular-nums; }
+.total em { color: #8B8F9A; font-style: normal; font-size: 12px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8B8F9A; margin: 0 0 6px; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+dt { color: #8B8F9A; }
+dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.load { margin: 16px 0 0; color: #8B8F9A; }
+.stats { border-collapse: collapse; font-variant-numeric: tabular-nums; width: 100%; }
+.stats th, .stats td { text-align: left; padding: 3px 12px 3px 0; font-weight: normal; }
+.stats thead th { color: #8B8F9A; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.stats tbody th { color: #8B8F9A; }
+.fit, .hint { color: #8B8F9A; margin: 8px 0 0; }
+code { font-family: ui-monospace, monospace; background: #22262D; padding: 2px 6px; border-radius: 4px; color: #F2F3F5; }
+@media (max-width: 860px) { .run, .cols { grid-template-columns: minmax(0, 1fr); } body { padding: 16px; } }
+</style></head><body><h1>Training journal: train.csv</h1><p class="lede">3 models trained on this dataset, newest first. Best test r2: <a href="#r03">r03</a> (0.770807). Hover a chart point for its values.</p><section class="run" id="r03"><div class="chart"><svg width="480" height="320" viewBox="0 0 480 320" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="480" height="320" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#F2F3F5"><title>Loss per round</title>Loss per round</text><line x1="82" y1="250" x2="330" y2="250" stroke="#353942" stroke-width="1.5"/><text x="72" y="255" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0</text><line x1="82" y1="212.19868357621237" x2="330" y2="212.19868357621237" stroke="#24272E" stroke-width="1"/><text x="72" y="217.19868357621237" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">50</text><line x1="82" y1="174.39736715242475" x2="330" y2="174.39736715242475" stroke="#24272E" stroke-width="1"/><text x="72" y="179.39736715242475" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">100</text><line x1="82" y1="136.5960507286371" x2="330" y2="136.5960507286371" stroke="#24272E" stroke-width="1"/><text x="72" y="141.5960507286371" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">150</text><line x1="82" y1="114" x2="330" y2="114" stroke="#24272E" stroke-width="1"/><text x="72" y="119" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">179.89</text><text x="160.53333333333333" y="272" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">20</text><text x="243.20000000000002" y="272" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">40</text><text x="325.8666666666667" y="272" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle">60</text><path d="M 82.00 114.00 L 86.13 131.80 L 90.27 146.33 L 94.40 158.30 L 98.53 168.14 L 102.67 176.28 L 106.80 183.16 L 110.93 188.81 L 115.07 193.50 L 119.20 197.47 L 123.33 200.80 L 127.47 203.62 L 131.60 206.00 L 135.73 208.02 L 139.87 209.78 L 144.00 211.26 L 148.13 212.56 L 152.27 213.67 L 156.40 214.66 L 160.53 215.52 L 164.67 216.27 L 168.80 216.96 L 172.93 217.54 L 177.07 218.06 L 181.20 218.55 L 185.33 218.96 L 189.47 219.33 L 193.60 219.65 L 197.73 219.95 L 201.87 220.21 L 206.00 220.46 L 210.13 220.68 L 214.27 220.88 L 218.40 221.07 L 222.53 221.24 L 226.67 221.40 L 230.80 221.55 L 234.93 221.70 L 239.07 221.83 L 243.20 221.94 L 247.33 222.06 L 251.47 222.16 L 255.60 222.25 L 259.73 222.35 L 263.87 222.43 L 268.00 222.51 L 272.13 222.59 L 276.27 222.67 L 280.40 222.75 L 284.53 222.82 L 288.67 222.88 L 292.80 222.95 L 296.93 223.01 L 301.07 223.07 L 305.20 223.13 L 309.33 223.19 L 313.47 223.24 L 317.60 223.30 L 321.73 223.35 L 325.87 223.41 L 330.00 223.47 " fill="none" stroke="#516C4A" stroke-width="2"/><path d="M 82.00 116.51 L 86.13 133.94 L 90.27 148.18 L 94.40 159.89 L 98.53 169.21 L 102.67 177.16 L 106.80 183.66 L 110.93 189.03 L 115.07 193.47 L 119.20 197.20 L 123.33 200.21 L 127.47 202.86 L 131.60 205.11 L 135.73 206.97 L 139.87 208.60 L 144.00 209.76 L 148.13 210.99 L 152.27 211.98 L 156.40 212.81 L 160.53 213.52 L 164.67 214.17 L 168.80 214.73 L 172.93 215.18 L 177.07 215.57 L 181.20 215.94 L 185.33 216.27 L 189.47 216.52 L 193.60 216.76 L 197.73 216.98 L 201.87 217.20 L 206.00 217.34 L 210.13 217.50 L 214.27 217.66 L 218.40 217.81 L 222.53 217.90 L 226.67 217.98 L 230.80 218.10 L 234.93 218.19 L 239.07 218.25 L 243.20 218.30 L 247.33 218.36 L 251.47 218.39 L 255.60 218.41 L 259.73 218.44 L 263.87 218.46 L 268.00 218.49 L 272.13 218.54 L 276.27 218.58 L 280.40 218.57 L 284.53 218.60 L 288.67 218.63 L 292.80 218.64 L 296.93 218.67 L 301.07 218.69 L 305.20 218.68 L 309.33 218.69 L 313.47 218.69 L 317.60 218.72 L 321.73 218.72 L 325.87 218.73 L 330.00 218.76 " fill="none" stroke="#F6E1C0" stroke-width="2"/><style>.pt:hover{fill-opacity:1}</style><circle cx="82.00" cy="114.00" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 1
+loss = 179.89
+curve = train</title></circle><circle cx="86.13" cy="131.80" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 2
+loss = 156.34
+curve = train</title></circle><circle cx="90.27" cy="146.33" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 3
+loss = 137.12
+curve = train</title></circle><circle cx="94.40" cy="158.30" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 4
+loss = 121.29
+curve = train</title></circle><circle cx="98.53" cy="168.14" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 5
+loss = 108.28
+curve = train</title></circle><circle cx="102.67" cy="176.28" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 6
+loss = 97.51
+curve = train</title></circle><circle cx="106.80" cy="183.16" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 7
+loss = 88.41
+curve = train</title></circle><circle cx="110.93" cy="188.81" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 8
+loss = 80.94
+curve = train</title></circle><circle cx="115.07" cy="193.50" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 9
+loss = 74.73
+curve = train</title></circle><circle cx="119.20" cy="197.47" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 10
+loss = 69.49
+curve = train</title></circle><circle cx="123.33" cy="200.80" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 11
+loss = 65.08
+curve = train</title></circle><circle cx="127.47" cy="203.62" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 12
+loss = 61.34
+curve = train</title></circle><circle cx="131.60" cy="206.00" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 13
+loss = 58.20
+curve = train</title></circle><circle cx="135.73" cy="208.02" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 14
+loss = 55.53
+curve = train</title></circle><circle cx="139.87" cy="209.78" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 15
+loss = 53.20
+curve = train</title></circle><circle cx="144.00" cy="211.26" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 16
+loss = 51.24
+curve = train</title></circle><circle cx="148.13" cy="212.56" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 17
+loss = 49.53
+curve = train</title></circle><circle cx="152.27" cy="213.67" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 18
+loss = 48.06
+curve = train</title></circle><circle cx="156.40" cy="214.66" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 19
+loss = 46.74
+curve = train</title></circle><circle cx="160.53" cy="215.52" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 20
+loss = 45.61
+curve = train</title></circle><circle cx="164.67" cy="216.27" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 21
+loss = 44.61
+curve = train</title></circle><circle cx="168.80" cy="216.96" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 22
+loss = 43.71
+curve = train</title></circle><circle cx="172.93" cy="217.54" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 23
+loss = 42.93
+curve = train</title></circle><circle cx="177.07" cy="218.06" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 24
+loss = 42.25
+curve = train</title></circle><circle cx="181.20" cy="218.55" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 25
+loss = 41.60
+curve = train</title></circle><circle cx="185.33" cy="218.96" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 26
+loss = 41.05
+curve = train</title></circle><circle cx="189.47" cy="219.33" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 27
+loss = 40.57
+curve = train</title></circle><circle cx="193.60" cy="219.65" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 28
+loss = 40.14
+curve = train</title></circle><circle cx="197.73" cy="219.95" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 29
+loss = 39.75
+curve = train</title></circle><circle cx="201.87" cy="220.21" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 30
+loss = 39.40
+curve = train</title></circle><circle cx="206.00" cy="220.46" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 31
+loss = 39.07
+curve = train</title></circle><circle cx="210.13" cy="220.68" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 32
+loss = 38.78
+curve = train</title></circle><circle cx="214.27" cy="220.88" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 33
+loss = 38.52
+curve = train</title></circle><circle cx="218.40" cy="221.07" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 34
+loss = 38.27
+curve = train</title></circle><circle cx="222.53" cy="221.24" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 35
+loss = 38.04
+curve = train</title></circle><circle cx="226.67" cy="221.40" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 36
+loss = 37.83
+curve = train</title></circle><circle cx="230.80" cy="221.55" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 37
+loss = 37.63
+curve = train</title></circle><circle cx="234.93" cy="221.70" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 38
+loss = 37.43
+curve = train</title></circle><circle cx="239.07" cy="221.83" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 39
+loss = 37.26
+curve = train</title></circle><circle cx="243.20" cy="221.94" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 40
+loss = 37.11
+curve = train</title></circle><circle cx="247.33" cy="222.06" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 41
+loss = 36.96
+curve = train</title></circle><circle cx="251.47" cy="222.16" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 42
+loss = 36.83
+curve = train</title></circle><circle cx="255.60" cy="222.25" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 43
+loss = 36.70
+curve = train</title></circle><circle cx="259.73" cy="222.35" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 44
+loss = 36.58
+curve = train</title></circle><circle cx="263.87" cy="222.43" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 45
+loss = 36.47
+curve = train</title></circle><circle cx="268.00" cy="222.51" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 46
+loss = 36.37
+curve = train</title></circle><circle cx="272.13" cy="222.59" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 47
+loss = 36.26
+curve = train</title></circle><circle cx="276.27" cy="222.67" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 48
+loss = 36.15
+curve = train</title></circle><circle cx="280.40" cy="222.75" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 49
+loss = 36.05
+curve = train</title></circle><circle cx="284.53" cy="222.82" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 50
+loss = 35.95
+curve = train</title></circle><circle cx="288.67" cy="222.88" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 51
+loss = 35.87
+curve = train</title></circle><circle cx="292.80" cy="222.95" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 52
+loss = 35.78
+curve = train</title></circle><circle cx="296.93" cy="223.01" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 53
+loss = 35.70
+curve = train</title></circle><circle cx="301.07" cy="223.07" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 54
+loss = 35.62
+curve = train</title></circle><circle cx="305.20" cy="223.13" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 55
+loss = 35.54
+curve = train</title></circle><circle cx="309.33" cy="223.19" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 56
+loss = 35.47
+curve = train</title></circle><circle cx="313.47" cy="223.24" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 57
+loss = 35.40
+curve = train</title></circle><circle cx="317.60" cy="223.30" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 58
+loss = 35.32
+curve = train</title></circle><circle cx="321.73" cy="223.35" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 59
+loss = 35.25
+curve = train</title></circle><circle cx="325.87" cy="223.41" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 60
+loss = 35.17
+curve = train</title></circle><circle cx="330.00" cy="223.47" r="5" fill="#516C4A" fill-opacity="0" class="pt"><title>round = 61
+loss = 35.09
+curve = train</title></circle><circle cx="82.00" cy="116.51" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 1
+loss = 176.57
+curve = validation</title></circle><circle cx="86.13" cy="133.94" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 2
+loss = 153.51
+curve = validation</title></circle><circle cx="90.27" cy="148.18" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 3
+loss = 134.68
+curve = validation</title></circle><circle cx="94.40" cy="159.89" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 4
+loss = 119.19
+curve = validation</title></circle><circle cx="98.53" cy="169.21" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 5
+loss = 106.86
+curve = validation</title></circle><circle cx="102.67" cy="177.16" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 6
+loss = 96.35
+curve = validation</title></circle><circle cx="106.80" cy="183.66" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 7
+loss = 87.75
+curve = validation</title></circle><circle cx="110.93" cy="189.03" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 8
+loss = 80.64
+curve = validation</title></circle><circle cx="115.07" cy="193.47" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 9
+loss = 74.77
+curve = validation</title></circle><circle cx="119.20" cy="197.20" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 10
+loss = 69.84
+curve = validation</title></circle><circle cx="123.33" cy="200.21" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 11
+loss = 65.86
+curve = validation</title></circle><circle cx="127.47" cy="202.86" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 12
+loss = 62.36
+curve = validation</title></circle><circle cx="131.60" cy="205.11" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 13
+loss = 59.37
+curve = validation</title></circle><circle cx="135.73" cy="206.97" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 14
+loss = 56.91
+curve = validation</title></circle><circle cx="139.87" cy="208.60" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 15
+loss = 54.76
+curve = validation</title></circle><circle cx="144.00" cy="209.76" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 16
+loss = 53.22
+curve = validation</title></circle><circle cx="148.13" cy="210.99" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 17
+loss = 51.60
+curve = validation</title></circle><circle cx="152.27" cy="211.98" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 18
+loss = 50.28
+curve = validation</title></circle><circle cx="156.40" cy="212.81" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 19
+loss = 49.19
+curve = validation</title></circle><circle cx="160.53" cy="213.52" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 20
+loss = 48.25
+curve = validation</title></circle><circle cx="164.67" cy="214.17" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 21
+loss = 47.39
+curve = validation</title></circle><circle cx="168.80" cy="214.73" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 22
+loss = 46.66
+curve = validation</title></circle><circle cx="172.93" cy="215.18" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 23
+loss = 46.05
+curve = validation</title></circle><circle cx="177.07" cy="215.57" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 24
+loss = 45.54
+curve = validation</title></circle><circle cx="181.20" cy="215.94" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 25
+loss = 45.04
+curve = validation</title></circle><circle cx="185.33" cy="216.27" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 26
+loss = 44.61
+curve = validation</title></circle><circle cx="189.47" cy="216.52" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 27
+loss = 44.29
+curve = validation</title></circle><circle cx="193.60" cy="216.76" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 28
+loss = 43.97
+curve = validation</title></circle><circle cx="197.73" cy="216.98" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 29
+loss = 43.68
+curve = validation</title></circle><circle cx="201.87" cy="217.20" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 30
+loss = 43.39
+curve = validation</title></circle><circle cx="206.00" cy="217.34" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 31
+loss = 43.20
+curve = validation</title></circle><circle cx="210.13" cy="217.50" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 32
+loss = 42.99
+curve = validation</title></circle><circle cx="214.27" cy="217.66" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 33
+loss = 42.78
+curve = validation</title></circle><circle cx="218.40" cy="217.81" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 34
+loss = 42.58
+curve = validation</title></circle><circle cx="222.53" cy="217.90" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 35
+loss = 42.46
+curve = validation</title></circle><circle cx="226.67" cy="217.98" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 36
+loss = 42.35
+curve = validation</title></circle><circle cx="230.80" cy="218.10" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 37
+loss = 42.20
+curve = validation</title></circle><circle cx="234.93" cy="218.19" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 38
+loss = 42.07
+curve = validation</title></circle><circle cx="239.07" cy="218.25" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 39
+loss = 41.99
+curve = validation</title></circle><circle cx="243.20" cy="218.30" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 40
+loss = 41.94
+curve = validation</title></circle><circle cx="247.33" cy="218.36" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 41
+loss = 41.85
+curve = validation</title></circle><circle cx="251.47" cy="218.39" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 42
+loss = 41.81
+curve = validation</title></circle><circle cx="255.60" cy="218.41" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 43
+loss = 41.79
+curve = validation</title></circle><circle cx="259.73" cy="218.44" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 44
+loss = 41.74
+curve = validation</title></circle><circle cx="263.87" cy="218.46" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 45
+loss = 41.72
+curve = validation</title></circle><circle cx="268.00" cy="218.49" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 46
+loss = 41.68
+curve = validation</title></circle><circle cx="272.13" cy="218.54" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 47
+loss = 41.61
+curve = validation</title></circle><circle cx="276.27" cy="218.58" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 48
+loss = 41.56
+curve = validation</title></circle><circle cx="280.40" cy="218.57" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 49
+loss = 41.57
+curve = validation</title></circle><circle cx="284.53" cy="218.60" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 50
+loss = 41.53
+curve = validation</title></circle><circle cx="288.67" cy="218.63" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 51
+loss = 41.49
+curve = validation</title></circle><circle cx="292.80" cy="218.64" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 52
+loss = 41.48
+curve = validation</title></circle><circle cx="296.93" cy="218.67" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 53
+loss = 41.44
+curve = validation</title></circle><circle cx="301.07" cy="218.69" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 54
+loss = 41.42
+curve = validation</title></circle><circle cx="305.20" cy="218.68" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 55
+loss = 41.42
+curve = validation</title></circle><circle cx="309.33" cy="218.69" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 56
+loss = 41.41
+curve = validation</title></circle><circle cx="313.47" cy="218.69" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 57
+loss = 41.41
+curve = validation</title></circle><circle cx="317.60" cy="218.72" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 58
+loss = 41.37
+curve = validation</title></circle><circle cx="321.73" cy="218.72" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 59
+loss = 41.37
+curve = validation</title></circle><circle cx="325.87" cy="218.73" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 60
+loss = 41.36
+curve = validation</title></circle><circle cx="330.00" cy="218.76" r="5" fill="#F6E1C0" fill-opacity="0" class="pt"><title>round = 61
+loss = 41.32
+curve = validation</title></circle><rect x="346" y="90" width="12" height="12" rx="2" fill="#516C4A"/><text x="364" y="100" font-family="sans-serif" font-size="14" fill="#8B8F9A">train</text><rect x="346" y="114" width="12" height="12" rx="2" fill="#F6E1C0"/><text x="364" y="124" font-family="sans-serif" font-size="14" fill="#8B8F9A">validation</text><text x="206" y="302" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle">round</text><text x="16" y="171" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 171)">loss</text></svg></div><div class="info"><header><h2><span class="label">r03</span> HistGradientBoostingRegressor</h2><p class="meta">2026-12-23 18:50 UTC · target <b>exam_score</b> · 16000 rows · 11 features</p></header><div class="total"><span>Total loss</span><strong>35.086919</strong><em>the training objective: the loss (½ · MSE, or log loss) plus the penalty</em></div><div class="cols"><div><h3>Hyperparameters</h3><dl><dt>early_stopping</dt><dd>true</dd><dt>l1_regularization</dt><dd>0.0</dd><dt>l2_regularization</dt><dd>0.0</dd><dt>learning_rate</dt><dd>0.1</dd><dt>loss</dt><dd>squared_error</dd><dt>max_bins</dt><dd>255</dd><dt>max_depth</dt><dd></dd><dt>max_features</dt><dd>1.0</dd><dt>max_iter</dt><dd>60</dd><dt>max_leaf_nodes</dt><dd>31</dd><dt>min_samples_leaf</dt><dd>20</dd><dt>min_split_gain</dt><dd>0.0</dd><dt>n_iter_no_change</dt><dd>10</dd><dt>random_state</dt><dd>42</dd><dt>subsample</dt><dd>1.0</dd><dt>tol</dt><dd>1e-7</dd><dt>validation_fraction</dt><dd>0.1</dd></dl></div><div><h3>Train and test</h3><table class="stats"><thead><tr><th></th><th>Train</th><th>Test</th></tr></thead><tbody><tr><th>rows</th><td>16000</td><td>4000</td></tr><tr><th>loss (½ MSE)</th><td>35.709932</td><td>40.383031</td></tr><tr><th>r2</th><td>0.801121</td><td>0.770807</td></tr><tr><th>MSE</th><td>71.419864</td><td>80.766062</td></tr><tr><th>RMSE</th><td>8.451027</td><td>8.986994</td></tr><tr><th>MAE</th><td>6.782975</td><td>7.140537</td></tr></tbody></table><p class="fit">fit time 0.850 s</p></div></div><p class="load">Back to this model, on the rows it trained on: <code>model.load_run(&amp;train, "r03")</code></p></div></section><section class="run" id="r02"><div class="chart"><svg width="480" height="320" viewBox="0 0 480 320" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="480" height="320" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#F2F3F5"><title>r2 (no loss curve)</title>r2 (no loss curve)</text><line x1="82" y1="250" x2="444" y2="250" stroke="#353942" stroke-width="1.5"/><text x="72" y="255" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0</text><line x1="82" y1="182" x2="444" y2="182" stroke="#24272E" stroke-width="1"/><text x="72" y="187" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0.50</text><line x1="82" y1="114" x2="444" y2="114" stroke="#24272E" stroke-width="1"/><text x="72" y="119" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">1</text><path d="M 158.02,250.00 L 158.02,158.47 Q 158.02,152.47 164.02,152.47 L 361.98,152.47 Q 367.98,152.47 367.98,158.47 L 367.98,250.00 Z" fill="#516C4A"><title>split = test
+r2 = 0.72</title></path><text x="263" y="144.47093501297837" font-family="sans-serif" font-size="14" fill="#FFFFFF" text-anchor="middle">0.72</text><text x="263" y="272" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle"><title>test</title>test</text><text x="263" y="302" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle">split</text><text x="16" y="171" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 171)">r2</text></svg></div><div class="info"><header><h2><span class="label">r02</span> Ridge</h2><p class="meta">2026-12-23 18:50 UTC · target <b>exam_score</b> · 16000 rows · 11 features</p></header><div class="total"><span>Total loss</span><strong>51.037862</strong><em>the training objective: the loss (½ · MSE, or log loss) plus the penalty</em></div><div class="cols"><div><h3>Hyperparameters</h3><dl><dt>alpha</dt><dd>1000.0</dd><dt>fit_intercept</dt><dd>true</dd><dt>max_iter</dt><dd></dd><dt>positive</dt><dd>false</dd><dt>tol</dt><dd>0.0001</dd></dl></div><div><h3>Train and test</h3><table class="stats"><thead><tr><th></th><th>Train</th><th>Test</th></tr></thead><tbody><tr><th>rows</th><td>—</td><td>4000</td></tr><tr><th>loss (½ MSE)</th><td>—</td><td>49.841465</td></tr><tr><th>r2</th><td>—</td><td>0.717125</td></tr><tr><th>MSE</th><td>—</td><td>99.682930</td></tr><tr><th>RMSE</th><td>—</td><td>9.984134</td></tr><tr><th>MAE</th><td>—</td><td>7.958404</td></tr></tbody></table><p class="fit">fit time 0.012 s</p></div></div><p class="load">Back to this model, on the rows it trained on: <code>model.load_run(&amp;train, "r02")</code></p></div></section><section class="run" id="r01"><div class="chart"><svg width="480" height="320" viewBox="0 0 480 320" xmlns="http://www.w3.org/2000/svg" style="background-color:#15171C"><rect x="0" y="0" width="480" height="320" fill="#15171C"/><text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="bold" fill="#F2F3F5"><title>r2 (no loss curve)</title>r2 (no loss curve)</text><line x1="82" y1="250" x2="444" y2="250" stroke="#353942" stroke-width="1.5"/><text x="72" y="255" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0</text><line x1="82" y1="182" x2="444" y2="182" stroke="#24272E" stroke-width="1"/><text x="72" y="187" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">0.50</text><line x1="82" y1="114" x2="444" y2="114" stroke="#24272E" stroke-width="1"/><text x="72" y="119" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="end">1</text><path d="M 158.02,250.00 L 158.02,158.45 Q 158.02,152.45 164.02,152.45 L 361.98,152.45 Q 367.98,152.45 367.98,158.45 L 367.98,250.00 Z" fill="#516C4A"><title>split = test
+r2 = 0.72</title></path><text x="263" y="144.4523528684527" font-family="sans-serif" font-size="14" fill="#FFFFFF" text-anchor="middle">0.72</text><text x="263" y="272" font-family="sans-serif" font-size="14" fill="#8B8F9A" text-anchor="middle"><title>test</title>test</text><text x="263" y="302" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle">split</text><text x="16" y="171" font-family="sans-serif" font-size="15" fill="#8B8F9A" text-anchor="middle" transform="rotate(-90 16 171)">r2</text></svg></div><div class="info"><header><h2><span class="label">r01</span> Ridge</h2><p class="meta">2026-12-23 18:50 UTC · target <b>exam_score</b> · 16000 rows · 11 features</p></header><div class="total"><span>Total loss</span><strong>49.568010</strong><em>the training objective: the loss (½ · MSE, or log loss) plus the penalty</em></div><div class="cols"><div><h3>Hyperparameters</h3><dl><dt>alpha</dt><dd>1.0</dd><dt>fit_intercept</dt><dd>true</dd><dt>max_iter</dt><dd></dd><dt>positive</dt><dd>false</dd><dt>tol</dt><dd>0.0001</dd></dl></div><div><h3>Train and test</h3><table class="stats"><thead><tr><th></th><th>Train</th><th>Test</th></tr></thead><tbody><tr><th>rows</th><td>—</td><td>4000</td></tr><tr><th>loss (½ MSE)</th><td>—</td><td>49.817391</td></tr><tr><th>r2</th><td>—</td><td>0.717262</td></tr><tr><th>MSE</th><td>—</td><td>99.634781</td></tr><tr><th>RMSE</th><td>—</td><td>9.981722</td></tr><tr><th>MAE</th><td>—</td><td>7.954630</td></tr></tbody></table><p class="fit">fit time 0.015 s</p></div></div><p class="load">Back to this model, on the rows it trained on: <code>model.load_run(&amp;train, "r01")</code></p></div></section></body></html>

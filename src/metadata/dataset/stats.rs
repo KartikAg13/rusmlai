@@ -6,7 +6,10 @@ use polars::datatypes::DataType;
 use polars::frame::{DataFrame, column::Column};
 use polars::lazy::dsl::Expr;
 use polars::lazy::frame::{IntoLazy, LazyFrame};
-use polars::prelude::{ChunkAgg, ChunkVar, DslPlan, Engine, Float64Chunked, NewChunkedArray, PlSmallStr, len, lit, when};
+use polars::prelude::{
+    ChunkAgg, ChunkVar, DslPlan, Engine, Field, Float64Chunked, NewChunkedArray, PlSmallStr,
+    Schema, apply_multiple, len, lit, when,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::metadata::error::MetadataError;
@@ -117,6 +120,7 @@ pub struct CategoricalStats {
 
 /// The stats of one column: numeric dtypes get [`NumericStats`], all others [`CategoricalStats`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ColumnStats {
     /// An integer or float column.
     Numeric(NumericStats),
@@ -173,33 +177,56 @@ impl ColumnStats {
         let plain: Expr = x.clone().mean();
         let min: Expr = x.clone().min();
         let n: Expr = x.clone().count().cast(DataType::Float64);
-        let wide: Expr = (((x.clone() * lit(0.5) - min.clone() * lit(0.5)) / n).sum() + min.clone() * lit(0.5)) * lit(2.0);
-        let overflowed: Expr = plain.clone().is_finite().not().and(min.is_finite()).and(x.clone().max().is_finite());
+        let wide: Expr = (((x.clone() * lit(0.5) - min.clone() * lit(0.5)) / n).sum()
+            + min.clone() * lit(0.5))
+            * lit(2.0);
+        let overflowed: Expr = plain
+            .clone()
+            .is_finite()
+            .not()
+            .and(min.is_finite())
+            .and(x.clone().max().is_finite());
         when(overflowed).then(wide).otherwise(plain)
     }
 
-    /// The linear quantile `q` of `x` (the median at 0.5); past 1e300 of the halves, doubled
-    /// (exact), where the gap between two values overflows ([-1e308, 1e308] gave inf).
+    /// The linear quantile `q` of a float `x` (the median at 0.5) in each group, by the code of
+    /// the column stats: Polars' own gives NaN between -inf and a finite value, and inf for
+    /// [-1e308, 1e308]. One Vec per group, so only for a column that holds such values.
     pub(crate) fn quantile_of(x: &Expr, q: f64) -> Expr {
-        let big: Expr = x.clone().max().abs().gt(lit(1e300)).or(x.clone().min().abs().gt(lit(1e300)));
-        let h: Expr = when(big).then(lit(0.5)).otherwise(lit(1.0));
-        let halved: Expr = x.clone() * h.clone();
-        let of: Expr = if q == 0.5 { halved.median() } else { halved.quantile(lit(q), polars::prelude::QuantileMethod::Linear) };
-        of / h
+        let kept = |dtype: &DataType| match dtype {
+            DataType::Float32 => DataType::Float32,
+            _ => DataType::Float64,
+        };
+        let of = move |c: &mut [Column]| {
+            let mut values: Vec<f64> = present_values(&c[0])?;
+            let v: Option<f64> =
+                (!values.is_empty()).then(|| NumericStats::quantile(&mut values, q));
+            Column::new(c[0].name().clone(), [v]).cast(&kept(c[0].dtype()))
+        };
+        apply_multiple(
+            of,
+            [x.clone()],
+            move |_: &Schema, f: &[Field]| Ok(Field::new(f[0].name().clone(), kept(f[0].dtype()))),
+            true,
+        )
     }
 
     /// [`ColumnStats::mean_of`] over values without null or NaN: the expression reads min and
     /// max inside each branch, which Polars computes again for each (`Dataset::mean` was 5×
     /// slower than pandas).
     pub(crate) fn mean_of_values(values: &[f64]) -> f64 {
-        let plain: f64 = Float64Chunked::from_slice(PlSmallStr::EMPTY, values).mean().unwrap_or(f64::NAN);
+        let plain: f64 = Float64Chunked::from_slice(PlSmallStr::EMPTY, values)
+            .mean()
+            .unwrap_or(f64::NAN);
         let (min, max): (f64, f64) = extent(values);
         if plain.is_finite() || !min.is_finite() || !max.is_finite() {
             return plain;
         }
         let n: f64 = values.len() as f64;
         let shares = values.iter().map(|&x| (x * 0.5 - min * 0.5) / n);
-        let sum: f64 = Float64Chunked::from_iter_values(PlSmallStr::EMPTY, shares).sum().unwrap_or(0.0);
+        let sum: f64 = Float64Chunked::from_iter_values(PlSmallStr::EMPTY, shares)
+            .sum()
+            .unwrap_or(0.0);
         (sum + min * 0.5) * 2.0
     }
 
@@ -213,7 +240,11 @@ impl ColumnStats {
 
     /// [`ColumnStats::spreads`] of values whose [`extent`] is `(min, max)`, already known.
     pub(crate) fn spreads_within(values: &[f64], min: f64, max: f64) -> [f64; 2] {
-        let var = |v: Vec<f64>| Float64Chunked::from_vec(PlSmallStr::EMPTY, v).var(1).unwrap_or(f64::NAN);
+        let var = |v: Vec<f64>| {
+            Float64Chunked::from_vec(PlSmallStr::EMPTY, v)
+                .var(1)
+                .unwrap_or(f64::NAN)
+        };
         let big: bool = max.abs() > 1e300 || min.abs() > 1e300;
         let (h, grow): (f64, f64) = if big { (0.5, 2.0) } else { (1.0, 1.0) };
         let half: Vec<f64> = values.iter().map(|&x| x * h - min * h).collect();
@@ -226,27 +257,42 @@ impl ColumnStats {
             return [plain.sqrt() * grow, plain * grow * grow];
         }
         let up: f64 = if unit < 1e-250 { 2f64.powi(600) } else { 1.0 };
-        let scaled: f64 = var(values.iter().map(|&x| x * h - min * h).map(|x| (x * up) / (unit * up)).collect());
-        [scaled.sqrt() * grow * unit, scaled * grow * grow * unit * unit]
+        let scaled: f64 = var(values
+            .iter()
+            .map(|&x| x * h - min * h)
+            .map(|x| (x * up) / (unit * up))
+            .collect());
+        [
+            scaled.sqrt() * grow * unit,
+            scaled * grow * grow * unit * unit,
+        ]
     }
 
     pub(crate) fn spread(x: &Expr, f: impl Fn(Expr) -> Expr, power: i32) -> Expr {
         // Halved only where x − min may overflow: a half of 5e-324 rounds to 0, and the std
         // of [0, 5e-324] came out 0.
-        let big: Expr = x.clone().max().abs().gt(lit(1e300)).or(x.clone().min().abs().gt(lit(1e300)));
+        let big: Expr = x.clone().max().abs().gt(lit(1e300)).or(x
+            .clone()
+            .min()
+            .abs()
+            .gt(lit(1e300)));
         let h: Expr = when(big.clone()).then(lit(0.5)).otherwise(lit(1.0));
         let grow: Expr = when(big).then(lit(2.0)).otherwise(lit(1.0));
         let back: Expr = (0..power).fold(lit(1.0), |b, _| b * grow.clone());
         let half: Expr = x.clone() * h.clone() - x.clone().min() * h.clone();
         let range: Expr = x.clone().max() * h.clone() - x.clone().min() * h;
-        let unit: Expr = when(range.clone().gt(lit(0.0))).then(range).otherwise(lit(1.0));
+        let unit: Expr = when(range.clone().gt(lit(0.0)))
+            .then(range)
+            .otherwise(lit(1.0));
         let std: Expr = half.clone().std(1) * grow;
         let tame: Expr = std.clone().gt(lit(1e-100)).and(std.lt(lit(1e100)));
         // The 2^power first: [0, 3e-162] has the variance 4.5e-324, a subnormal that
         // 0.5 · unit · unit (1e-324) would round to 0 before the 4.
         // Polars divides by a scalar as a product with its inverse, which is inf for a subnormal
         // range (0 / 5e-324 gave NaN): both sides go up by 2^600 first.
-        let up: Expr = when(unit.clone().lt(lit(1e-250))).then(lit(2f64.powi(600))).otherwise(lit(1.0));
+        let up: Expr = when(unit.clone().lt(lit(1e-250)))
+            .then(lit(2f64.powi(600)))
+            .otherwise(lit(1.0));
         let mut scaled: Expr = f((half.clone() * up.clone()) / (unit.clone() * up)) * back.clone();
         for _ in 0..power {
             scaled = scaled * unit.clone(); // one factor at a time: unit² alone may overflow
@@ -281,7 +327,11 @@ impl ColumnStats {
                 // A time groups by its integer: Polars' streaming group_by on a duration of 40
                 // rows or more panics ("entered unreachable code", hot_groups/row_encoded.rs).
                 let temporal: bool = column.dtype().is_temporal();
-                let key: Expr = if temporal { col(name).to_physical() } else { col(name) };
+                let key: Expr = if temporal {
+                    col(name).to_physical()
+                } else {
+                    col(name)
+                };
                 let mut counts: LazyFrame = lazy
                     .clone()
                     .select([key])
@@ -360,7 +410,9 @@ pub(crate) fn present_values(column: &Column) -> Result<Vec<f64>, polars::prelud
 /// [`present_values`], borrowed from a float64 column of one chunk with no null and no NaN
 /// (`read_csv` gives one chunk per column), else copied. The chunked array comes too when it
 /// has no validity mask, so its own `mean` takes the very path a copy of its values would.
-fn present(column: &Column) -> Result<(Cow<'_, [f64]>, Option<&Float64Chunked>), polars::prelude::PolarsError> {
+fn present(
+    column: &Column,
+) -> Result<(Cow<'_, [f64]>, Option<&Float64Chunked>), polars::prelude::PolarsError> {
     if let Ok(ca) = column.f64()
         && ca.chunks().len() == 1
         && let Ok(slice) = ca.cont_slice()
@@ -374,7 +426,9 @@ fn present(column: &Column) -> Result<(Cow<'_, [f64]>, Option<&Float64Chunked>),
 
 /// The smallest and largest of values without NaN; NaN for none.
 pub(crate) fn extent(values: &[f64]) -> (f64, f64) {
-    values.iter().fold((f64::NAN, f64::NAN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    values
+        .iter()
+        .fold((f64::NAN, f64::NAN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
 }
 
 impl NumericStats {
@@ -397,12 +451,41 @@ impl NumericStats {
         // another order. The quantiles sort a copy of their own.
         let spread: NumericStats = Self::spread_of(&present, whole);
         let mut values: Vec<f64> = present.into_owned();
+        let median: f64 = Self::quantile(&mut values, 0.5);
+        let n: usize = values.len();
+        let (quantile_25, quantile_75): (f64, f64) = if n >= 16 {
+            // The median's select left the m smallest values before place m and the largest
+            // after it, so each quartile selects within its own half: an order statistic is
+            // one value whichever way it is found.
+            let m: usize = ((n - 1) as f64 * 0.5) as usize;
+            let (head, tail): (&mut [f64], &mut [f64]) = values.split_at_mut(m + 1);
+            let (q25, q75): (f64, f64) = (
+                Self::quantile_of(&mut head[..m], 0.25, n),
+                Self::quantile_of(tail, 0.75, n),
+            );
+            (q25, q75)
+        } else {
+            (
+                Self::quantile(&mut values, 0.25),
+                Self::quantile(&mut values, 0.75),
+            )
+        };
         Ok(NumericStats {
-            median: Self::quantile(&mut values, 0.5),
-            quantile_25: Self::quantile(&mut values, 0.25),
-            quantile_75: Self::quantile(&mut values, 0.75),
+            median,
+            quantile_25,
+            quantile_75,
             ..spread
         })
+    }
+
+    /// [`NumericStats::quantile`] of `q` among `n` values, of which `part` is the first `m` (if
+    /// `q` is low) or the last (if high) after a select at the middle: only the place changes.
+    fn quantile_of(part: &mut [f64], q: f64, n: usize) -> f64 {
+        let pos: f64 = q * (n - 1) as f64;
+        let lower: usize = pos as usize;
+        // The place of `lower` in `part`: the last values of the sorted order start after the median.
+        let first: usize = if q < 0.5 { 0 } else { n - part.len() };
+        Self::at(part, lower - first, pos - lower as f64, q)
     }
 
     /// Mean, std, variance, min and max of a numeric column, by the code [`ColumnStats`] uses,
@@ -411,6 +494,17 @@ impl NumericStats {
     pub(crate) fn moments_only(column: &Column) -> Result<NumericStats, MetadataError> {
         let (present, whole) = present(column)?;
         Ok(Self::spread_of(&present, whole))
+    }
+
+    /// Min and max of a numeric column alone: what the role of a float column needs. Never
+    /// stored.
+    pub(crate) fn extent_only(column: &Column) -> Result<NumericStats, MetadataError> {
+        let (min, max): (f64, f64) = extent(&present(column)?.0);
+        Ok(NumericStats {
+            min,
+            max,
+            ..NumericStats::default()
+        })
     }
 
     /// [`NumericStats::moments_only`] of values without null and NaN; `whole` is the chunked
@@ -450,9 +544,13 @@ impl NumericStats {
         }
         let pos: f64 = q * (values.len() - 1) as f64;
         let lower: usize = pos as usize;
+        Self::at(values, lower, pos - lower as f64, q)
+    }
+
+    /// The value `frac` of the way from the `lower`-th smallest of `values` to the next one.
+    fn at(values: &mut [f64], lower: usize, frac: f64, q: f64) -> f64 {
         let (_, low, above) = values.select_nth_unstable_by(lower, f64::total_cmp);
         let low: f64 = *low;
-        let frac: f64 = pos - lower as f64;
         if frac == 0.0 {
             return low;
         }
@@ -462,12 +560,22 @@ impl NumericStats {
         }
         match high - low {
             // [-1e308, 1e308]: the gap overflows, the weighted sum does not (pandas: 0).
-            gap if gap.is_infinite() && low.is_finite() && high.is_finite() => low * (1.0 - frac) + high * frac,
+            gap if gap.is_infinite() && low.is_finite() && high.is_finite() => {
+                low * (1.0 - frac) + high * frac
+            }
             // One end infinite, as pandas: its median is the mean of the two, that end ([-inf, 0]
             // gave -inf + inf · 0.5 = NaN), and a quartile numpy's two-sided lerp ([-inf, 0]:
             // q25 NaN, q75 -inf).
-            _ if low.is_infinite() != high.is_infinite() && q == 0.5 => if low.is_infinite() { low } else { high },
-            gap if low.is_infinite() != high.is_infinite() && frac >= 0.5 => high - gap * (1.0 - frac),
+            _ if low.is_infinite() != high.is_infinite() && q == 0.5 => {
+                if low.is_infinite() {
+                    low
+                } else {
+                    high
+                }
+            }
+            gap if low.is_infinite() != high.is_infinite() && frac >= 0.5 => {
+                high - gap * (1.0 - frac)
+            }
             gap => low + gap * frac,
         }
     }
@@ -500,7 +608,9 @@ impl CategoricalStats {
 
     fn categorical(counts: &DataFrame, name: &str) -> Result<CategoricalStats, MetadataError> {
         let labels: Column = crate::utils::as_text(counts.column(name)?)?;
-        let n: Column = counts.column(crate::utils::count_name(name))?.cast(&DataType::UInt64)?;
+        let n: Column = counts
+            .column(crate::utils::count_name(name))?
+            .cast(&DataType::UInt64)?;
         let mut categories: Vec<(String, u64)> = labels
             .str()?
             .iter()
@@ -510,8 +620,12 @@ impl CategoricalStats {
         categories.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let unique_count: usize = categories.len();
         let values: u64 = categories.iter().map(|(_, count)| count).sum();
-        let mode: String = categories.first().map(|(s, _)| s.clone()).unwrap_or_default();
-        let entropy: f64 = CategoricalStats::entropy(categories.iter().map(|&(_, count)| count as f64));
+        let mode: String = categories
+            .first()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        let entropy: f64 =
+            CategoricalStats::entropy(categories.iter().map(|&(_, count)| count as f64));
         // A value in nearly every row: an id or a name. Keep the most frequent only.
         if unique_count > KEPT_CATEGORIES && unique_count as f64 >= 0.95 * values as f64 {
             categories.truncate(KEPT_CATEGORIES);
@@ -531,6 +645,51 @@ mod tests {
     use polars::prelude::{QuantileMethod, lit};
 
     use super::*;
+
+    /// The quartiles selected within the median's halves are the ones a select of the whole
+    /// slice finds, to the bit, with ties, ±0, infinities and every size around the cutoff.
+    #[test]
+    fn quartiles_from_halves_equal_quartiles_from_the_whole() {
+        let mut seed: u64 = 7;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            seed >> 33
+        };
+        for n in (1..70).chain([127, 128, 1000, 4097]) {
+            for kind in 0..4 {
+                let values: Vec<f64> = (0..n)
+                    .map(|_| match (kind, next() % 11) {
+                        (0, _) => next() as f64 / 1000.0,
+                        (1, r) => (r % 3) as f64, // many ties
+                        (2, 0) => f64::INFINITY,
+                        (2, 1) => f64::NEG_INFINITY,
+                        (2, 2) => -0.0,
+                        (2, r) => r as f64 * 0.5 - 2.0,
+                        (_, r) => {
+                            if r % 2 == 0 {
+                                0.0
+                            } else {
+                                -0.0
+                            }
+                        }
+                    })
+                    .collect();
+                let column: Column = Column::new("v".into(), values.clone());
+                let got: NumericStats = NumericStats::moments(&column).unwrap();
+                let mut whole: Vec<f64> = values;
+                let want: [f64; 3] =
+                    [0.5, 0.25, 0.75].map(|q| NumericStats::quantile(&mut whole, q));
+                let bits = |x: f64| x.to_bits();
+                assert_eq!(
+                    [got.median, got.quantile_25, got.quantile_75].map(bits),
+                    want.map(bits),
+                    "n {n}, kind {kind}"
+                );
+            }
+        }
+    }
 
     fn numeric(frame: &DataFrame) -> NumericStats {
         match ColumnStats::compute_stats(frame).unwrap().remove(0) {
@@ -566,7 +725,10 @@ mod tests {
         // pandas skips NaN, any NaN (0.0 / 0.0 on x86 has the sign bit set): describe() of
         // [-nan, 3, 1, 2] gives mean 2, 25% 1.5, 50% 2, 75% 2.5.
         let s: NumericStats = numeric(&df!("x" => [-f64::NAN, 3.0, 1.0, 2.0]).unwrap());
-        assert_eq!((s.mean, s.quantile_25, s.median, s.quantile_75), (2.0, 1.5, 2.0, 2.5));
+        assert_eq!(
+            (s.mean, s.quantile_25, s.median, s.quantile_75),
+            (2.0, 1.5, 2.0, 2.5)
+        );
         assert_eq!((s.min, s.max, s.std), (1.0, 3.0, 1.0));
     }
 
@@ -596,9 +758,18 @@ mod tests {
                 .collect()
                 .unwrap();
             let [std, var]: [f64; 2] = ColumnStats::spreads(&v);
-            for (name, got) in [("mean", ColumnStats::mean_of_values(&v)), ("std", std), ("var", var)] {
+            for (name, got) in [
+                ("mean", ColumnStats::mean_of_values(&v)),
+                ("std", std),
+                ("var", var),
+            ] {
                 let want: f64 = unwrap_f64(&out, name).unwrap();
-                assert!(want.is_nan() && got.is_nan() || want == got || (want - got).abs() <= 1e-15 * want.abs(), "{name} of {v:?}: {want} vs {got}");
+                assert!(
+                    want.is_nan() && got.is_nan()
+                        || want == got
+                        || (want - got).abs() <= 1e-15 * want.abs(),
+                    "{name} of {v:?}: {want} vs {got}"
+                );
             }
         }
     }
@@ -723,23 +894,48 @@ mod tests {
     fn borrowed_and_copied_values_give_the_same_bits() {
         use polars::prelude::{NamedFrom, Series};
         let sets: [Vec<f64>; 4] = [
-            (0..10_001).map(|i| ((i * 7919) % 10_007) as f64 * 0.37 - 1234.5).collect(),
+            (0..10_001)
+                .map(|i| ((i * 7919) % 10_007) as f64 * 0.37 - 1234.5)
+                .collect(),
             (0..5_000).map(|i| 7e14 + (i % 3) as f64).collect(),
             (0..4_000).map(|i| (i % 5) as f64 * 1e-200).collect(),
             vec![-1e308, 1e308, 0.0, 5e307],
         ];
         let bits = |n: &NumericStats| {
-            [n.mean, n.std, n.variance, n.min, n.max, n.median, n.quantile_25, n.quantile_75].map(f64::to_bits)
+            [
+                n.mean,
+                n.std,
+                n.variance,
+                n.min,
+                n.max,
+                n.median,
+                n.quantile_25,
+                n.quantile_75,
+            ]
+            .map(f64::to_bits)
         };
         for values in sets {
             let one: Column = Series::new("x".into(), values.clone()).into();
             let mut two: Series = Series::new("x".into(), values[..values.len() / 2].to_vec());
-            two.append(&Series::new("x".into(), values[values.len() / 2..].to_vec())).unwrap();
+            two.append(&Series::new(
+                "x".into(),
+                values[values.len() / 2..].to_vec(),
+            ))
+            .unwrap();
             let two: Column = two.into();
-            assert!(matches!(present(&one).unwrap(), (Cow::Borrowed(_), Some(_))));
+            assert!(matches!(
+                present(&one).unwrap(),
+                (Cow::Borrowed(_), Some(_))
+            ));
             assert!(matches!(present(&two).unwrap(), (Cow::Owned(_), None)));
-            assert_eq!(bits(&NumericStats::moments(&one).unwrap()), bits(&NumericStats::moments(&two).unwrap()));
-            assert_eq!(bits(&NumericStats::moments_only(&one).unwrap()), bits(&NumericStats::moments_only(&two).unwrap()));
+            assert_eq!(
+                bits(&NumericStats::moments(&one).unwrap()),
+                bits(&NumericStats::moments(&two).unwrap())
+            );
+            assert_eq!(
+                bits(&NumericStats::moments_only(&one).unwrap()),
+                bits(&NumericStats::moments_only(&two).unwrap())
+            );
         }
     }
 }

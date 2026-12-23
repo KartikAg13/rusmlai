@@ -26,11 +26,13 @@ use crate::metadata::dataset::{info::ColumnInfo, role::ColumnRole, stats::Column
 /// version 11 (2026-12-18) reads a quote inside an unquoted field as text, and a CSV column of
 /// missing values only as float64, as pandas does; version 12 (2026-12-20) ends a CSV line at a
 /// lone `\r` and reads `"a"b` as `ab`, as pandas does; version 13 (2026-12-20, later) skips a
-/// blank line after a byte order mark, and `to_csv` writes no stats for a lone blank header.
-pub const STATS_VERSION: u32 = 13;
+/// blank line after a byte order mark, and `to_csv` writes no stats for a lone blank header;
+/// version 14 (2026-12-22) reads `Infinity` and `INF` as inf, as pandas does.
+pub const STATS_VERSION: u32 = 14;
 
 /// The `{stem}.json` file.
 #[derive(Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DatasetCacheDTO {
     /// [`STATS_VERSION`] when the file was written; 0 in a file from before versions.
     #[serde(default)]
@@ -43,7 +45,10 @@ pub struct DatasetCacheDTO {
 
 impl DatasetCacheDTO {
     /// The file for a CSV of `fingerprint` whose columns are `columns`, at this version.
-    pub fn new(fingerprint: (u64, u64), columns: &IndexMap<String, std::sync::Arc<ColumnInfo>>) -> Self {
+    pub fn new(
+        fingerprint: (u64, u64),
+        columns: &IndexMap<String, std::sync::Arc<ColumnInfo>>,
+    ) -> Self {
         Self {
             version: STATS_VERSION,
             fingerprint,
@@ -56,6 +61,7 @@ impl DatasetCacheDTO {
 
 /// [`ColumnInfo`] as stored on disk.
 #[derive(Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ColumnInfoDTO {
     /// The Polars dtype, stored through serde so every dtype round-trips.
     pub dtype: DataType,
@@ -68,6 +74,9 @@ pub struct ColumnInfoDTO {
     /// What the column is for; `None` when not known yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<ColumnRole>,
+    /// The role was set by hand (`set_role`), so a rename keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
 }
 
 impl From<ColumnInfoDTO> for ColumnInfo {
@@ -78,7 +87,7 @@ impl From<ColumnInfoDTO> for ColumnInfo {
             missing_count: dto.missing_count,
             stats: dto.stats.map_or_else(OnceLock::new, OnceLock::from),
             role: dto.role.map_or_else(OnceLock::new, OnceLock::from),
-            chosen: false,
+            chosen: dto.chosen,
             bins: Default::default(),
         }
     }

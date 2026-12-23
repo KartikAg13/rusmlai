@@ -8,6 +8,6 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum MetadataError {
     /// A Polars query failed.
-    #[error(transparent)]
+    #[error("{}", crate::utils::polars_message(.0))]
     Polars(#[from] PolarsError),
 }

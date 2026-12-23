@@ -1,8 +1,6 @@
 //! [`DummyRegressor`], the baseline every model should beat (scikit-learn's `sklearn.dummy`).
 
-use polars::prelude::{
-    ChunkFull, DataType, Float64Chunked, IntoLazy, IntoSeries, Series,
-};
+use polars::prelude::{ChunkFull, DataType, Float64Chunked, IntoLazy, IntoSeries, Series};
 use serde_json::{Value, json};
 
 use crate::{
@@ -99,7 +97,12 @@ impl DummyRegressor {
     /// The quantile that `strategy("quantile")` predicts, from 0 (the min) to 1 (the max).
     #[track_caller]
     pub fn quantile(mut self, quantile: f64) -> Self {
-        check((0.0..=1.0).contains(&quantile), "quantile", quantile, "a number from 0 to 1");
+        check(
+            (0.0..=1.0).contains(&quantile),
+            "quantile",
+            quantile,
+            "a number from 0 to 1",
+        );
         self.quantile = Some(quantile);
         self
     }
@@ -131,7 +134,9 @@ impl Model for DummyRegressor {
                 let x = col(target).cast(DataType::Float64);
                 let frame = (dataset.dataframe.clone().lazy())
                     // Of the halves past 1e300: [-1e308, 1e308] gave inf.
-                    .select([crate::metadata::dataset::stats::ColumnStats::quantile_of(&x, q)])
+                    .select([crate::metadata::dataset::stats::ColumnStats::quantile_of(
+                        &x, q,
+                    )])
                     .collect()?;
                 frame.columns()[0].f64()?.get(0).unwrap_or(f64::NAN)
             }
@@ -144,7 +149,11 @@ impl Model for DummyRegressor {
         // mean((y - c)²) = population variance + (mean - c)², from the cached stats.
         let n: f64 = dataset.height() as f64;
         // One row has no sample variance (NaN) and a population variance of 0.
-        let variance: f64 = if n > 1.0 { stats.variance * (n - 1.0) / n } else { 0.0 };
+        let variance: f64 = if n > 1.0 {
+            stats.variance * ((n - 1.0) / n)
+        } else {
+            0.0
+        };
         self.loss = Some(0.5 * (variance + (stats.mean - value).powi(2)));
         self.target = Some(target.into());
         Ok(())
@@ -156,7 +165,13 @@ impl Model for DummyRegressor {
 
     fn learned(&self) -> Value {
         // serde_json writes inf and NaN as `null`, which reads back as no loss: as text instead.
-        let loss: Option<Value> = self.loss.map(|l| if l.is_finite() { json!(l) } else { json!(l.to_string()) });
+        let loss: Option<Value> = self.loss.map(|l| {
+            if l.is_finite() {
+                json!(l)
+            } else {
+                json!(l.to_string())
+            }
+        });
         json!({ "constant_": self.constant_, "loss_": loss })
     }
 
@@ -170,15 +185,29 @@ impl Model for DummyRegressor {
         }
         let p: Params = serde_json::from_value(params)?;
         // The setters' checks, as errors.
-        one_of("strategy", &p.strategy, &["mean", "median", "quantile", "constant"])?;
+        one_of(
+            "strategy",
+            &p.strategy,
+            &["mean", "median", "quantile", "constant"],
+        )?;
         let (q, c): (f64, f64) = (p.quantile.unwrap_or(0.5), p.constant.unwrap_or(0.0));
-        rule((0.0..=1.0).contains(&q), "quantile", q, "a number from 0 to 1")?;
+        rule(
+            (0.0..=1.0).contains(&q),
+            "quantile",
+            q,
+            "a number from 0 to 1",
+        )?;
         rule(c.is_finite(), "constant", c, "a finite number")?;
         (self.strategy, self.constant, self.quantile) = (p.strategy, p.constant, p.quantile);
         Ok(())
     }
 
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_regressor(self, dataset, target, scoring)
     }
 
@@ -195,8 +224,12 @@ impl Model for DummyRegressor {
             loss_: Option<Value>,
         }
         let learned: Learned = serde_json::from_value(learned)?;
-        let constant: f64 = learned.constant_.ok_or_else(|| crate::models::bad_learned("constant_ is null".into()))?;
-        let loss: Option<f64> = learned.loss_.and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
+        let constant: f64 = learned
+            .constant_
+            .ok_or_else(|| crate::models::bad_learned("constant_ is null".into()))?;
+        let loss: Option<f64> = learned
+            .loss_
+            .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
         (self.constant_, self.loss) = (Some(constant), loss);
         self.target = Some(target.into());
         Ok(())
@@ -240,7 +273,10 @@ mod tests {
         let fit =
             |mut m: DummyRegressor, target: &str| m.try_train(&ds, target).unwrap_err().to_string();
         assert!(fit(DummyRegressor::new(), "y").starts_with("target 'y' has 1 null;"));
-        assert!(fit(DummyRegressor::new(), "s").starts_with("column 's' is not numeric"));
+        assert!(
+            fit(DummyRegressor::new(), "s")
+                .starts_with("target 's' is str, not a number: for classes use a classifier")
+        );
         assert_eq!(
             fit(DummyRegressor::new().strategy("constant"), "z"),
             "constant must be set: strategy(\"constant\") predicts it"

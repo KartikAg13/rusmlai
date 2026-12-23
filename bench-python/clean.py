@@ -2,19 +2,18 @@
 python3 bench-python/clean.py [repeats]
 
 The same rows (S6E1, 630,000 rows, in memory) and calls. pandas runs each on one thread; the
-timing is the median of `repeats` runs (7 by default) after a warm-up.
+timing is the median of `repeats` runs (10 by default) after a warm-up.
 """
 
 import sys
 
 import pandas as pd
 
-from models import ROOT
-from trees import median_ms
+from common import ROOT, median_ms, wanted
 
 
 def main() -> None:
-    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 7
+    repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     selected = set(sys.argv[2:])
     ds = pd.read_csv(ROOT / "tests/fixtures/s6e1/train.csv")
     print(
@@ -82,7 +81,7 @@ def main() -> None:
         raise SystemExit(f"Unknown clean benchmarks: {', '.join(sorted(unknown))}")
     print(f"median of {repeats} runs", file=sys.stderr)
     for name, work in works.items():
-        if not selected or name in selected:
+        if wanted(f"clean/{name}") and (not selected or name in selected):
             print(f"clean/{name:<24} {median_ms(work, repeats):>12.5f}ms", file=sys.stderr)
 
 

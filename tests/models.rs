@@ -28,7 +28,9 @@ fn features() -> Vec<Vec<f64>> {
     let mut state: u64 = 42;
     let flat: Vec<f64> = (0..4 * ROWS)
         .map(|_| {
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             (state >> 11) as f64 / (1u64 << 53) as f64 * 20.0 - 10.0
         })
         .collect();
@@ -53,31 +55,88 @@ enum Mix {
 fn table(target: &str, mix: Mix) -> Dataset {
     let x: Vec<Vec<f64>> = features();
     let group = |i: usize| ["p", "q", "r"][i % 3];
-    let shift = |i: usize| if mix == Mix::Text { [6.0, 0.0, -6.0][i % 3] } else { 0.0 };
+    let shift = |i: usize| {
+        if mix == Mix::Text {
+            [6.0, 0.0, -6.0][i % 3]
+        } else {
+            0.0
+        }
+    };
     let signal: Vec<f64> = (0..ROWS)
-        .map(|i| 3.0 * x[0][i] - 2.0 * x[1][i] + 0.5 * x[2][i] + shift(i) + ((i * 7919) % 101) as f64 / 101.0 - 0.5)
+        .map(|i| {
+            3.0 * x[0][i] - 2.0 * x[1][i]
+                + 0.5 * x[2][i]
+                + shift(i)
+                + ((i * 7919) % 101) as f64 / 101.0
+                - 0.5
+        })
         .collect();
     let y: Column = match target {
         "y" => Column::new("y".into(), &signal),
-        "label" => Column::new("label".into(), signal.iter().map(|&s| if s > 0.0 { "yes" } else { "no" }).collect::<Vec<_>>()),
-        "flag" => Column::new("flag".into(), signal.iter().map(|&s| i64::from(s > 0.0)).collect::<Vec<i64>>()),
+        "label" => Column::new(
+            "label".into(),
+            signal
+                .iter()
+                .map(|&s| if s > 0.0 { "yes" } else { "no" })
+                .collect::<Vec<_>>(),
+        ),
+        "flag" => Column::new(
+            "flag".into(),
+            signal
+                .iter()
+                .map(|&s| i64::from(s > 0.0))
+                .collect::<Vec<i64>>(),
+        ),
         "kind" => Column::new(
             "kind".into(),
-            signal.iter().map(|&s| if s < -8.0 { "a" } else if s < 8.0 { "b" } else { "c" }).collect::<Vec<_>>(),
+            signal
+                .iter()
+                .map(|&s| {
+                    if s < -8.0 {
+                        "a"
+                    } else if s < 8.0 {
+                        "b"
+                    } else {
+                        "c"
+                    }
+                })
+                .collect::<Vec<_>>(),
         ),
         "level" => Column::new(
             "level".into(),
-            signal.iter().map(|&s| if s < -8.0 { 2i64 } else if s < 8.0 { 10 } else { 20 }).collect::<Vec<_>>(),
+            signal
+                .iter()
+                .map(|&s| {
+                    if s < -8.0 {
+                        2i64
+                    } else if s < 8.0 {
+                        10
+                    } else {
+                        20
+                    }
+                })
+                .collect::<Vec<_>>(),
         ),
         other => panic!("no target {other}"),
     };
-    let mut columns: Vec<Column> = FEATURES.iter().zip(&x).map(|(name, values)| Column::new((*name).into(), values)).collect();
+    let mut columns: Vec<Column> = FEATURES
+        .iter()
+        .zip(&x)
+        .map(|(name, values)| Column::new((*name).into(), values))
+        .collect();
     if mix != Mix::Plain {
-        let x3: Vec<Option<f64>> = x[3].iter().enumerate().map(|(i, v)| (i % 7 != 0).then_some(*v)).collect();
+        let x3: Vec<Option<f64>> = x[3]
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i % 7 != 0).then_some(*v))
+            .collect();
         columns[3] = Column::new("x3".into(), x3);
     }
     if mix == Mix::Text {
-        columns.push(Column::new("g".into(), (0..ROWS).map(group).collect::<Vec<_>>()));
+        columns.push(Column::new(
+            "g".into(),
+            (0..ROWS).map(group).collect::<Vec<_>>(),
+        ));
     }
     columns.push(y);
     Dataset::new(DataFrame::new(ROWS, columns).unwrap(), "")
@@ -96,31 +155,55 @@ fn loads(name: &str) -> bool {
 }
 
 fn numbers(series: &Series) -> Vec<f64> {
-    (0..series.len()).map(|i| series.get(i).unwrap().extract::<f64>().unwrap_or(f64::NAN)).collect()
+    (0..series.len())
+        .map(|i| series.get(i).unwrap().extract::<f64>().unwrap_or(f64::NAN))
+        .collect()
 }
 
 fn labels(series: &Series) -> Vec<String> {
-    (0..series.len()).map(|i| series.str_value(i).unwrap().into_owned()).collect()
+    (0..series.len())
+        .map(|i| series.str_value(i).unwrap().into_owned())
+        .collect()
 }
 
 /// `slot` (the test's name) names the save file, so two tests of one model never write the same file at once.
-fn regressor_contract<M: Regressor + Default>(name: &str, slot: &str, mix: Mix, make: impl Fn() -> M) {
+fn regressor_contract<M: Regressor + Default>(
+    name: &str,
+    slot: &str,
+    mix: Mix,
+    make: impl Fn() -> M,
+) {
     let ds: Dataset = table("y", mix);
     let (train, test): (Dataset, Dataset) = (ds.iloc(0..TRAIN), ds.iloc(TRAIN..ROWS));
     let mut model: M = make();
     model.fit(&train, "y");
     let predicted: Vec<f64> = numbers(&model.predict(&test));
-    assert_eq!(predicted.len(), ROWS - TRAIN, "{name}: one prediction per row");
-    assert!(predicted.iter().all(|v| v.is_finite()), "{name}: {predicted:?}");
+    assert_eq!(
+        predicted.len(),
+        ROWS - TRAIN,
+        "{name}: one prediction per row"
+    );
+    assert!(
+        predicted.iter().all(|v| v.is_finite()),
+        "{name}: {predicted:?}"
+    );
 
     let mut again: M = make();
     again.fit(&train, "y");
-    assert_eq!(numbers(&again.predict(&test)), predicted, "{name}: a second fit predicts the same");
+    assert_eq!(
+        numbers(&again.predict(&test)),
+        predicted,
+        "{name}: a second fit predicts the same"
+    );
 
     if loads(name) {
         model.save(file(slot));
         let loaded: M = M::load(file(slot));
-        assert_eq!(numbers(&loaded.predict(&test)), predicted, "{name}: a loaded model predicts the same");
+        assert_eq!(
+            numbers(&loaded.predict(&test)),
+            predicted,
+            "{name}: a loaded model predicts the same"
+        );
     }
 
     if name != "DummyRegressor" {
@@ -129,25 +212,55 @@ fn regressor_contract<M: Regressor + Default>(name: &str, slot: &str, mix: Mix, 
     }
 }
 
-fn classifier_contract<M: Classifier + Default>(name: &str, slot: &str, target: &str, mix: Mix, make: impl Fn() -> M) {
+fn classifier_contract<M: Classifier + Default>(
+    name: &str,
+    slot: &str,
+    target: &str,
+    mix: Mix,
+    make: impl Fn() -> M,
+) {
     let ds: Dataset = table(target, mix);
     let (train, test): (Dataset, Dataset) = (ds.iloc(0..TRAIN), ds.iloc(TRAIN..ROWS));
     let mut model: M = make();
     model.fit(&train, target);
     let predicted: Vec<String> = labels(&model.predict(&test));
     // classes_ order: numbers by value, text by name, as np.unique sorts them.
-    let mut classes: Vec<String> = labels(ds.dataframe().column(target).unwrap().as_materialized_series());
-    match classes.iter().map(|c| c.parse::<f64>()).collect::<Result<Vec<f64>, _>>() {
-        Ok(_) => classes.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse::<f64>().unwrap())),
+    let mut classes: Vec<String> = labels(
+        ds.dataframe()
+            .column(target)
+            .unwrap()
+            .as_materialized_series(),
+    );
+    match classes
+        .iter()
+        .map(|c| c.parse::<f64>())
+        .collect::<Result<Vec<f64>, _>>()
+    {
+        Ok(_) => classes.sort_by(|a, b| {
+            a.parse::<f64>()
+                .unwrap()
+                .total_cmp(&b.parse::<f64>().unwrap())
+        }),
         Err(_) => classes.sort(),
     }
     classes.dedup();
-    assert_eq!(predicted.len(), ROWS - TRAIN, "{name}/{target}: one class per row");
-    assert!(predicted.iter().all(|p| classes.contains(p)), "{name}/{target}: {predicted:?}");
+    assert_eq!(
+        predicted.len(),
+        ROWS - TRAIN,
+        "{name}/{target}: one class per row"
+    );
+    assert!(
+        predicted.iter().all(|p| classes.contains(p)),
+        "{name}/{target}: {predicted:?}"
+    );
 
     let mut again: M = make();
     again.fit(&train, target);
-    assert_eq!(labels(&again.predict(&test)), predicted, "{name}/{target}: a second fit predicts the same");
+    assert_eq!(
+        labels(&again.predict(&test)),
+        predicted,
+        "{name}/{target}: a second fit predicts the same"
+    );
 
     let loaded: Option<M> = loads(name).then(|| {
         let key: String = format!("{slot}-{target}");
@@ -155,39 +268,63 @@ fn classifier_contract<M: Classifier + Default>(name: &str, slot: &str, target: 
         M::load(file(&key))
     });
     if let Some(loaded) = &loaded {
-        assert_eq!(labels(&loaded.predict(&test)), predicted, "{name}/{target}: a loaded model predicts the same");
+        assert_eq!(
+            labels(&loaded.predict(&test)),
+            predicted,
+            "{name}/{target}: a loaded model predicts the same"
+        );
     }
 
     // The middle class of `kind` is a band, which one straight line cannot cut off, so a
     // linear one-vs-rest model or AdaBoost's stumps get less; the majority share is about 0.4.
     let floor: f64 = if classes.len() > 2 { 0.6 } else { 0.75 };
     let accuracy: f64 = model.score(&test, target);
-    assert!(accuracy > floor, "{name}/{target}: accuracy {accuracy} on unseen rows");
+    assert!(
+        accuracy > floor,
+        "{name}/{target}: accuracy {accuracy} on unseen rows"
+    );
 
     let proba: Dataset = match model.try_predict_proba(&test) {
         Err(ModelError::NoProbabilities { .. }) if name == "RidgeClassifier" => return,
         other => other.unwrap(),
     };
     let names: Vec<String> = proba.columns().iter().map(|c| c.to_string()).collect();
-    assert_eq!(names, classes, "{name}/{target}: one column per class, in classes_ order");
+    assert_eq!(
+        names, classes,
+        "{name}/{target}: one column per class, in classes_ order"
+    );
     let columns: Vec<Vec<f64>> = names.iter().map(|c| proba.to_list(c)).collect();
     if let Some(loaded) = &loaded {
         let loaded_proba: Dataset = loaded.predict_proba(&test);
         for (c, values) in names.iter().zip(&columns) {
-            assert_eq!(&loaded_proba.to_list(c), values, "{name}/{target}: loaded probabilities of {c}");
+            assert_eq!(
+                &loaded_proba.to_list(c),
+                values,
+                "{name}/{target}: loaded probabilities of {c}"
+            );
         }
     }
     for row in 0..test.height() {
         let p: Vec<f64> = columns.iter().map(|column| column[row]).collect();
-        assert!(p.iter().all(|v| (0.0..=1.0).contains(v)), "{name}/{target}: row {row} {p:?}");
-        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{name}/{target}: row {row} sums to {}", p.iter().sum::<f64>());
+        assert!(
+            p.iter().all(|v| (0.0..=1.0).contains(v)),
+            "{name}/{target}: row {row} {p:?}"
+        );
+        assert!(
+            (p.iter().sum::<f64>() - 1.0).abs() < 1e-9,
+            "{name}/{target}: row {row} sums to {}",
+            p.iter().sum::<f64>()
+        );
         // The first of the greatest, as scikit-learn's argmax picks it, also on an exact tie
         // (bagging and Extra Trees have some here).
         let top: f64 = p.iter().copied().fold(f64::MIN, f64::max);
         let best: usize = p.iter().position(|v| *v == top).unwrap();
         let exact: bool = p.iter().all(|v| *v == top || top - v > 1e-9);
         if exact {
-            assert_eq!(predicted[row], names[best], "{name}/{target}: row {row} {p:?}");
+            assert_eq!(
+                predicted[row], names[best],
+                "{name}/{target}: row {row} {p:?}"
+            );
         }
     }
 }
@@ -216,7 +353,10 @@ macro_rules! classifiers {
 }
 
 fn scaled<M: Model>(model: M) -> Pipeline<M> {
-    Pipeline::new(ColumnTransformer::new().add("num", &FEATURES, steps![StandardScaler::new()]), model)
+    Pipeline::new(
+        ColumnTransformer::new().add("num", &FEATURES, steps![StandardScaler::new()]),
+        model,
+    )
 }
 
 regressors! { Mix::Plain;
@@ -298,7 +438,11 @@ fn a_second_fit_on_the_same_csv_is_a_cache_hit() {
     let ds: Dataset = read_csv(&csv).select(&["age", "cgpa"]).dropna(&[]);
     let fits = || {
         let index: PathBuf = csv.parent().unwrap().join("metadata/students.models.jsonl");
-        fs::read_to_string(index).unwrap_or_default().lines().filter(|l| l.contains(r#""kind":"fit""#)).count()
+        fs::read_to_string(index)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(r#""kind":"fit""#))
+            .count()
     };
     let mut first: LinearRegression = LinearRegression::new();
     first.fit(&ds, "cgpa");
@@ -319,10 +463,17 @@ fn a_tampered_cache_record_is_skipped_and_the_model_trains() {
     let mut first: LinearRegression = LinearRegression::new();
     first.fit(&ds, "cgpa");
     let runs: PathBuf = csv.parent().unwrap().join("metadata/models");
-    let records: Vec<PathBuf> =
-        fs::read_dir(&runs).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    let records: Vec<PathBuf> = fs::read_dir(&runs)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
     assert_eq!(records.len(), 1, "{records:?}");
-    fs::write(&records[0], r#"{"coef_": "not numbers", "intercept_": [1, 2, 3]}"#).unwrap();
+    fs::write(
+        &records[0],
+        r#"{"coef_": "not numbers", "intercept_": [1, 2, 3]}"#,
+    )
+    .unwrap();
     let mut second: LinearRegression = LinearRegression::new();
     second.fit(&ds, "cgpa");
     assert_eq!(second.coef_, first.coef_);
@@ -339,17 +490,41 @@ fn booster_importances_are_their_librarys() {
     let a: Vec<f64> = (0..n).map(|i| (i * 37 % 50) as f64).collect();
     let b: Vec<f64> = (0..n).map(|i| (i * 53 % 17) as f64).collect();
     let c: Vec<f64> = (0..n).map(|i| (i * 11 % 7) as f64).collect();
-    let y: Vec<f64> = (0..n).map(|i| a[i] * 0.2 + b[i] - 3.0 * c[i] + (i * 29 % 13) as f64 * 0.1).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| a[i] * 0.2 + b[i] - 3.0 * c[i] + (i * 29 % 13) as f64 * 0.1)
+        .collect();
     let ds = Dataset::new(df!("a" => a, "b" => b, "c" => c, "y" => y).unwrap(), "");
-    let close = |got: &[f64], want: &[f64], eps: f64| got.iter().zip(want).all(|(g, w)| (g - w).abs() < eps);
+    let close = |got: &[f64], want: &[f64], eps: f64| {
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < eps)
+    };
     let mut xgb = XGBRegressor::new().n_estimators(10);
     xgb.fit(&ds, "y");
-    assert!(close(&xgb.feature_importances_, &[0.06893295, 0.25232798, 0.6787391], 1e-6), "{:?}", xgb.feature_importances_);
-    let mut cat = CatBoostRegressor::new().iterations(8).depth(3).random_strength(0.0).bootstrap_type("No");
+    assert!(
+        close(
+            &xgb.feature_importances_,
+            &[0.06893295, 0.25232798, 0.6787391],
+            1e-6
+        ),
+        "{:?}",
+        xgb.feature_importances_
+    );
+    let mut cat = CatBoostRegressor::new()
+        .iterations(8)
+        .depth(3)
+        .random_strength(0.0)
+        .bootstrap_type("No");
     cat.fit(&ds, "y");
     let want: [f64; 3] = [14.0365488508967, 37.40836428172635, 48.55508686737697];
-    assert!(close(&cat.feature_importances_, &want, 1e-5), "{:?}", cat.feature_importances_);
+    assert!(
+        close(&cat.feature_importances_, &want, 1e-5),
+        "{:?}",
+        cat.feature_importances_
+    );
     let mut lgbm = LGBMRegressor::new().n_estimators(10).min_child_samples(5);
     lgbm.fit(&ds, "y");
-    assert_eq!(lgbm.feature_importances_.iter().sum::<f64>(), 300.0, "10 trees of 30 splits");
+    assert_eq!(
+        lgbm.feature_importances_.iter().sum::<f64>(),
+        300.0,
+        "10 trees of 30 splits"
+    );
 }

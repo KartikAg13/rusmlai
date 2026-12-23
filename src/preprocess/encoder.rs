@@ -2,8 +2,8 @@
 
 use indexmap::IndexMap;
 use polars::prelude::{
-    BooleanChunked, ChunkFull, Column, DataFrame, DataType, Expr, Field, IntoColumn, IntoLazy, NULL, NamedFrom, PolarsResult, Series,
-    SortMultipleOptions, concat_str, len, lit, when,
+    BooleanChunked, ChunkFull, Column, DataFrame, DataType, Expr, Field, IntoColumn, IntoLazy,
+    NULL, NamedFrom, PolarsResult, Series, SortMultipleOptions, concat_str, len, lit, when,
 };
 
 use crate::utils::col;
@@ -30,7 +30,8 @@ fn learn_counts(dataset: &Dataset, column: &str) -> Result<Vec<(String, u64)>, P
             // A time groups by its integer (Polars' streaming group_by panics on a duration of
             // 40 rows or more), and -0.0 is 0.0, one category, as in scikit-learn.
             let (integers, back): (Vec<Expr>, Vec<Expr>) = dataset.time_keys(&[column])?;
-            let zeroed = |c: Column| Ok(crate::utils::plus_zero(c.as_materialized_series())?.into_column());
+            let zeroed =
+                |c: Column| Ok(crate::utils::plus_zero(c.as_materialized_series())?.into_column());
             let value: Expr = nan_as_null(col(column)).map(zeroed, |_, field| Ok(field.clone()));
             let count: &str = crate::utils::count_name(column);
             let frame: DataFrame = dataset
@@ -117,7 +118,12 @@ fn learn(
         None => seen,
         Some(order) => {
             // scikit-learn: "In column 0, the predefined categories contain duplicate elements."
-            if let Some(twice) = order.iter().enumerate().find(|(i, c)| order[..*i].contains(c)).map(|(_, c)| c) {
+            if let Some(twice) = order
+                .iter()
+                .enumerate()
+                .find(|(i, c)| order[..*i].contains(c))
+                .map(|(_, c)| c)
+            {
                 return Err(PreprocessError::InvalidOption {
                     option: "categories",
                     value: format!("'{twice}' twice in the list of column '{column}'"),
@@ -161,10 +167,22 @@ fn fitted_rare<'a>(
     infrequent: &'a IndexMap<String, Vec<String>>,
     drop: Option<&IndexMap<String, Option<usize>>>,
 ) -> Result<(&'a [String], Option<usize>), PreprocessError> {
-    let broken = |what: &str| PreprocessError::Step(format!("{transformer}'s learned values for column '{name}' are broken: {what}"));
-    let rare: &[String] = infrequent.get(name).ok_or_else(|| broken("no infrequent_categories_"))?;
-    if rare.iter().enumerate().any(|(i, r)| !categories.contains(r) || rare[..i].contains(r)) {
-        return Err(broken("an infrequent category that is not in categories_, or one twice"));
+    let broken = |what: &str| {
+        PreprocessError::Step(format!(
+            "{transformer}'s learned values for column '{name}' are broken: {what}"
+        ))
+    };
+    let rare: &[String] = infrequent
+        .get(name)
+        .ok_or_else(|| broken("no infrequent_categories_"))?;
+    if rare
+        .iter()
+        .enumerate()
+        .any(|(i, r)| !categories.contains(r) || rare[..i].contains(r))
+    {
+        return Err(broken(
+            "an infrequent category that is not in categories_, or one twice",
+        ));
     }
     let dropped: Option<usize> = match drop {
         None => None,
@@ -251,7 +269,9 @@ pub(crate) fn nan_to_null(column: Column) -> PolarsResult<Column> {
     }
     let series: &Series = column.as_materialized_series();
     let nulls: Series = Series::full_null(series.name().clone(), series.len(), series.dtype());
-    Ok(series.zip_with(&series.is_not_nan()?, &nulls)?.into_column())
+    Ok(series
+        .zip_with(&series.is_not_nan()?, &nulls)?
+        .into_column())
 }
 
 /// [`nan_to_null`] in a query, where the column's type is known only when it runs.
@@ -268,7 +288,8 @@ pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
     let whole: bool = !learned.is_empty() && learned.iter().all(|c| c.parse::<i128>().is_ok()); // u64 too
     // `as_text`, in the query: Polars casts no duration to text. A float against whole-number
     // categories is written as the integer it is (1e18 is "1000000000000000000", not "1e18").
-    let floats: bool = !whole && !learned.is_empty() && learned.iter().all(|c| c.parse::<f64>().is_ok());
+    let floats: bool =
+        !whole && !learned.is_empty() && learned.iter().all(|c| c.parse::<f64>().is_ok());
     let text: Expr = value.clone().map(
         move |c: Column| {
             let text: Column = crate::utils::as_text(&c)?;
@@ -278,12 +299,19 @@ pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
                 let held: Vec<Option<f64>> = text
                     .str()?
                     .iter()
-                    .map(|t| t.and_then(|t| t.parse::<i128>().ok()).and_then(|v| (((v as f64) as i128) == v).then_some(v as f64)))
+                    .map(|t| {
+                        t.and_then(|t| t.parse::<i128>().ok())
+                            .and_then(|v| (((v as f64) as i128) == v).then_some(v as f64))
+                    })
                     .collect();
-                let written: Column = crate::utils::as_text(&Series::new(c.name().clone(), &held).into())?;
-                let both: Vec<Option<&str>> = (held.iter().zip(written.str()?.iter()).zip(text.str()?.iter()))
-                    .map(|((h, w), t)| if h.is_some() { w } else { t })
-                    .collect();
+                let written: Column =
+                    crate::utils::as_text(&Series::new(c.name().clone(), &held).into())?;
+                let both: Vec<Option<&str>> = (held
+                    .iter()
+                    .zip(written.str()?.iter())
+                    .zip(text.str()?.iter()))
+                .map(|((h, w), t)| if h.is_some() { w } else { t })
+                .collect();
                 return Ok(Series::new(c.name().clone(), both).into());
             }
             if !(whole && c.dtype().is_float()) {
@@ -295,7 +323,9 @@ pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
                 .iter()
                 .zip(text.str()?.iter())
                 .map(|(v, t)| match v {
-                    Some(v) if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e30 => Some((v as i128).to_string()),
+                    Some(v) if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e30 => {
+                        Some((v as i128).to_string())
+                    }
                     _ => t.map(str::to_string),
                 })
                 .collect();
@@ -308,20 +338,39 @@ pub(crate) fn as_learned(value: Expr, learned: &[String]) -> Expr {
     }
     // Whether the column is a number, known only when the query runs.
     let number: Expr = value.map(
-        |c: Column| Ok(BooleanChunked::full(c.name().clone(), c.dtype().is_primitive_numeric(), c.len()).into_column()),
+        |c: Column| {
+            Ok(
+                BooleanChunked::full(c.name().clone(), c.dtype().is_primitive_numeric(), c.len())
+                    .into_column(),
+            )
+        },
         |_, field| Ok(Field::new(field.name().clone(), DataType::Boolean)),
     );
     if whole {
-        let text: Expr = when(number.clone().and(text.clone().eq(lit("-0.0")))).then(lit("0.0")).otherwise(text);
+        let text: Expr = when(number.clone().and(text.clone().eq(lit("-0.0"))))
+            .then(lit("0.0"))
+            .otherwise(text);
         let float: Expr = number.and(text.clone().str().ends_with(lit(".0")));
-        when(float).then(text.clone().str().strip_suffix(lit(".0"))).otherwise(text)
+        when(float)
+            .then(text.clone().str().strip_suffix(lit(".0")))
+            .otherwise(text)
     } else {
         // Polars learns -0.0 and 0.0 as one category, named after the first it meets.
-        let learned_zero: &str = if learned.iter().any(|c| c == "-0.0") { "-0.0" } else { "0.0" };
-        let integer: Expr = number.clone().and(text.clone().str().contains(lit(r"^-?[0-9]+$"), true));
-        let text: Expr = when(integer).then(concat_str([text.clone(), lit(".0")], "", false)).otherwise(text);
+        let learned_zero: &str = if learned.iter().any(|c| c == "-0.0") {
+            "-0.0"
+        } else {
+            "0.0"
+        };
+        let integer: Expr = number
+            .clone()
+            .and(text.clone().str().contains(lit(r"^-?[0-9]+$"), true));
+        let text: Expr = when(integer)
+            .then(concat_str([text.clone(), lit(".0")], "", false))
+            .otherwise(text);
         let zero: Expr = text.clone().eq(lit("-0.0")).or(text.clone().eq(lit("0.0")));
-        when(number.and(zero)).then(lit(learned_zero)).otherwise(text)
+        when(number.and(zero))
+            .then(lit(learned_zero))
+            .otherwise(text)
     }
 }
 
@@ -511,13 +560,24 @@ impl Transform for OneHotEncoder {
         }
         let mut probe: Exprs = IndexMap::new();
         for name in columns {
-            let Some(names) = self.categories_.get(name) else { continue };
-            let (infrequent, drop) = fitted_rare("OneHotEncoder", name, names, &self.infrequent_categories_, Some(&self.drop_idx_))?;
+            let Some(names) = self.categories_.get(name) else {
+                continue;
+            };
+            let (infrequent, drop) = fitted_rare(
+                "OneHotEncoder",
+                name,
+                names,
+                &self.infrequent_categories_,
+                Some(&self.drop_idx_),
+            )?;
             let (places, frequent) = places(names, infrequent);
             // No output column at all (a column of nulls in `fit`) reads nothing either.
             let outputs: usize = frequent + usize::from(!infrequent.is_empty());
             if outputs == 0 || (drop.is_some() && outputs == 1) {
-                probe.insert(name.clone(), lookup(col(name.as_str()), names, places, None));
+                probe.insert(
+                    name.clone(),
+                    lookup(col(name.as_str()), names, places, None),
+                );
             }
         }
         if probe.is_empty() {
@@ -544,7 +604,13 @@ impl Transform for OneHotEncoder {
                         transformer: "OneHotEncoder",
                         column: name.clone(),
                     })?;
-            let (infrequent, drop) = fitted_rare("OneHotEncoder", name, names, &self.infrequent_categories_, Some(&self.drop_idx_))?;
+            let (infrequent, drop) = fitted_rare(
+                "OneHotEncoder",
+                name,
+                names,
+                &self.infrequent_categories_,
+                Some(&self.drop_idx_),
+            )?;
             let (places, frequent) = places(names, infrequent);
             // An unknown category gets the place -1, which is no category's place: 0 in every
             // column; or the rare column's place.
@@ -558,12 +624,7 @@ impl Transform for OneHotEncoder {
             // One text lookup per input column gives each row's place among the categories.
             // Polars computes it once for all the 0/1 columns, which then only compare numbers
             // (one lookup per 0/1 column took 145 ms on 630,000 rows x 7 columns; this takes 68).
-            let place: Expr = lookup(
-                expr.clone(),
-                names,
-                places.clone(),
-                unknown,
-            );
+            let place: Expr = lookup(expr.clone(), names, places.clone(), unknown);
             let mut outputs: Vec<String> = names
                 .iter()
                 .filter(|c| !infrequent.contains(c))
@@ -727,9 +788,18 @@ impl Transform for OrdinalEncoder {
                 });
             }
             // scikit-learn: an integer or NaN, never a fraction or infinity.
-            for (option, code) in [("unknown_value", this.unknown_value), ("encoded_missing_value", this.encoded_missing_value)] {
-                if let Some(code) = code.filter(|c| !(c.is_nan() || (c.is_finite() && c.fract() == 0.0))) {
-                    return Err(PreprocessError::InvalidOption { option, value: code.to_string(), expected: "a whole number, or NaN".into() });
+            for (option, code) in [
+                ("unknown_value", this.unknown_value),
+                ("encoded_missing_value", this.encoded_missing_value),
+            ] {
+                if let Some(code) =
+                    code.filter(|c| !(c.is_nan() || (c.is_finite() && c.fract() == 0.0)))
+                {
+                    return Err(PreprocessError::InvalidOption {
+                        option,
+                        value: code.to_string(),
+                        expected: "a whole number, or NaN".into(),
+                    });
                 }
             }
             let columns: Vec<String> = dataset.columns();
@@ -748,20 +818,34 @@ impl Transform for OrdinalEncoder {
                 // scikit-learn's rule: the unknown code is not a category's code.
                 let (codes, _) = places(&names, &infrequent);
                 if let Some(code) = this.unknown_value.filter(|u| codes.contains(u)) {
-                    (this.categories_, this.infrequent_categories_) = (IndexMap::new(), IndexMap::new());
+                    (this.categories_, this.infrequent_categories_) =
+                        (IndexMap::new(), IndexMap::new());
                     return Err(PreprocessError::InvalidOption {
                         option: "unknown_value",
                         value: code.to_string(),
-                        expected: format!("a code no category of '{column}' has: below 0, NaN, or past its last code"),
+                        expected: format!(
+                            "a code no category of '{column}' has: below 0, NaN, or past its last code"
+                        ),
                     });
                 }
                 // Likewise the code of a missing value, in a column that has some.
-                if let Some(code) = this.encoded_missing_value.filter(|u| codes.contains(u)).filter(|_| dataset.try_column_info(&column).is_ok_and(|i| i.missing_count > 0)) {
-                    (this.categories_, this.infrequent_categories_) = (IndexMap::new(), IndexMap::new());
+                if let Some(code) = this
+                    .encoded_missing_value
+                    .filter(|u| codes.contains(u))
+                    .filter(|_| {
+                        dataset
+                            .try_column_info(&column)
+                            .is_ok_and(|i| i.missing_count > 0)
+                    })
+                {
+                    (this.categories_, this.infrequent_categories_) =
+                        (IndexMap::new(), IndexMap::new());
                     return Err(PreprocessError::InvalidOption {
                         option: "encoded_missing_value",
                         value: code.to_string(),
-                        expected: format!("a code no category of '{column}' has: below 0, NaN, or past its last code"),
+                        expected: format!(
+                            "a code no category of '{column}' has: below 0, NaN, or past its last code"
+                        ),
                     });
                 }
                 this.categories_.insert(column.clone(), names);
@@ -782,7 +866,13 @@ impl Transform for OrdinalEncoder {
                             transformer: "OrdinalEncoder",
                             column: name.clone(),
                         })?;
-                let (infrequent, _) = fitted_rare("OrdinalEncoder", name, names, &self.infrequent_categories_, None)?;
+                let (infrequent, _) = fitted_rare(
+                    "OrdinalEncoder",
+                    name,
+                    names,
+                    &self.infrequent_categories_,
+                    None,
+                )?;
                 let (codes, _) = places(names, infrequent);
                 let mut coded: Expr = lookup(expr.clone(), names, codes, self.unknown_value);
                 if let Some(code) = self.encoded_missing_value {
@@ -825,6 +915,7 @@ impl Transform for OrdinalEncoder {
 /// assert encoder.inverse_transform(codes).tolist() == ["yes", "no", "yes"]
 /// ```
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct LabelEncoder {
     /// The sorted classes, learned by `fit`: class `i` has code `i`.
     pub classes_: Vec<String>,
@@ -921,12 +1012,13 @@ impl Transform for LabelEncoder {
             .iter()
             .map(|(name, expr)| {
                 // NaN is missing, and missing stays null, as in fit.
-                let coded: Expr = as_learned(nan_as_null(expr.clone()), &self.classes_).replace_strict(
-                    lit(classes.clone()),
-                    lit(codes.clone()),
-                    None::<Expr>,
-                    Some(DataType::Int64),
-                );
+                let coded: Expr = as_learned(nan_as_null(expr.clone()), &self.classes_)
+                    .replace_strict(
+                        lit(classes.clone()),
+                        lit(codes.clone()),
+                        None::<Expr>,
+                        Some(DataType::Int64),
+                    );
                 (name.clone(), coded)
             })
             .collect())
@@ -1006,7 +1098,10 @@ impl Transform for CountEncoder {
                 counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                 let rows: f64 = counts.iter().map(|(_, c)| *c as f64).sum();
                 let scale: f64 = if this.normalize { rows } else { 1.0 };
-                let values: Vec<(String, f64)> = counts.into_iter().map(|(n, c)| (n, c as f64 / scale)).collect();
+                let values: Vec<(String, f64)> = counts
+                    .into_iter()
+                    .map(|(n, c)| (n, c as f64 / scale))
+                    .collect();
                 this.counts_.insert(name, values);
             }
             Ok(())
@@ -1017,13 +1112,19 @@ impl Transform for CountEncoder {
         inputs
             .iter()
             .map(|(name, expr)| {
-                let counts: &Vec<(String, f64)> = self.counts_.get(name).ok_or_else(|| PreprocessError::NotFitted {
-                    transformer: "CountEncoder",
-                    column: name.clone(),
-                })?;
+                let counts: &Vec<(String, f64)> =
+                    self.counts_
+                        .get(name)
+                        .ok_or_else(|| PreprocessError::NotFitted {
+                            transformer: "CountEncoder",
+                            column: name.clone(),
+                        })?;
                 let names: Vec<String> = counts.iter().map(|(n, _)| n.clone()).collect();
                 let values: Vec<f64> = counts.iter().map(|(_, c)| *c).collect();
-                Ok((name.clone(), lookup(expr.clone(), &names, values, Some(0.0))))
+                Ok((
+                    name.clone(),
+                    lookup(expr.clone(), &names, values, Some(0.0)),
+                ))
             })
             .collect()
     }
@@ -1058,7 +1159,9 @@ mod nan_code {
             Some(Code::Text(t)) if t == "NaN" => Ok(Some(f64::NAN)),
             Some(Code::Text(t)) if t == "inf" => Ok(Some(f64::INFINITY)),
             Some(Code::Text(t)) if t == "-inf" => Ok(Some(f64::NEG_INFINITY)),
-            Some(Code::Text(t)) => Err(D::Error::custom(format!("a code is a number, \"NaN\", \"inf\" or \"-inf\", not \"{t}\""))),
+            Some(Code::Text(t)) => Err(D::Error::custom(format!(
+                "a code is a number, \"NaN\", \"inf\" or \"-inf\", not \"{t}\""
+            ))),
             None => Ok(None),
         }
     }
@@ -1079,21 +1182,33 @@ mod tests {
             let out: Dataset = encoder.try_fit_transform(&ds).unwrap();
             (out.columns(), encoder.drop_idx_["c"])
         };
-        assert_eq!(fit(vec!["a", "b", "b", "c", "c", "c"], "first"), (vec!["c_c".into(), "c_infrequent_sklearn".into()], Some(1)));
-        assert_eq!(fit(vec!["a", "b", "c", "c", "c"], "if_binary"), (vec!["c_infrequent_sklearn".into()], Some(2)));
+        assert_eq!(
+            fit(vec!["a", "b", "b", "c", "c", "c"], "first"),
+            (vec!["c_c".into(), "c_infrequent_sklearn".into()], Some(1))
+        );
+        assert_eq!(
+            fit(vec!["a", "b", "c", "c", "c"], "if_binary"),
+            (vec!["c_infrequent_sklearn".into()], Some(2))
+        );
     }
 
     #[test]
     fn a_nan_code_survives_json() {
         let (train, test) = train_test();
-        let mut encoder: OrdinalEncoder = OrdinalEncoder::new().handle_unknown("use_encoded_value").unknown_value(f64::NAN);
+        let mut encoder: OrdinalEncoder = OrdinalEncoder::new()
+            .handle_unknown("use_encoded_value")
+            .unknown_value(f64::NAN);
         encoder.try_fit(&train).unwrap();
         let json: String = serde_json::to_string(&encoder).unwrap();
         let back: OrdinalEncoder = serde_json::from_str(&json).unwrap();
         let codes: Vec<Option<f64>> = values(&back.try_transform(&test).unwrap(), "c");
-        assert!(codes[0] == Some(1.0) && codes[1].is_some_and(f64::is_nan) && codes[2].is_none(), "{json}");
+        assert!(
+            codes[0] == Some(1.0) && codes[1].is_some_and(f64::is_nan) && codes[2].is_none(),
+            "{json}"
+        );
         // A number is written as before, so files saved earlier still load.
-        let json: String = serde_json::to_string(&OrdinalEncoder::new().unknown_value(-1.0)).unwrap();
+        let json: String =
+            serde_json::to_string(&OrdinalEncoder::new().unknown_value(-1.0)).unwrap();
         assert!(json.contains("\"unknown_value\":-1.0"), "{json}");
     }
 
@@ -1101,7 +1216,16 @@ mod tests {
     fn a_label_encoder_on_nulls_only_does_not_fit() {
         let ds: Dataset = Dataset::new(df!("y" => [None::<&str>, None]).unwrap(), "");
         let error = LabelEncoder::new().try_fit(&ds).unwrap_err();
-        assert!(matches!(error, PreprocessError::InvalidOption { option: "column", .. }), "{error}");
+        assert!(
+            matches!(
+                error,
+                PreprocessError::InvalidOption {
+                    option: "column",
+                    ..
+                }
+            ),
+            "{error}"
+        );
     }
 
     fn train_test() -> (Dataset, Dataset) {
@@ -1146,7 +1270,7 @@ mod tests {
 
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
         ordinal.fit(&train);
-        assert!(ordinal.try_transform(&test).is_err());
+        assert!(ordinal.try_transform(&test).is_err_and(|e| format!("{e:?}").starts_with(r#"UnknownAtTransform { column: "c""#)));
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new()
             .handle_unknown("use_encoded_value")
             .unknown_value(-1.0);
@@ -1249,9 +1373,9 @@ mod tests {
         assert_eq!(names, [Some("10"), Some("2"), None]);
 
         let unseen: Dataset = Dataset::new(df!("y" => [3]).unwrap(), "");
-        assert!(encoder.try_transform(&unseen).is_err());
+        assert!(encoder.try_transform(&unseen).is_err_and(|e| format!("{e:?}").starts_with(r#"UnknownAtTransform { column: "y""#)));
         let bad_code: Dataset = Dataset::new(df!("y" => [0.5]).unwrap(), "");
-        assert!(encoder.try_inverse_transform(&bad_code).is_err());
+        assert!(encoder.try_inverse_transform(&bad_code).is_err_and(|e| format!("{e:?}").starts_with(r#"UnknownAtTransform { column: "y""#)));
         let two: Dataset = Dataset::new(df!("a" => [1], "b" => [2]).unwrap(), "");
         let err: String = LabelEncoder::new().try_fit(&two).unwrap_err().to_string();
         assert!(err.contains("2 columns"), "{err}");
@@ -1274,46 +1398,75 @@ mod tests {
             onehot.fit(fit);
             let out: Dataset = onehot.transform(transform);
             let first: String = out.columns()[0].clone();
-            assert_eq!(values(&out, &first), [Some(1.0), Some(0.0)], "{:?}", out.columns());
+            assert_eq!(
+                values(&out, &first),
+                [Some(1.0), Some(0.0)],
+                "{:?}",
+                out.columns()
+            );
             let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
             ordinal.fit(fit);
-            assert_eq!(values(&ordinal.transform(transform), "c"), [Some(0.0), Some(1.0)]);
+            assert_eq!(
+                values(&ordinal.transform(transform), "c"),
+                [Some(0.0), Some(1.0)]
+            );
         }
         // A float that is not whole is no integer's category, and text matches as written.
         let mut onehot: OneHotEncoder = OneHotEncoder::new().handle_unknown("ignore");
         onehot.fit(&ints);
         let half: Dataset = onehot.transform(&Dataset::new(df!("c" => [0.5f64]).unwrap(), ""));
-        assert_eq!((values(&half, "c_0"), values(&half, "c_1")), (vec![Some(0.0)], vec![Some(0.0)]));
+        assert_eq!(
+            (values(&half, "c_0"), values(&half, "c_1")),
+            (vec![Some(0.0)], vec![Some(0.0)])
+        );
         let codes: Dataset = Dataset::new(df!("c" => ["007", "7"]).unwrap(), "");
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
         ordinal.fit(&codes);
-        assert_eq!(values(&ordinal.transform(&codes), "c"), [Some(0.0), Some(1.0)]);
+        assert_eq!(
+            values(&ordinal.transform(&codes), "c"),
+            [Some(0.0), Some(1.0)]
+        );
         // Text learned from text: "0.0" is not "0" (scikit-learn: an unknown category).
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
         ordinal.fit(&Dataset::new(df!("c" => ["0", "1"]).unwrap(), ""));
-        assert!(ordinal.try_transform(&Dataset::new(df!("c" => ["0.0", "1"]).unwrap(), "")).is_err());
+        assert!(ordinal.try_transform(&Dataset::new(df!("c" => ["0.0", "1"]).unwrap(), "")).is_err_and(|e| format!("{e:?}").starts_with(r#"UnknownAtTransform { column: "c""#)));
         // -0.0 is 0.0, whichever of the two was learned.
         let zeros: Dataset = Dataset::new(df!("c" => [-0.0f64, 0.0, 1.0]).unwrap(), "");
         for fit in [&ints, &floats, &zeros] {
             let mut ordinal: OrdinalEncoder = OrdinalEncoder::new();
             ordinal.fit(fit);
-            assert_eq!(values(&ordinal.transform(&zeros), "c"), [Some(0.0), Some(0.0), Some(1.0)]);
+            assert_eq!(
+                values(&ordinal.transform(&zeros), "c"),
+                [Some(0.0), Some(0.0), Some(1.0)]
+            );
         }
     }
 
     #[test]
     fn nan_is_missing_as_a_null_is() {
         // NaN is no category: it stays null, or gets the missing code, as a null does.
-        let ds: Dataset = Dataset::new(df!("c" => [Some(1.0), Some(f64::NAN), None, Some(1.0), Some(-f64::NAN)]).unwrap(), "");
+        let ds: Dataset = Dataset::new(
+            df!("c" => [Some(1.0), Some(f64::NAN), None, Some(1.0), Some(-f64::NAN)]).unwrap(),
+            "",
+        );
         let mut onehot: OneHotEncoder = OneHotEncoder::new();
         onehot.fit(&ds);
         assert_eq!(onehot.categories_["c"], ["1.0"]);
-        assert_eq!(values(&onehot.transform(&ds), "c_1.0"), [Some(1.0), None, None, Some(1.0), None]);
+        assert_eq!(
+            values(&onehot.transform(&ds), "c_1.0"),
+            [Some(1.0), None, None, Some(1.0), None]
+        );
         let mut ordinal: OrdinalEncoder = OrdinalEncoder::new().encoded_missing_value(-1.0);
         ordinal.fit(&ds);
-        assert_eq!(values(&ordinal.transform(&ds), "c"), [Some(0.0), Some(-1.0), Some(-1.0), Some(0.0), Some(-1.0)]);
+        assert_eq!(
+            values(&ordinal.transform(&ds), "c"),
+            [Some(0.0), Some(-1.0), Some(-1.0), Some(0.0), Some(-1.0)]
+        );
         let mut counts: CountEncoder = CountEncoder::new();
         counts.fit(&ds);
-        assert_eq!(values(&counts.transform(&ds), "c"), [Some(2.0), None, None, Some(2.0), None]);
+        assert_eq!(
+            values(&counts.transform(&ds), "c"),
+            [Some(2.0), None, None, Some(2.0), None]
+        );
     }
 }

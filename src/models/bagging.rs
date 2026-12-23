@@ -14,15 +14,15 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::models::share;
 use crate::{
     dataset::{Dataset, split::Rng},
     metadata::models::CachedRun,
     models::{
-        Classifier, Model, ModelError, Regressor, bad_learned, label_target, rule,
-        tree::{pick_classes, share_columns},
+        Classifier, Model, ModelError, Regressor, bad_learned, kept, label_target, rule,
+        tree::{labels_and_shares, pick_classes, share_columns},
     },
 };
-use crate::models::{share};
 
 /// The settings of a bag, with scikit-learn's names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,12 +33,29 @@ struct Params {
     max_features: f64,
     bootstrap: bool,
     random_state: u64,
+    /// Written only when set, so the settings of older runs read unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    warm_start: bool,
 }
 
 impl Params {
+    /// The copies that a warm start keeps; `same`: whether they learned these classes.
+    fn start<M: Clone>(&self, copies: &[M], same: bool) -> Result<Option<Vec<M>>, ModelError> {
+        if !self.warm_start || copies.is_empty() {
+            return Ok(None);
+        }
+        kept(copies.len(), self.n_estimators, "n_estimators", same)?;
+        Ok(Some(copies.to_vec()))
+    }
+
     /// The rules of every setter, for a search or a loaded file.
     fn check(&self) -> Result<(), ModelError> {
-        rule(self.n_estimators > 0, "n_estimators", self.n_estimators, "1 or more")?;
+        rule(
+            self.n_estimators > 0,
+            "n_estimators",
+            self.n_estimators,
+            "1 or more",
+        )?;
         share("max_samples", self.max_samples)?;
         share("max_features", self.max_features)
     }
@@ -52,6 +69,7 @@ impl Default for Params {
             max_features: 1.0,
             bootstrap: true,
             random_state: 42,
+            warm_start: false,
         }
     }
 }
@@ -74,7 +92,11 @@ fn train_copy<M: Model>(
     }
     let draws: usize = ((p.max_samples * rows as f64) as usize).max(1);
     let picked: Option<Vec<IdxSize>> = if p.bootstrap {
-        Some((0..draws).map(|_| (rng.next_u64() % rows as u64) as IdxSize).collect())
+        Some(
+            (0..draws)
+                .map(|_| (rng.next_u64() % rows as u64) as IdxSize)
+                .collect(),
+        )
     } else if draws < rows {
         let mut all: Vec<IdxSize> = (0..rows as IdxSize).collect();
         rng.shuffle(&mut all);
@@ -108,23 +130,34 @@ fn train_copy<M: Model>(
     copy.try_train(&part.subset(frame), target)
 }
 
-/// `p.n_estimators` copies of `base`, each trained on its own sample, on the Polars pool.
+/// `p.n_estimators` copies of `base`, each trained on its own sample, on the Polars pool:
+/// those of `start` (a warm start) and the rest.
 fn train<M: Model + Clone + Send + Sync>(
     base: &M,
     dataset: &Dataset,
     target: &str,
     p: &Params,
+    start: Option<Vec<M>>,
 ) -> Result<Vec<M>, ModelError> {
-    THREAD_POOL.install(|| {
-        (0..p.n_estimators)
+    crate::models::rule(
+        base.query().is_none(),
+        "estimator",
+        base.name(),
+        "a model that learns from single rows: a bag's draws would cut a ranker's queries",
+    )?;
+    let mut copies: Vec<M> = start.unwrap_or_default();
+    let more: Vec<M> = THREAD_POOL.install(|| {
+        (copies.len()..p.n_estimators)
             .into_par_iter()
             .map(|t| {
                 let mut copy: M = crate::models::fresh(base);
                 train_copy(&mut copy, dataset, target, p, t)?;
                 Ok(copy)
             })
-            .collect()
-    })
+            .collect::<Result<_, ModelError>>()
+    })?;
+    copies.extend(more);
+    Ok(copies)
 }
 
 /// The settings of a bag and of its base model, for the cache key and the journal.
@@ -140,20 +173,37 @@ fn params_of<M: Model>(base: &M, p: &Params) -> Value {
     params
 }
 
-fn set_params<M: Model + Clone>(base: &mut M, p: &mut Params, params: Value) -> Result<(), ModelError> {
+fn set_params<M: Model + Clone>(
+    base: &mut M,
+    p: &mut Params,
+    params: Value,
+) -> Result<(), ModelError> {
     // The bag's own settings, then its model's: an unknown key is an error in either.
     let mut own: Value = params;
-    let estimator: Value = own.as_object_mut().and_then(|o| o.remove("estimator")).unwrap_or_default();
+    let estimator: Value = own
+        .as_object_mut()
+        .and_then(|o| o.remove("estimator"))
+        .unwrap_or_default();
     let own: Params = serde_json::from_value(own)?;
     own.check()?;
     // A Lasso's settings would mostly fit an ElasticNet: the name says whose they are.
     let model: &str = estimator["model"].as_str().unwrap_or_default();
-    crate::models::rule(model == base.name(), "estimator", model, "the settings of the bag's own model, with its name")?;
+    crate::models::rule(
+        model == base.name(),
+        "estimator",
+        model,
+        "the settings of the bag's own model, with its name",
+    )?;
     // A saved bag or a run (load, load_run) brings its pipeline's preprocessing, which the
     // bag's pipeline takes as it takes the settings; a bag of plain models takes none.
     let prep: Option<&Value> = estimator.get("prep");
     let kinds: bool = prep.is_some() == base.prep_state()?.is_some();
-    crate::models::rule(kinds, "estimator", "prep", "a pipeline's preprocessing for a bag of pipelines only")?;
+    crate::models::rule(
+        kinds,
+        "estimator",
+        "prep",
+        "a pipeline's preprocessing for a bag of pipelines only",
+    )?;
     let mut next: M = base.clone();
     if let Some(prep) = prep {
         next.try_restore_prep(prep.clone())?;
@@ -178,7 +228,10 @@ fn write_all<M: Model>(copies: &[M], out: &mut dyn Write) -> io::Result<()> {
 /// Each copy's fitted preprocessing (a `Pipeline`'s, `null` for other models), which its
 /// `learned` leaves out: every copy fits its own on its own sample.
 fn preps_of<M: Model>(copies: &[M]) -> Vec<Value> {
-    copies.iter().map(|copy| copy.prep_state().ok().flatten().unwrap_or_default()).collect()
+    copies
+        .iter()
+        .map(|copy| copy.prep_state().ok().flatten().unwrap_or_default())
+        .collect()
 }
 
 /// The copies that [`write_all`], each copy's `learned` and [`preps_of`] gave back, as copies
@@ -194,7 +247,10 @@ fn load_all<M: Model + Clone>(
         .as_array()
         .filter(|copies| !copies.is_empty())
         .ok_or_else(|| bad_learned("a bag with no fitted model".into()))?;
-    let preps: &[Value] = learned["preps_"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let preps: &[Value] = learned["preps_"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let has_prep: bool = base.prep_state()?.is_some();
     let loaded: Vec<M> = copies
         .iter()
@@ -211,8 +267,16 @@ fn load_all<M: Model + Clone>(
             let prep: Option<&Value> = preps.get(i).filter(|p| !p.is_null());
             match (has_prep, prep) {
                 (true, Some(prep)) => copy.try_restore_prep(prep.clone())?,
-                (true, None) => return Err(bad_learned("a bag of pipelines without each copy's preprocessing".into())),
-                (false, Some(_)) => return Err(bad_learned("a bag of pipelines, read by a bag of models without preprocessing".into())),
+                (true, None) => {
+                    return Err(bad_learned(
+                        "a bag of pipelines without each copy's preprocessing".into(),
+                    ));
+                }
+                (false, Some(_)) => {
+                    return Err(bad_learned(
+                        "a bag of pipelines, read by a bag of models without preprocessing".into(),
+                    ));
+                }
                 (false, None) => {}
             }
             copy.try_load(learned.clone(), bytes, target)?;
@@ -221,7 +285,9 @@ fn load_all<M: Model + Clone>(
         .collect::<Result<_, ModelError>>()?;
     match weights.is_empty() {
         true => Ok(loaded),
-        false => Err(bad_learned("the weights of a bag hold more than its models".into())),
+        false => Err(bad_learned(
+            "the weights of a bag hold more than its models".into(),
+        )),
     }
 }
 
@@ -262,6 +328,14 @@ macro_rules! bagging_settings {
                 self
             }
 
+            /// `true` makes the next `fit` keep the copies the bag has and train only those
+            /// that `n_estimators` adds; on the same rows that is the bag a cold fit gives.
+            /// Default `false`: each fit starts over.
+            pub fn warm_start(mut self, warm_start: bool) -> Self {
+                self.params.warm_start = warm_start;
+                self
+            }
+
             /// The seed of every draw. Default 42, so every run gives the same bag. A base
             /// model with a `random_state` of its own keeps it in every copy.
             pub fn random_state(mut self, random_state: u64) -> Self {
@@ -287,7 +361,7 @@ macro_rules! bagging_settings {
 /// trees, where each copy in a bag makes its own.
 ///
 /// scikit-learn settings with no setter: `n_jobs` (the copies train on the Polars pool),
-/// `verbose`. Not yet: `bootstrap_features`, `oob_score`, `warm_start`, and counts for
+/// `verbose`. Not yet: `bootstrap_features`, `oob_score`, and counts for
 /// `max_samples` and `max_features`.
 ///
 /// ```
@@ -378,7 +452,9 @@ impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
                 // scikit-learn's vote: a copy without probabilities adds 1 to the class it predicts.
                 let predicted: Series = crate::utils::series_as_text(&copy.try_predict(dataset)?)?;
                 for (row, label) in predicted.str()?.iter().enumerate() {
-                    if let Some(c) = label.and_then(|label| self.classes_.iter().position(|c| c == label)) {
+                    if let Some(c) =
+                        label.and_then(|label| self.classes_.iter().position(|c| c == label))
+                    {
                         sums[row * k + c] += 1.0;
                     }
                 }
@@ -390,7 +466,11 @@ impl<M: Classifier + Clone + Send + Sync> BaggingClassifier<M> {
                 // column.
                 if proba.columns().contains(class) {
                     let share: Vec<f64> = proba.to_list(class);
-                    sums.iter_mut().skip(c).step_by(k).zip(share).for_each(|(sum, p)| *sum += p);
+                    sums.iter_mut()
+                        .skip(c)
+                        .step_by(k)
+                        .zip(share)
+                        .for_each(|(sum, p)| *sum += p);
                 }
             }
         }
@@ -407,6 +487,15 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
         self.estimator.cant_save()
     }
 
+    fn holds(&self) -> crate::models::Holds<'_> {
+        crate::models::Holds::Copies(
+            self.estimators_
+                .iter()
+                .map(|copy| copy as &dyn Model)
+                .collect(),
+        )
+    }
+
     fn picks_columns(&self) -> bool {
         self.estimator.picks_columns()
     }
@@ -419,9 +508,17 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
         (self.dtype, self.target) = (None, None);
     }
 
+    crate::models::shares_rounds!(|_, _| Some("n_estimators"), |model, k| {
+        model.estimators_.truncate(k);
+        Ok(())
+    });
+
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
         let (classes, _): (Vec<String>, Series) = label_target(dataset, target)?;
-        self.estimators_ = train(&self.estimator, dataset, target, &self.params)?;
+        let start: Option<Vec<M>> = self
+            .params
+            .start(&self.estimators_, self.classes_ == classes)?;
+        self.estimators_ = train(&self.estimator, dataset, target, &self.params, start)?;
         self.dtype = Some(dataset.column(target)?.dtype().clone());
         self.classes_ = classes;
         self.target = Some(target.into());
@@ -449,7 +546,12 @@ impl<M: Classifier + Clone + Send + Sync> Model for BaggingClassifier<M> {
         set_params(&mut self.estimator, &mut self.params, params)
     }
 
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_classifier(self, dataset, target, scoring)
     }
 
@@ -492,6 +594,20 @@ impl<M: Classifier + Clone + Send + Sync> Classifier for BaggingClassifier<M> {
         pick_classes(
             &self.shares(dataset)?,
             &self.classes_,
+            self.target.as_deref().unwrap_or_default(),
+            self.dtype.as_ref().unwrap_or(&DataType::String),
+        )
+    }
+
+    fn try_predict_both(
+        &self,
+        dataset: &Dataset,
+    ) -> Result<(Series, Result<Dataset, ModelError>), ModelError> {
+        labels_and_shares(
+            dataset,
+            &self.shares(dataset)?,
+            &self.classes_,
+            self.estimators_.len(),
             self.target.as_deref().unwrap_or_default(),
             self.dtype.as_ref().unwrap_or(&DataType::String),
         )
@@ -583,6 +699,15 @@ impl<M: Regressor + Clone + Send + Sync> Model for BaggingRegressor<M> {
         self.estimator.cant_save()
     }
 
+    fn holds(&self) -> crate::models::Holds<'_> {
+        crate::models::Holds::Copies(
+            self.estimators_
+                .iter()
+                .map(|copy| copy as &dyn Model)
+                .collect(),
+        )
+    }
+
     fn picks_columns(&self) -> bool {
         self.estimator.picks_columns()
     }
@@ -594,8 +719,14 @@ impl<M: Regressor + Clone + Send + Sync> Model for BaggingRegressor<M> {
         self.target = None;
     }
 
+    crate::models::shares_rounds!(|_, _| Some("n_estimators"), |model, k| {
+        model.estimators_.truncate(k);
+        Ok(())
+    });
+
     fn try_train(&mut self, dataset: &Dataset, target: &str) -> Result<(), ModelError> {
-        self.estimators_ = train(&self.estimator, dataset, target, &self.params)?;
+        let start: Option<Vec<M>> = self.params.start(&self.estimators_, true)?;
+        self.estimators_ = train(&self.estimator, dataset, target, &self.params, start)?;
         self.target = Some(target.into());
         Ok(())
     }
@@ -619,7 +750,12 @@ impl<M: Regressor + Clone + Send + Sync> Model for BaggingRegressor<M> {
         set_params(&mut self.estimator, &mut self.params, params)
     }
 
-    fn try_evaluate(&self, dataset: &Dataset, target: &str, scoring: &str) -> Result<f64, ModelError> {
+    fn try_evaluate(
+        &self,
+        dataset: &Dataset,
+        target: &str,
+        scoring: &str,
+    ) -> Result<f64, ModelError> {
         crate::models::evaluate_regressor(self, dataset, target, scoring)
     }
 
@@ -665,7 +801,11 @@ impl<M: Regressor + Clone + Send + Sync> Regressor for BaggingRegressor<M> {
             }
         }
         for (sum, share) in sums.iter_mut().zip(&shares) {
-            *sum = if sum.is_finite() { *sum / copies } else { *share };
+            *sum = if sum.is_finite() {
+                *sum / copies
+            } else {
+                *share
+            };
         }
         Ok(Series::new(target.into(), sums))
     }
@@ -685,13 +825,18 @@ mod tests {
         // scikit-learn's BaggingClassifier counts each copy's predict when it has no
         // predict_proba: the shares are votes, in steps of 1 / n_estimators.
         let ds: Dataset = table();
-        let mut model = BaggingClassifier::new(crate::models::RidgeClassifier::new()).n_estimators(4);
+        let mut model =
+            BaggingClassifier::new(crate::models::RidgeClassifier::new()).n_estimators(4);
         model.try_train(&ds, "class").unwrap();
         let proba: Dataset = model.try_predict_proba(&ds).unwrap();
         let shares: Vec<Vec<f64>> = proba.columns().iter().map(|c| proba.to_list(c)).collect();
         for row in 0..ds.height() {
             let votes: Vec<f64> = shares.iter().map(|s| s[row] * 4.0).collect();
-            assert!(votes.iter().all(|v| (v - v.round()).abs() < 1e-12) && (votes.iter().sum::<f64>() - 4.0).abs() < 1e-12, "{votes:?}");
+            assert!(
+                votes.iter().all(|v| (v - v.round()).abs() < 1e-12)
+                    && (votes.iter().sum::<f64>() - 4.0).abs() < 1e-12,
+                "{votes:?}"
+            );
         }
     }
 
@@ -704,14 +849,26 @@ mod tests {
         let (a, b, wobble, flip) = (draw(40), draw(25), draw(12), draw(8));
         let y: Vec<f64> = (0..300).map(|i| 2.0 * a[i] - b[i] + wobble[i]).collect();
         let class: Vec<&str> = (0..300)
-            .map(|i| if (y[i] > 30.0) != (flip[i] == 0.0) { "high" } else { "low" })
+            .map(|i| {
+                if (y[i] > 30.0) != (flip[i] == 0.0) {
+                    "high"
+                } else {
+                    "low"
+                }
+            })
             .collect();
-        Dataset::new(df!("a" => a, "b" => b, "class" => class, "y" => y).unwrap(), "")
+        Dataset::new(
+            df!("a" => a, "b" => b, "class" => class, "y" => y).unwrap(),
+            "",
+        )
     }
 
     fn halves(ds: &Dataset, drop: &str) -> (Dataset, Dataset) {
         let frame = ds.drop(&[drop]).into_dataframe();
-        (Dataset::new(frame.slice(0, 200), ""), Dataset::new(frame.slice(200, 100), ""))
+        (
+            Dataset::new(frame.slice(0, 200), ""),
+            Dataset::new(frame.slice(200, 100), ""),
+        )
     }
 
     #[test]
@@ -724,7 +881,10 @@ mod tests {
         one.fit(&train, "class");
         assert!(bag.estimators_.iter().all(|copy| copy.tree_ == one.tree_));
         assert_eq!(bag.predict(&test), one.predict(&test));
-        assert_eq!(bag.predict_proba(&test).to_list("low"), one.predict_proba(&test).to_list("low"));
+        assert_eq!(
+            bag.predict_proba(&test).to_list("low"),
+            one.predict_proba(&test).to_list("low")
+        );
         assert_eq!(bag.name(), "BaggingClassifier");
         assert_eq!(bag.params()["estimator"]["model"], "DecisionTreeClassifier");
         assert_eq!(bag.params()["estimator"]["params"]["criterion"], "gini");
@@ -745,11 +905,22 @@ mod tests {
         let (bag_test, tree_test) = (bag.score(&test, "class"), one.score(&test, "class"));
         assert!(bag_test > tree_test, "bag {bag_test}, tree {tree_test}");
 
-        let (a, again, b) = (fit(trees().random_state(1)), fit(trees().random_state(1)), fit(trees().random_state(2)));
+        let (a, again, b) = (
+            fit(trees().random_state(1)),
+            fit(trees().random_state(1)),
+            fit(trees().random_state(2)),
+        );
         let trees_of = |bag: &BaggingClassifier<DecisionTreeClassifier>| {
-            bag.estimators_.iter().map(|copy| copy.tree_.clone()).collect::<Vec<_>>()
+            bag.estimators_
+                .iter()
+                .map(|copy| copy.tree_.clone())
+                .collect::<Vec<_>>()
         };
-        assert_eq!(trees_of(&a), trees_of(&again), "the same seed, the same bag");
+        assert_eq!(
+            trees_of(&a),
+            trees_of(&again),
+            "the same seed, the same bag"
+        );
         assert_ne!(trees_of(&a), trees_of(&b));
         // A tree gets its bootstrap sample as counts: about 63% of the 200 rows, once each.
         // Half of the rows without repeats is 100.
@@ -759,8 +930,18 @@ mod tests {
         assert_eq!(half.estimators_[0].tree_.n_node_samples()[0], 100);
         // Half of the two features: each copy sees one.
         let narrow = fit(trees().max_features(0.5));
-        assert!(narrow.estimators_.iter().all(|copy| copy.n_features_in_ == 1));
-        let seen = |name: &str| narrow.estimators_.iter().any(|copy| copy.feature_names_in_ == [name]);
+        assert!(
+            narrow
+                .estimators_
+                .iter()
+                .all(|copy| copy.n_features_in_ == 1)
+        );
+        let seen = |name: &str| {
+            narrow
+                .estimators_
+                .iter()
+                .any(|copy| copy.feature_names_in_ == [name])
+        };
         assert!(seen("a") && seen("b"));
         assert!(narrow.score(&test, "class") > 0.5);
     }
