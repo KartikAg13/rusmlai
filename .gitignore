@@ -26,7 +26,6 @@ target
 analysis/
 /docs/
 notebooks/
-CLAUDE.md
 AGENTS.md
 
 # Python bytecode

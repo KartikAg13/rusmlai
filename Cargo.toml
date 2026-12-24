@@ -18,7 +18,7 @@ keywords = [
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches, the examples (they need local
 # Kaggle files or `site/`) and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/"]
+exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/", "CLAUDE.md"]
 
 [dependencies.comfy-table]
 version = "8.0"

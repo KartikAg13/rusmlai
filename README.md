@@ -144,6 +144,32 @@ fn main() {
 - `TreeExplainer` and `LinearExplainer` give SHAP values, and `.beeswarm()` draws them. `permutation_importance` works on every model. The tree and forest classifiers take `class_weight`, and tree models take monotone constraints; the boosters take interaction constraints too (CatBoost has none). XGB and LGBM take dropout (DART) and leave out the trees that XGBoost and LightGBM leave out. LGBM takes gradient sampling (GOSS) and the random forest mode (`rf`), and draws the rows that LightGBM draws with `n_jobs=1`.
 - Errors name the fix: `feature 'course' is str, not a number: encode it with OneHotEncoder or OrdinalEncoder in the ColumnTransformer`.
 
+## Speed
+
+The table compares rusmlai with the same work in Python on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides. The data is from Kaggle's Playground Series: S6E1 for `read_csv` (630,000 rows) and `LinearRegression` (504,000 training rows), and S6E12 for the classifiers (559,751 training rows, two classes). Python means pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0 and CatBoost 1.2.10. Each time is a median, and the ratio is Python time ÷ rusmlai time, so above 1 rusmlai is faster.
+
+| Task | rusmlai | Python | Ratio |
+|---|---|---|---|
+| `read_csv`, with the stats of every column | 139 ms | 285 ms | 2.05× |
+| `LinearRegression` fit | 25.3 ms | 472 ms | 18.69× |
+| `LogisticRegression` fit | 1.02 s | 2.43 s | 2.38× |
+| `RandomForestClassifier` fit, 10 trees | 1.02 s | 4.59 s | 4.48× |
+| `AdaBoostClassifier` fit, 50 rounds | 957 ms | 52.10 s | 54.47× |
+| `HistGradientBoostingClassifier` fit | 2.84 s | 4.37 s | 1.54× |
+| `XGBClassifier` fit | 2.12 s | 2.63 s | 1.24× |
+| `LGBMClassifier` fit | 2.95 s | 2.58 s | 0.87× |
+| `CatBoostClassifier` fit | 47.44 s | 123.45 s | 2.60× |
+
+Both sides use the default settings, with these exceptions:
+
+- The random forest has 10 trees, and histogram boosting does not stop early.
+- The boosters get the text columns as they are. Python's time for `HistGradientBoostingClassifier`, XGBoost and LightGBM includes converting them to pandas `category`, as rusmlai's includes its own encoding.
+- Python's `LogisticRegression` uses `solver="newton-cholesky"`, the method rusmlai uses.
+- Python's CatBoost runs with `max_ctr_complexity=1`, because rusmlai has no combinations of categories.
+- For `read_csv`, Python runs `pd.read_csv`, computes the same stats and writes them beside the file.
+
+rusmlai is not faster everywhere: its LightGBM fit is slower here, and on one core its `read_csv` with stats is slower too (0.78×). `benches/run.sh` runs every bench with its Python twin.
+
 ## Conventions
 
 - Function and parameter names follow Python: `read_csv`, `head`, `describe`, `fit`, `predict`, `n_jobs`, `max_depth`. Defaults follow scikit-learn, so you can compare results directly.
