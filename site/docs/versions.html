@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Versions | rusmlai</title>
-  <meta name="description" content="What a rusmlai version number promises: what stays the same through 1.x, what can change, and how saved models and seeds behave.">
+  <meta name="description" content="What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/versions.html">
   <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Versions | rusmlai">
-  <meta property="og:description" content="What a rusmlai version number promises: what stays the same through 1.x, what can change, and how saved models and seeds behave.">
+  <meta property="og:description" content="What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/versions.html">
   <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/versions.jpg">
   <meta property="og:image:width" content="1200">
@@ -116,54 +116,35 @@
     <main id="main-content" class="article">
       <header class="chapter">
         <h1>Versions</h1>
-        <p id="chapter-lead" class="intro">rusmlai follows <a href="https://semver.org/">semantic versioning</a>. Code that compiles with 1.0 compiles with every later 1.x release. This page says what that covers, and what it leaves out.</p>
+        <p id="chapter-lead" class="intro">What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python libraries it is checked against.</p>
         <canvas class="glyph" data-shape="steps" aria-hidden="true"></canvas>
       </header>
 
-      <section class="doc-section" aria-labelledby="numbers">
-        <h2 id="numbers">What the three numbers mean</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Release</th><th scope="col">What it holds</th><th scope="col">Your code</th></tr></thead>
-            <tbody>
-              <tr><td><code>1.0.1</code></td><td>Bug fixes only</td><td>Compiles unchanged</td></tr>
-              <tr><td><code>1.1.0</code></td><td>New models, charts, methods and settings</td><td>Compiles unchanged</td></tr>
-              <tr><td><code>2.0.0</code></td><td>Names or behavior removed or changed</td><td>May need edits; the release notes list each one</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p><code>rusmlai = "1"</code> in <code>Cargo.toml</code> takes every 1.x release. <code>rusmlai = "=1.0.0"</code> stays on one, for a result that you must be able to repeat to the last digit.</p>
-      </section>
-
-      <section class="doc-section" aria-labelledby="stable">
-        <h2 id="stable">What stays the same in 1.x</h2>
+      <section class="doc-section" aria-labelledby="needs">
+        <h2 id="needs">What 1.0.0 needs</h2>
         <ul>
-          <li>Every name in <code>rusmlai::prelude</code>: functions, types, methods, their arguments and what they return, Polars types aside (below).</li>
-          <li>The default of every setting. A new setting starts at the value that keeps the old behavior.</li>
-          <li>Models you saved with <code>model.save</code>. A later 1.x release loads a file from an earlier one. The other way round is not promised: a file holds a format number, and a release that does not know it stops with an error that names both numbers.</li>
+          <li><strong>Rust.</strong> 1.100 or newer. <code>rust-version</code> in <code>Cargo.toml</code> names it.</li>
+          <li><strong>Polars.</strong> A few calls take or return Polars types: <code>ds.dataframe()</code>, <code>Dataset::new</code>, <code>df!</code>, the <code>Series</code> that <code>predict</code> gives and the metrics read. They are the types of the Polars version that rusmlai is built on, 0.55. Take them from <code>rusmlai::polars</code>, and they match.</li>
+          <li><strong>Error enums.</strong> They are <code>#[non_exhaustive]</code>, so a <code>match</code> on one needs a <code>_</code> arm.</li>
         </ul>
       </section>
 
-      <section class="doc-section" aria-labelledby="changes">
-        <h2 id="changes">What can change in 1.x</h2>
+      <section class="doc-section" aria-labelledby="files">
+        <h2 id="files">Saved models and the cache</h2>
         <ul>
-          <li><strong>Numbers, when they were wrong.</strong> The goal is the result of pandas, scikit-learn, XGBoost, LightGBM or CatBoost. A fix that brings a score or a prediction closer to theirs can ship in any release, and the release notes say so.</li>
-          <li><strong>Polars.</strong> A few calls take or return Polars types: <code>ds.dataframe()</code>, <code>Dataset::new</code>, <code>df!</code>, the <code>Series</code> that <code>predict</code> gives and the metrics read. They are the types of the Polars version that rusmlai is built on. Polars makes breaking releases often, so a 1.x release can move to a newer one. Take them from <code>rusmlai::polars</code>, and they always match.</li>
-          <li><strong>Error enums.</strong> They can get new variants, so a <code>match</code> on one needs a <code>_</code> arm. The text of a message can change too.</li>
-          <li><strong>The cache.</strong> Files in <code>metadata/</code> belong to the release that wrote them. A newer one reads what it can and computes the rest again; you never need to delete them.</li>
-          <li><strong>The look of a chart.</strong> Colors, text sizes and spacing can improve. The numbers it shows don't move with them.</li>
-          <li><strong>The Rust version.</strong> A 1.x release can need a newer stable compiler. <code>rust-version</code> in <code>Cargo.toml</code> names it.</li>
+          <li><code>model.save</code> writes one file that holds a format number. A file with a number that rusmlai does not know stops the load with an error that names both numbers.</li>
+          <li>Files in <code>metadata/</code> are a cache. A stale or broken one is computed again.</li>
         </ul>
       </section>
 
       <section class="doc-section" aria-labelledby="seeds">
         <h2 id="seeds">Same seed, same model</h2>
-        <p>On one machine and one release, the same data, settings and <code>random_state</code> give the same model, bit for bit. Another processor can differ in the last digits. <code>random_state</code> is 42 unless you set it, so a run repeats without any setup. Across releases a fix can change the numbers, so pin the exact version when you need them to stay.</p>
+        <p>On one machine and one release, the same data, settings and <code>random_state</code> give the same model, bit for bit. Another processor can differ in the last digits. <code>random_state</code> is 42 unless you set it, so a run repeats without any setup.</p>
       </section>
 
       <section class="doc-section" aria-labelledby="python-versions">
         <h2 id="python-versions">The Python versions it is checked against</h2>
-        <p>pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, statsmodels 0.15.0, imbalanced-learn 0.14.2 and skops 0.16.0. When a Python library changes a default, rusmlai keeps its own until the next major release.</p>
+        <p>pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, statsmodels 0.15.0, imbalanced-learn 0.14.2 and skops 0.16.0.</p>
       </section>
 
       <nav class="pager" aria-label="Pages">

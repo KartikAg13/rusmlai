@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Models</h1>
         <p id="chapter-lead" class="intro">Every model is one type with the name and the defaults of its Python twin. This page has the setup the examples share, the baseline to beat, and what every model can do. Then pick a family: <a href="linear.html">linear models</a>, <a href="trees.html">trees</a> or <a href="ensembles.html">ensembles</a>.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2. Model fits use the default settings.</p>
         <canvas class="glyph" data-shape="fit" aria-hidden="true"></canvas>
       </header>
 
@@ -212,7 +213,7 @@ fixed = DummyRegressor(strategy="constant", constant=60.0).fit(X_train, y_train)
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>constant_<wbr></code></dt><dd>The value predicted for every row, learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>5.76 ms</dd></div><div><dt>scikit-learn</dt><dd>899 µs</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="every-model">

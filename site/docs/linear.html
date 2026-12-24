@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Linear models</h1>
         <p id="chapter-lead" class="intro">Least squares, Ridge, Lasso, ElasticNet and logistic regression, with their cross-validated forms, then naive Bayes. Each has a simple and a nerdy example next to its scikit-learn version.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1, S6E2 and S6E12). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2. Classifiers get the target as text. Model fits use the default settings. Python’s logistic regression uses Newton–Cholesky, the method rusmlai uses.</p>
         <canvas class="glyph" data-shape="line" aria-hidden="true"></canvas>
       </header>
 
@@ -266,7 +267,7 @@ for name in fit.params.index:
 <div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
 <div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>25.3 ms</dd></div><div><dt>scikit-learn</dt><dd>472 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="ridge"><code>Ridge</code></h3>
 <p class="item-lede">Least squares with an L2 penalty: <code>alpha</code> pulls every weight toward 0. Python: <code>sklearn.linear_model.Ridge</code>.</p>
 <div class="code-tabs variants">
@@ -319,7 +320,7 @@ print(f"R² {pipe.score(X_test, y_test):.4f}, weights {pipe.named_steps['model']
 <div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
 <div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>26.1 ms</dd></div><div><dt>scikit-learn</dt><dd>102 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="lasso"><code>Lasso</code></h3>
 <p class="item-lede">Least squares with an L1 penalty: weak features get a weight of exactly 0. Python: <code>sklearn.linear_model.Lasso</code>.</p>
 <div class="code-tabs variants">
@@ -375,7 +376,7 @@ print(f"{dropped} features at 0 after {model.n_iter_} rounds")</code></pre>
 <div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
 <div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>25.4 ms</dd></div><div><dt>scikit-learn</dt><dd>166 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="elastic-net"><code>ElasticNet</code></h3>
 <p class="item-lede">A mix of the L1 and L2 penalties; <code>l1_ratio</code> sets the share of L1. Python: <code>sklearn.linear_model.ElasticNet</code>.</p>
 <div class="code-tabs variants">
@@ -428,7 +429,7 @@ print(model.coef_)</code></pre>
 <div><dt><code>singular_<wbr></code></dt><dd>The singular values of the centered features, largest first; only when <code>rank_</code> is set.</dd></div>
 <div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>ElasticNet’s objective after each round of coordinate descent, or one value (that of the answer) when the exact solve ran. The journal draws it.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>26.1 ms</dd></div><div><dt>scikit-learn</dt><dd>148 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="ridge-cv"><code>RidgeCV</code></h3>
 <p class="item-lede">Ridge that picks its own <code>alpha</code> by leave-one-out, from one eigendecomposition. Python: <code>sklearn.linear_model.RidgeCV</code>.</p>
 <div class="code-tabs variants">
@@ -466,7 +467,7 @@ print(f"alpha {model.alpha_}, score {model.best_score_:.4f}, weights {model.coef
 <div><dt><code>intercept_<wbr></code></dt><dd>The constant term of the ridge at <code>alpha_</code>.</dd></div>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>94.1 ms</dd></div><div><dt>scikit-learn</dt><dd>463 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="logistic-regression"><code>LogisticRegression</code></h3>
 <p class="item-lede">Probabilities of each class from a weighted sum, for two classes or more. Python: <code>sklearn.linear_model.LogisticRegression</code>.</p>
 <div class="code-tabs variants">
@@ -522,7 +523,7 @@ print(model.named_steps["model"].classes_, model.named_steps["model"].intercept_
 <div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The Newton steps <code>fit</code> took.</dd></div>
 <div><dt><code>loss_<wbr>curve_<wbr></code></dt><dd>The objective after each Newton step: the mean log loss of the training rows plus the penalty. The journal draws it.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.02 s</dd></div><div><dt>scikit-learn</dt><dd>2.43 s</dd></div><div><dt>timed</dt><dd>fit, 559,751 rows</dd></div></dl>
 <h3 id="logistic-regression-cv"><code>LogisticRegressionCV</code></h3>
 <p class="item-lede">Logistic regression that tries 10 values of <code>C</code> over folds and keeps the best. Python: <code>sklearn.linear_model.LogisticRegressionCV</code>.</p>
 <div class="code-tabs variants">
@@ -572,7 +573,7 @@ print(f"C {model.C_[0]} of {model.Cs_}")</code></pre>
 <div><dt><code>intercept_<wbr></code></dt><dd>The constant terms of the final model.</dd></div>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>14.50 s</dd></div><div><dt>scikit-learn</dt><dd>15.40 s</dd></div><div><dt>timed</dt><dd>fit, 559,751 rows</dd></div></dl>
 <h3 id="ridge-classifier"><code>RidgeClassifier</code></h3>
 <p class="item-lede">Ridge on ±1 targets: a fast linear classifier with no probabilities (it has <code>decision_function</code>). Python: <code>sklearn.linear_model.RidgeClassifier</code>.</p>
 <div class="code-tabs variants">
@@ -613,7 +614,7 @@ print(model.classes_, model.intercept_)</code></pre>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>117 ms</dd></div><div><dt>scikit-learn</dt><dd>1.55 s</dd></div><div><dt>timed</dt><dd>fit, 559,751 rows, text labels (scikit-learn takes 0.4 s with 0/1 labels)</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="bayes">
@@ -662,7 +663,7 @@ proba = model.predict_proba(Xc_test)</code></pre>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>25.3 ms</dd></div><div><dt>scikit-learn</dt><dd>718 ms</dd></div><div><dt>timed</dt><dd>fit, 630,000 rows</dd></div></dl>
 <h3 id="categorical-nb"><code>CategoricalNB</code></h3>
 <p class="item-lede">Counts how often each category comes with each class. Text columns go in as they are; scikit-learn needs codes. Python: <code>sklearn.naive_bayes.CategoricalNB</code>.</p>
 <div class="code-tabs variants">
@@ -733,7 +734,7 @@ print(f"accuracy {pipe.score(Xc_test, yc_test):.4f}")</code></pre>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>58.4 ms</dd></div><div><dt>scikit-learn</dt><dd>2.07 s</dd></div><div><dt>timed</dt><dd>fit, 7 text columns, 630,000 rows</dd></div></dl>
 </section>
 
       <nav class="pager" aria-label="Pages">

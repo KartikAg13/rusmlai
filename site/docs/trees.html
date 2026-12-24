@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Trees</h1>
         <p id="chapter-lead" class="intro">One decision tree, for numbers or for classes. The <a href="ensembles.html">ensembles</a> are built from it.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E12). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2. Classifiers get the target as text. Model fits use the default settings.</p>
         <canvas class="glyph" data-shape="tree" aria-hidden="true"></canvas>
       </header>
 
@@ -184,7 +185,7 @@ print(f"accuracy {tree.score(Xc_test, yc_test):.4f}, depth {tree.get_depth()}")<
 <div><dt><code>tree_<wbr></code></dt><dd>The fitted tree.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>DecisionTreeClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>326 ms</dd></div><div><dt>scikit-learn</dt><dd>9.00 s</dd></div><div><dt>timed</dt><dd>DecisionTreeClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="inside-a-tree">Look inside a tree</h3>
 <p><code>tree_</code> holds the nodes of a fitted tree, one entry per node. A forest, AdaBoost and the boosters keep the same kind of tree in <code>estimators_</code>.</p>
 <pre><code class="rust">let mut model = DecisionTreeRegressor::new().max_depth(3);

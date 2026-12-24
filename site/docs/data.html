@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Loading data</h1>
         <p id="chapter-lead" class="intro">Every way to load a table: CSV, TSV, Parquet, Excel, SQL databases and Polars tables built in code, each next to its pandas call. Then the methods that look at, clean and reshape it.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2.</p>
         <canvas class="glyph" data-shape="columns" aria-hidden="true"></canvas>
       </header>
 
@@ -159,7 +160,7 @@ df = pd.read_csv(path, sep=";")
 print(df.columns.tolist())</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>139 ms</dd></div><div><dt>pandas</dt><dd>285 ms</dd></div><div><dt>timed</dt><dd>read with the stats of every column, 630,000 rows</dd></div></dl>
 <h3 id="read-csv-background">What <code>read_csv</code> does in the background</h3>
 <ol class="flow">
 <li>Polars reads the file on every core. Blank lines are skipped, and pandas' missing-value words (<code>NA</code>, <code>NULL</code>, ...) become null. <code>inf</code> and <code>Infinity</code>, in any case, are numbers.</li>
@@ -251,7 +252,7 @@ df = pd.read_csv("students.tsv", sep="\t")
 df.info()</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>143 ms</dd></div><div><dt>pandas</dt><dd>296 ms</dd></div><div><dt>timed</dt><dd>read with the stats of every column, 630,000 rows</dd></div></dl>
 <h3 id="read-parquet"><code>read_parquet</code></h3>
 <p class="item-lede">Reads a Parquet file. Its stats are cached like a CSV's, in <code>metadata/students.parquet.json</code>.</p>
 <div class="code-tabs variants">
@@ -275,7 +276,7 @@ df = pd.read_parquet("students.parquet", columns=["name", "cgpa"])
 print(df.describe())</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>52.0 ms</dd></div><div><dt>pandas</dt><dd>273 ms</dd></div><div><dt>timed</dt><dd>read with the stats of every column, 630,000 rows</dd></div></dl>
 <h3 id="read-excel"><code>read_excel</code></h3>
 <p class="item-lede">Reads one sheet of an <code>.xlsx</code>, <code>.xls</code>, <code>.xlsb</code> or <code>.ods</code> file. <code>""</code> is the first sheet.</p>
 <p>A workbook can change sheet by sheet, so the stats are computed on every read, not cached.</p>
@@ -301,7 +302,7 @@ old = pd.read_excel("students.xls")                     # the old Excel format (
 print(top.shape, old.shape)</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>4.49 s</dd></div><div><dt>pandas</dt><dd>47.10 s</dd></div><div><dt>timed</dt><dd>read with the stats of every column, 630,000 rows</dd></div></dl>
 <h3 id="read-sql"><code>read_sql</code></h3>
 <p class="item-lede">Runs a query on SQLite, PostgreSQL or MySQL. The connection is a file path or a URL.</p>
 <ul><li>Query results can change between runs, so the stats are computed on every read.</li>
@@ -335,7 +336,7 @@ pg = pd.read_sql(query, create_engine("postgresql://user:password@host/school"))
 my = pd.read_sql(query, create_engine("mysql+pymysql://user:password@host/school"))</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.35 s</dd></div><div><dt>pandas</dt><dd>2.20 s</dd></div><div><dt>timed</dt><dd>SQLite read with the stats of every column, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="in-memory">
@@ -373,7 +374,7 @@ renamed = df.rename(columns={"exam_score": "score"})
 renamed.to_csv("renamed.csv", index=False)</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>pandas</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>42.3 ms</dd></div><div><dt>pandas</dt><dd>249 ms</dd></div><div><dt>timed</dt><dd>the stats of every column, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="look">

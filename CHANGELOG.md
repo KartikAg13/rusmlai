@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-The first release. It needs Rust 1.100 or newer. rusmlai follows semantic versioning, except where it uses Polars types, which follow Polars' own releases.
+The first release. It needs Rust 1.100 or newer.
 
 ### Data
 

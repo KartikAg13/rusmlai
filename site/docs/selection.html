@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Model selection</h1>
         <p id="chapter-lead" class="intro">Split the rows, score a model on folds, search its settings and measure it, with scikit-learn's names and the same rows for the same seed.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1 and S6E2). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2.</p>
         <canvas class="glyph" data-shape="folds" aria-hidden="true"></canvas>
       </header>
 
@@ -207,7 +208,7 @@ print(train["course"].value_counts(normalize=True))
 print(test["course"].value_counts(normalize=True))</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>48.0 ms</dd></div><div><dt>scikit-learn</dt><dd>121 ms</dd></div><div><dt>timed</dt><dd>split, 630,000 rows</dd></div></dl>
 <h3 id="kfold"><code>KFold / StratifiedKFold</code></h3>
 <p class="item-lede">Cuts the rows into k folds; each fold is the test part once. <code>get_n_splits()</code> on any splitter gives the number of folds. The stratified one keeps the class shares in every fold. Python: <code>sklearn.model_selection.KFold</code>.</p>
 <div class="code-tabs variants">
@@ -252,7 +253,7 @@ scores = cross_val_score(LogisticRegression(), Xc_train, yc_train, cv=folds, sco
 <div><dt><code>shuffle</code></dt><dd><b>KFold</b>: Shuffle the rows before they are cut into folds. Default <code>false</code>. <b>StratifiedKFold</b>: Deal each class’s rows to the folds at random. Default <code>false</code>.</dd></div>
 <div><dt><code>random_<wbr>state</code></dt><dd>The seed of the shuffle, 0 to 2^32 − 1 as in numpy. Default 42.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>24.5 ms</dd></div><div><dt>scikit-learn</dt><dd>29.9 ms</dd></div><div><dt>timed</dt><dd>5 shuffled folds, 630,000 rows</dd></div></dl>
 <h3 id="group-kfold"><code>GroupKFold</code> / <code>TimeSeriesSplit</code></h3>
 <p class="item-lede"><code>GroupKFold</code> keeps each patient, shop or user on one side of a fold. <code>TimeSeriesSplit</code> trains on earlier rows and tests on the rows after them. Python: <code>sklearn.model_selection.GroupKFold</code>.</p>
 <div class="code-tabs variants">
@@ -295,7 +296,7 @@ for train_rows, test_rows in folds.split(X_train):
 <div><dt><code>test_<wbr>size</code></dt><dd><code>TimeSeriesSplit</code> only. The rows of each test side. Default: the rows ÷ (<code>n_splits</code> + 1), rounded down.</dd></div>
 <div><dt><code>gap</code></dt><dd><code>TimeSeriesSplit</code> only. The rows left out between a training side and its test side, for a target that looks some days ahead. Default 0.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>66.9 ms</dd></div><div><dt>scikit-learn</dt><dd>26.0 ms</dd></div><div><dt>timed</dt><dd>5 folds, 630,000 rows</dd></div></dl>
 <h3 id="shuffle-split"><code>ShuffleSplit</code> / <code>RepeatedKFold</code></h3>
 <p class="item-lede">Many random splits of any size, or shuffled k-fold run several times, for a mean score that depends less on one lucky split. Python: <code>sklearn.model_selection.ShuffleSplit</code>.</p>
 <div class="code-tabs variants">
@@ -333,7 +334,7 @@ print(f"{len(scores)} scores")</code></pre>
 <div><dt><code>random_<wbr>state</code></dt><dd><b>ShuffleSplit</b>: The seed of the draws, 0 to 2^32 − 1 as in numpy. Default 42. <b>RepeatedKFold</b>: The seed of the shuffles, 0 to 2^32 − 1 as in numpy. Default 42.</dd></div>
 <div><dt><code>n_<wbr>repeats</code></dt><dd><code>RepeatedKFold</code> only. How many times the folds are made, 1 or more. Default 10.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>30.7 ms</dd></div><div><dt>scikit-learn</dt><dd>43.4 ms</dd></div><div><dt>timed</dt><dd>5 splits, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="cross-validation">
@@ -368,7 +369,7 @@ scores = cross_val_score(LGBMClassifier(verbose=-1), Xc_train, yc_train, cv=fold
 oof = cross_val_predict(XGBRegressor(), X_train, y_train, cv=5)</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>267 ms</dd></div><div><dt>scikit-learn</dt><dd>3.28 s</dd></div><div><dt>timed</dt><dd>tree of depth 4, 5 folds, 630,000 rows</dd></div></dl>
 <h3 id="cross-val-predict"><code>cross_val_predict</code></h3>
 <p class="item-lede">Predicts every row with a model that did not see it: the out-of-fold (OOF) predictions that stacking and blends learn from. Python: <code>sklearn.model_selection.cross_val_predict</code>.</p>
 <div class="code-tabs variants">
@@ -398,7 +399,7 @@ proba = cross_val_predict(HistGradientBoostingClassifier(), Xc_train, yc_train, 
 print(proba.shape)  # one column per class</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>433 ms</dd></div><div><dt>scikit-learn</dt><dd>1.58 s</dd></div><div><dt>timed</dt><dd>LogisticRegression, 5 folds, 630,000 rows</dd></div></dl>
 <h3 id="validation-curve"><code>validation_curve</code> / <code>learning_curve</code></h3>
 <p class="item-lede">The train and test scores for each value of one setting, or for more and more rows: is the model too simple, or does it learn the noise? <a href="charts.html#learning_curve"><code>LearningCurveDisplay</code></a> draws the second one. Python: <code>sklearn.model_selection.validation_curve</code>.</p>
 <div class="code-tabs variants">
@@ -433,7 +434,7 @@ sizes, train_scores, test_scores = learning_curve(model, X_train, y_train, train
 print(f"{sizes} rows: test {test_scores}")</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>71.4 ms</dd></div><div><dt>scikit-learn</dt><dd>775 ms</dd></div><div><dt>timed</dt><dd>4 tree depths, 5 folds, 100,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="search">
@@ -545,7 +546,7 @@ print(table)</code></pre>
 <div><dt><code>best_<wbr>estimator_<wbr></code></dt><dd>The model with the best settings, trained on all the rows; <code>None</code> before <code>fit</code> or with <code>refit(false)</code>.</dd></div>
 <div><dt><code>n_<wbr>splits_<wbr></code></dt><dd>The folds each combination was scored on.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>402 ms</dd></div><div><dt>scikit-learn</dt><dd>6.10 s</dd></div><div><dt>timed</dt><dd>2 tree depths, 5 folds, 630,000 rows</dd></div></dl>
 <h3 id="randomized-search-cv"><code>RandomizedSearchCV</code></h3>
 <p class="item-lede">Draws <code>n_iter</code> random combinations, where a grid would try them all. With many settings it finds a good one in far fewer fits, and for the same <code>random_state</code> the draws are scikit-learn’s. Python: <code>sklearn.model_selection.RandomizedSearchCV</code>.</p>
 <div class="code-tabs variants">
@@ -628,7 +629,7 @@ print(f"test ROC AUC {search.score(Xc_test, yc_test):.4f}")</code></pre>
 <div><dt><code>best_<wbr>estimator_<wbr></code></dt><dd>The model with the best settings, trained on all the rows; <code>None</code> before <code>fit</code> or with <code>refit(false)</code>.</dd></div>
 <div><dt><code>n_<wbr>splits_<wbr></code></dt><dd>The folds each combination was scored on.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>107 ms</dd></div><div><dt>scikit-learn</dt><dd>1.31 s</dd></div><div><dt>timed</dt><dd>5 candidates, 5 folds, 100,000 rows</dd></div></dl>
 
 </section>
 
@@ -664,7 +665,7 @@ weights = compute_sample_weight({"a": 1.0, "b": 5.0}, ["a", "a", "a", "b"])
 print(weights)  # [1. 1. 1. 5.]</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>11.4 ms</dd></div><div><dt>scikit-learn</dt><dd>672 ms</dd></div><div><dt>timed</dt><dd>balanced weights, 630,000 rows</dd></div></dl>
 <h3 id="random-over-sampler"><code>RandomOverSampler</code> / <code>RandomUnderSampler</code></h3>
 <p class="item-lede">Evens out the classes by drawing rare rows again, or by dropping common ones. In a <code>Pipeline</code> only the training rows change, so scores stay honest. Python: <code>imblearn.over_sampling.RandomOverSampler</code>.</p>
 <div class="code-tabs variants">
@@ -716,7 +717,7 @@ print(f"accuracy {pipe.score(Xc_test, yc_test):.4f}")</code></pre>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>sample_<wbr>indices_<wbr></code></dt><dd>The place in the table of each row that the last <code>fit_resample</code> gave.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>imbalanced-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>27.2 ms</dd></div><div><dt>imbalanced-learn</dt><dd>1.43 s</dd></div><div><dt>timed</dt><dd>fit_resample, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="inspect">
@@ -762,7 +763,7 @@ table = pd.DataFrame({"feature": Xc_test.columns, "importances_mean": result.imp
 print(table.sort_values("importances_mean", ascending=False).head(5))</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>573 ms</dd></div><div><dt>scikit-learn</dt><dd>1.42 s</dd></div><div><dt>timed</dt><dd>5 repeats, 20,000 rows</dd></div></dl>
 <h3 id="shap"><code>TreeExplainer</code> / <code>LinearExplainer</code></h3>
 <p class="item-lede">SHAP values: how much each feature moved each prediction, up or down. The base value plus a row’s SHAP values is what the model predicts for it (for a boosted or linear classifier, its log-odds). <code>shap_values</code> gives an <code>Explanation</code>: <code>values</code>, <code>base_values</code>, the rows in <code>data</code>, and the class of each output in <code>output_names</code>. In a <code>beeswarm</code> every dot is one row of the table. Python: <code>shap.TreeExplainer</code>.</p>
 <div class="code-tabs variants">
@@ -811,7 +812,7 @@ shap.plots.beeswarm(explained[:1000], max_display=6)</code></pre>
 <figure class="chart"><img src="../img/charts/beeswarm-full.svg" width="720" height="390" loading="lazy" alt="Beeswarm of the SHAP values of a Ridge model, six rows of dots."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>shap</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.80 s</dd></div><div><dt>XGBoost</dt><dd>737 ms</dd></div><div><dt>timed</dt><dd>XGBRegressor SHAP values, 10,000 rows</dd></div></dl>
 
 </section>
 

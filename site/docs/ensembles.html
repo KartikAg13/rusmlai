@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Ensembles</h1>
         <p id="chapter-lead" class="intro">Forests, bagging, histogram boosting, XGBoost, LightGBM and CatBoost, then stacking and blending. Each has a simple and a nerdy example next to its Python version.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1 and S6E12). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2. Hill climbing runs on synthetic data. Classifiers get the target as text. Model fits use the default settings, except 10 trees in the forests, no early stopping in histogram boosting and max_ctr_complexity=1 in CatBoost. Python’s logistic regression uses Newton–Cholesky, the method rusmlai uses. The boosters get the text columns as they are, and Python’s times for HistGradientBoosting, XGBoost and LightGBM include converting them to pandas category.</p>
         <canvas class="glyph" data-shape="forest" aria-hidden="true"></canvas>
       </header>
 
@@ -192,7 +193,7 @@ for name, importance in zip(forest.feature_names_in_, forest.feature_importances
 <div><dt><code>oob_<wbr>score_<wbr></code></dt><dd><b>RandomForestRegressor</b>: With <code>oob_score(true)</code>: R² on the training rows, each one predicted by the trees that did not draw it. <b>RandomForestClassifier</b>: With <code>oob_score(true)</code>: the accuracy on the training rows, each one predicted by the trees that did not draw it.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>RandomForestClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.02 s</dd></div><div><dt>scikit-learn</dt><dd>4.59 s</dd></div><div><dt>timed</dt><dd>RandomForestClassifier: fit, 10 trees, 559,751 rows</dd></div></dl>
 <h3 id="extra-trees"><code>ExtraTreesRegressor</code> / <code>ExtraTreesClassifier</code></h3>
 <p class="item-lede">A forest whose trees cut at random thresholds, on every row: faster, and often as good. Python: <code>sklearn.ensemble.ExtraTreesRegressor</code>.</p>
 <div class="code-tabs variants">
@@ -252,7 +253,7 @@ print(f"out-of-bag accuracy {model.oob_score_}")</code></pre>
 <div><dt><code>oob_<wbr>score_<wbr></code></dt><dd><b>ExtraTreesRegressor</b>: With <code>oob_score(true)</code>: R² on the training rows, each one predicted by the trees that did not draw it. <b>ExtraTreesClassifier</b>: With <code>oob_score(true)</code>: the accuracy on the training rows, each one predicted by the trees that did not draw it.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>ExtraTreesClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.46 s</dd></div><div><dt>scikit-learn</dt><dd>4.05 s</dd></div><div><dt>timed</dt><dd>ExtraTreesClassifier: fit, 10 trees, 559,751 rows</dd></div></dl>
 <h3 id="bagging"><code>BaggingRegressor</code> / <code>BaggingClassifier</code></h3>
 <p class="item-lede">Copies of any model, each on its own sample of rows (and of features); their mean or vote. Python: <code>sklearn.ensemble.BaggingRegressor</code>.</p>
 <div class="code-tabs variants">
@@ -299,7 +300,7 @@ print(f"{len(model.estimators_)} models, accuracy {model.score(Xc_test, yc_test)
 <div><dt><code>estimators_<wbr></code></dt><dd>The fitted copies of the base model.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>BaggingClassifier</code> only. The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>2.72 s</dd></div><div><dt>scikit-learn</dt><dd>20.40 s</dd></div><div><dt>timed</dt><dd>BaggingClassifier: fit, 559,751 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="boosting">
@@ -395,7 +396,7 @@ print(f"stopped after {model.n_iter_} rounds, accuracy {model.score(Xc_test, yc_
 <div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>2.84 s</dd></div><div><dt>scikit-learn</dt><dd>4.37 s</dd></div><div><dt>timed</dt><dd>HistGradientBoostingClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="adaboost"><code>AdaBoostClassifier</code></h3>
 <p class="item-lede">SAMME boosting: each small tree weighs the rows the last ones got wrong more. Python: <code>sklearn.ensemble.AdaBoostClassifier</code>.</p>
 <div class="code-tabs variants">
@@ -441,7 +442,7 @@ model = AdaBoostClassifier(DecisionTreeClassifier(max_depth=3), n_estimators=200
 <div><dt><code>estimator_<wbr>weights_<wbr></code></dt><dd>The vote of each tree.</dd></div>
 <div><dt><code>estimator_<wbr>errors_<wbr></code></dt><dd>The weighted error of each tree on the rows it was grown on.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>957 ms</dd></div><div><dt>scikit-learn</dt><dd>52.10 s</dd></div><div><dt>timed</dt><dd>fit, 50 rounds, 559,751 rows, text labels (scikit-learn takes 26 s with 0/1 labels)</dd></div></dl>
 <h3 id="warm-start">Add trees to a fitted model</h3>
 <p class="item-lede">With <code>warm_start(true)</code> the next <code>fit</code> keeps the trees the model has and grows only the new ones. For forests, bags and histogram boosting. Python: <code>warm_start=True</code>.</p>
 <div class="code-tabs variants">
@@ -495,7 +496,7 @@ for rounds in [100, 150, 200]:
     best = score</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>293 ms</dd></div><div><dt>scikit-learn</dt><dd>855 ms</dd></div><div><dt>timed</dt><dd>RandomForestRegressor: 5 trees, then 5 more, 100,000 rows</dd></div></dl>
 
 </section>
 
@@ -692,7 +693,7 @@ proba = clf.predict_proba(Xc_test)</code></pre>
 <div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>xgboost</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>2.12 s</dd></div><div><dt>xgboost</dt><dd>2.63 s</dd></div><div><dt>timed</dt><dd>XGBClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="lightgbm"><code>LGBMRegressor</code> / <code>LGBMClassifier</code></h3>
 <p class="item-lede">LightGBM's names, defaults and leaf-wise trees. Its trees match LightGBM's node for node on fixed data. <code>boosting_type("dart")</code> is dropout, <code>"rf"</code> a random forest, and <code>data_sample_strategy("goss")</code> samples rows by gradient. Python: <code>lightgbm.LGBMRegressor</code>.</p>
 <div class="code-tabs variants">
@@ -782,7 +783,7 @@ print(f"accuracy {model.score(Xc_test, yc_test):.4f}")</code></pre>
 <div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>lightgbm</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>2.95 s</dd></div><div><dt>lightgbm</dt><dd>2.58 s</dd></div><div><dt>timed</dt><dd>LGBMClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="rankers"><code>XGBRanker</code> / <code>LGBMRanker</code></h3>
 <p class="item-lede">For rows whose order matters, not their numbers: search results, or products for one shopper. Name the column that says which rows compete. The predictions match XGBoost's and LightGBM's on fixed data. Python: <code>xgboost.XGBRanker</code>.</p>
 <div class="code-tabs variants">
@@ -824,7 +825,7 @@ println!("NDCG@10 {:.4}", ndcg_score(&amp;column("fits"), &amp;order, &amp;colum
 <div><dt><code>lambdarank_<wbr>norm</code></dt><dd><code>LGBMRanker</code>. Whether to divide each query’s gradients by their size, and each pair’s by the distance of its two scores. Default <code>true</code>.</dd></div>
 <div><dt><code>sigmoid</code></dt><dd><code>LGBMRanker</code>. How steeply the chance that a row beats another rises with the distance of their scores, above 0. Default 1.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>xgboost</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.63 s</dd></div><div><dt>xgboost</dt><dd>1.43 s</dd></div><div><dt>timed</dt><dd>XGBRanker fit, 100,000 rows</dd></div></dl>
 <h3 id="catboost"><code>CatBoostRegressor</code> / <code>CatBoostClassifier</code></h3>
 <p class="item-lede">CatBoost's symmetric trees, its ordered target statistics for categories and its automatic learning rate. Python: <code>catboost.CatBoostRegressor</code>.</p>
 <div class="code-tabs variants">
@@ -910,7 +911,7 @@ print(f"accuracy {model.score(test_raw, yr_test):.4f}")</code></pre>
 <div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
 <div><dt><code>learning_<wbr>rate_<wbr></code></dt><dd>The learning rate of the fit: the one set, or CatBoost’s choice for the rows and rounds <code>fit</code> saw. 0 before <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>catboost</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>47.44 s</dd></div><div><dt>catboost</dt><dd>123.45 s</dd></div><div><dt>timed</dt><dd>CatBoostClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="constraints">Monotone and interaction constraints</h3>
 <p class="item-lede">What you know about the data, as a rule the model keeps. <code>monotone_constraints</code>: the prediction never falls (1) or never rises (-1) as a feature grows. <code>interaction_constraints</code>: which features may act together. Every tree, forest and booster takes the first, AdaBoost aside. Histogram boosting, XGBoost and LightGBM take the second. In scikit-learn’s models they are called <code>monotonic_cst</code> and <code>interaction_cst</code>.</p>
 <div class="code-tabs variants">
@@ -954,7 +955,7 @@ forest = RandomForestRegressor(monotonic_cst=signs)
 forest.fit(X_train, y_train)</code></pre>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>456 ms</dd></div><div><dt>scikit-learn</dt><dd>348 ms</dd></div><div><dt>timed</dt><dd>HistGradientBoostingRegressor: monotonic fit, 100,000 rows</dd></div></dl>
 
 </section>
 
@@ -1030,7 +1031,7 @@ print(f"accuracy {stack.score(Xc_test, yc_test):.4f}")</code></pre>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>StackingClassifier</code> only. The classes of the target, sorted, learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>15.31 s</dd></div><div><dt>scikit-learn</dt><dd>24.82 s</dd></div><div><dt>timed</dt><dd>StackingClassifier: fit of a logistic regression and histogram boosting stack, 559,751 rows</dd></div></dl>
 <h3 id="hill-climbing"><code>HillClimbing</code></h3>
 <p class="item-lede">Chris Deotte's blend: start from the best model, then keep adding the model and weight that improve the score most. Python: <code>numpy</code>.</p>
 <div class="code-tabs variants">
@@ -1154,7 +1155,7 @@ final_predictions = test @ np.array([weights[n] for n in names])</code></pre>
 <div><dt><code>single_<wbr>scores_<wbr></code></dt><dd>Each model’s own score, in column order.</dd></div>
 <div><dt><code>history_<wbr></code></dt><dd>Each step: the model added, its step weight w and the blend’s score after it. The first entry is the start (w = 1).</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>numpy</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>43.6 ms</dd></div><div><dt>numpy</dt><dd>13.05 s</dd></div><div><dt>timed</dt><dd>fit by RMSE on 5 models, 630,000 rows</dd></div></dl>
 </section>
 
       <nav class="pager" aria-label="Pages">

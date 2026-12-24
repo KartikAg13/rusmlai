@@ -41,7 +41,7 @@ The prelude exports every public name, so users never see this layout. Find a ty
 | `tests/` | Integration tests. `tests/fixtures/data/` holds the small tracked CSVs |
 | `benches/` | Criterion benches, one file per area. `benches/run.sh` runs all of them and their Python twins, on one core and on all cores, and writes one table |
 | `bench-python/` | The same work in Python, for speed and result comparisons |
-| `examples/` | Runnable tours |
+| `examples/` | `e2e_*.rs` (whole workflows on Kaggle data), the `bench_*.rs` programs that `benches/run.sh` uses, and `site_charts.rs` (the chart images of the site) |
 | `site/` | The docs website: plain HTML, CSS and JS, no build step |
 
 ## Rules the code follows

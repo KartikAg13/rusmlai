@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Charts</h1>
         <p id="chapter-lead" class="intro">27 charts: 18 for data, with seaborn’s or matplotlib’s names, 7 for models, with scikit-learn’s, and 2 that belong to <a href="selection.html#shap">SHAP values</a> and <a href="preprocessing.html#pca">PCA</a>. Each one below has a simple and a nerdy example, its Python version and the chart it draws. Hover a chart for its numbers.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1 and S6E2). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2.</p>
         <canvas class="glyph" data-shape="hist" aria-hidden="true"></canvas>
       </header>
 
@@ -199,7 +200,7 @@ ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)</code></pre>
 <figure class="chart" style="--tint: #B7410E"><img src="../img/charts/countplot-full.svg" width="785" height="469" loading="lazy" alt="Stacked bars of the share of students per exam difficulty, split by sleep quality, in three shades of rust."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>3.17 ms</dd></div><div><dt>seaborn</dt><dd>542 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="bar"><code>bar</code></h3>
 <p class="item-lede">One number per category: the mean, median, sum, min, max, std or count of a column. Python: <code>sns.barplot</code>.</p>
 <div class="code-tabs variants">
@@ -234,7 +235,7 @@ ax.axhline(62.51, linestyle="--", label="overall mean")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/bar-full.svg" width="774" height="469" loading="lazy" alt="Grouped bars of the mean exam score per course and exam difficulty, with a dashed line at the overall mean."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>20.9 ms</dd></div><div><dt>seaborn</dt><dd>538 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="pie"><code>pie</code></h3>
 <p class="item-lede">Each category's share of the rows. <code>.top(n)</code> groups the rest as Other. Python: <code>Series.plot.pie</code>.</p>
 <div class="code-tabs variants">
@@ -261,7 +262,7 @@ top.plot.pie(colors=["#9A6618", "#C0851F", "#DDA94F", "#F0D199", "#F8E8C8"],
 <figure class="chart" style="--tint: #9A6618"><img src="../img/charts/pie-full.svg" width="720" height="469" loading="lazy" alt="Pie chart of the four biggest courses and one Other slice."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>3.15 ms</dd></div><div><dt>matplotlib</dt><dd>30.8 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="describe_bar"><code>describe_bar</code></h3>
 <p class="item-lede">A column's <code>describe()</code> as bars: min, quartiles, mean and max, read from the cached stats. Python: <code>Series.describe().plot.bar</code>.</p>
 <div class="code-tabs variants">
@@ -287,7 +288,7 @@ ax.set_title("exam_score at a glance")</code></pre>
 <figure class="chart" style="--tint: #864C7A"><img src="../img/charts/describe_bar-full.svg" width="720" height="469" loading="lazy" alt="The same bars in plum on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>23.4 ms</dd></div><div><dt>pandas</dt><dd>106 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="dist">
@@ -321,7 +322,7 @@ ax.axvline(62.51, linestyle="--", label="mean")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/hist-full.svg" width="720" height="469" loading="lazy" alt="Histogram of exam scores in 20 bins, stacked by exam difficulty, with a line at the mean."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>43.4 ms</dd></div><div><dt>seaborn</dt><dd>130 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="kdeplot"><code>kdeplot</code></h3>
 <p class="item-lede">A smooth density curve, with Scott's bandwidth as in scipy. Python: <code>sns.kdeplot</code>.</p>
 <div class="code-tabs variants">
@@ -353,7 +354,7 @@ ax.axvline(62.51, linestyle="--", label="mean")</code></pre>
 <figure class="chart" style="--tint: #436DA6"><img src="../img/charts/kdeplot-full.svg" width="720" height="469" loading="lazy" alt="Three density curves of exam score, one per sleep quality, from 0 to 100."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>58.9 ms</dd></div><div><dt>seaborn</dt><dd>1.59 s</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="boxplot"><code>boxplot</code></h3>
 <p class="item-lede">Quartiles, 1.5 × IQR whiskers and outliers per category. Hover a box for its five numbers. Python: <code>sns.boxplot</code>.</p>
 <div class="code-tabs variants">
@@ -383,7 +384,7 @@ ax.axhline(62.51, linestyle="--", label="mean")</code></pre>
 <figure class="chart" style="--tint: #1C83AF"><img src="../img/charts/boxplot-full.svg" width="720" height="469" loading="lazy" alt="Box plots of exam score by sleep quality, split by gender, with a line at the mean."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>56.2 ms</dd></div><div><dt>seaborn</dt><dd>560 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="violinplot"><code>violinplot</code></h3>
 <p class="item-lede">The density of each category as a mirrored shape around an inner box. Python: <code>sns.violinplot</code>.</p>
 <div class="code-tabs variants">
@@ -414,7 +415,7 @@ ax.set_ylim(0, 100)</code></pre>
 <figure class="chart" style="--tint: #B783AB"><img src="../img/charts/violinplot-full.svg" width="720" height="469" loading="lazy" alt="Violins of exam score for easy, moderate and hard exams in three shades of plum."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>12.3 ms</dd></div><div><dt>seaborn</dt><dd>306 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 50,000 rows</dd></div></dl>
 <h3 id="stripplot"><code>stripplot</code></h3>
 <p class="item-lede">One jittered dot per row, on a sample of 2,500 rows (<code>.sample(n)</code> changes it). Python: <code>sns.stripplot</code>.</p>
 <div class="code-tabs variants">
@@ -446,7 +447,7 @@ ax.set_title("Every dot is a student")</code></pre>
 <figure class="chart" style="--tint: #E06A35"><img src="../img/charts/stripplot-full.svg" width="720" height="469" loading="lazy" alt="Strip plot of 1,500 students colored by sleep quality."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>3.37 ms</dd></div><div><dt>seaborn</dt><dd>72.9 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 2,500 rows</dd></div></dl>
 <h3 id="qqplot"><code>qqplot</code></h3>
 <p class="item-lede">Sample quantiles against the normal's: a straight line means a normal column. Python: <code>scipy.stats.probplot</code>.</p>
 <div class="code-tabs variants">
@@ -477,7 +478,7 @@ plt.title("Are exam scores normal?")</code></pre>
 <figure class="chart" style="--tint: #BD710F"><img src="../img/charts/qqplot-full.svg" width="720" height="469" loading="lazy" alt="The same plot in gold on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>18.8 ms</dd></div><div><dt>SciPy</dt><dd>41.2 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="xy">
@@ -514,7 +515,7 @@ ax.axvline(4.0, linestyle="--", label="4 hours")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/scatter-full.svg" width="720" height="469" loading="lazy" alt="Scatter plot of 4,000 students colored by exam difficulty, with lines at the mean score and at 4 hours."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>3.00 ms</dd></div><div><dt>seaborn</dt><dd>65.5 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 2,500 rows</dd></div></dl>
 <h3 id="regplot"><code>regplot</code></h3>
 <p class="item-lede">A scatter plus the least-squares line. Python: <code>sns.regplot</code>.</p>
 <div class="code-tabs variants">
@@ -546,7 +547,7 @@ ax.set_ylim(0, 100)</code></pre>
 <figure class="chart" style="--tint: #3AAADB"><img src="../img/charts/regplot-full.svg" width="720" height="469" loading="lazy" alt="The same chart on 4,000 students in sky blue, on fixed axes."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>3.26 ms</dd></div><div><dt>seaborn</dt><dd>62.1 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 2,500 rows</dd></div></dl>
 <h3 id="plot"><code>plot</code></h3>
 <p class="item-lede">A line through the mean of y at each x. Python: <code>sns.lineplot</code>.</p>
 <div class="code-tabs variants">
@@ -579,7 +580,7 @@ ax.set(title="Mean score by hours of sleep", xlabel="sleep (hours)", ylabel="mea
 <figure class="chart" style="--tint: #8FB0DA"><img src="../img/charts/plot-full.svg" width="720" height="469" loading="lazy" alt="Three lines of mean score by sleep hours, one per sleep quality, on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>23.8 ms</dd></div><div><dt>seaborn</dt><dd>421 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="grids">
@@ -617,7 +618,7 @@ ax.set(title="Students by sleep and facilities", xlabel="sleep quality", ylabel=
 <figure class="chart" style="--tint: #7FB9DC"><img src="../img/charts/heatmap-full.svg" width="720" height="469" loading="lazy" alt="Heatmap of student counts by sleep quality and facility rating, in blues on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>29.1 ms</dd></div><div><dt>seaborn</dt><dd>138 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="corrplot"><code>corrplot</code></h3>
 <p class="item-lede">The Pearson correlation of every pair of number columns. Python: <code>sns.heatmap(df.corr())</code>.</p>
 <div class="code-tabs variants">
@@ -645,7 +646,7 @@ ax.set_title("What correlates with the score")</code></pre>
 <figure class="chart" style="--tint: #B40426"><img src="../img/charts/corrplot-full.svg" width="720" height="469" loading="lazy" alt="Correlation matrix of five columns in a blue to red scale."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>39.9 ms</dd></div><div><dt>seaborn</dt><dd>133 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="pairplot"><code>pairplot</code></h3>
 <p class="item-lede">Every pair of columns: histograms on the diagonal, scatters elsewhere, on one sample. Python: <code>sns.pairplot</code>.</p>
 <div class="code-tabs variants">
@@ -674,7 +675,7 @@ grid.figure.suptitle("Four columns, two by two")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/pairplot-full.svg" width="720" height="612" loading="lazy" alt="Pair grid of four columns colored by exam difficulty."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>6.39 ms</dd></div><div><dt>seaborn</dt><dd>1.68 s</dd></div><div><dt>timed</dt><dd>first draw to SVG, 1,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="missing-values">
@@ -705,7 +706,7 @@ students = pd.read_csv("students.csv")</code></pre>
 <figure class="chart" style="--tint: #BB3402"><img src="../img/charts/missing-full.svg" width="720" height="469" loading="lazy" alt="The same bars, horizontal and in rust."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>31.2 µs</dd></div><div><dt>missingno</dt><dd>74.6 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 <h3 id="missing_matrix"><code>missing_matrix</code></h3>
 <p class="item-lede">Where the empty cells are, row by row. Python: <code>missingno.matrix</code>.</p>
 <div class="code-tabs variants">
@@ -734,7 +735,7 @@ ax.set_title("Where the empty cells are")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/missing_matrix-full.svg" width="720" height="469" loading="lazy" alt="The same grid on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>7.61 ms</dd></div><div><dt>matplotlib</dt><dd>77.0 ms</dd></div><div><dt>timed</dt><dd>first draw to SVG, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="model-charts">
@@ -804,7 +805,7 @@ display.ax_.set_title("Share of each true label")</code></pre>
 <figure class="chart" style="--tint: #26568B"><img src="../img/charts/confusion-full.svg" width="720" height="469" loading="lazy" alt="Confusion matrix normalized by true label, in blues."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>40.5 ms</dd></div><div><dt>scikit-learn</dt><dd>2.09 s</dd></div><div><dt>timed</dt><dd>chart from predictions to SVG, 630,000 rows</dd></div></dl>
 <h3 id="roc"><code>RocCurveDisplay</code></h3>
 <p class="item-lede">True positive rate against false positive rate, with the AUC. Python: <code>sklearn RocCurveDisplay</code>.</p>
 <div class="code-tabs variants">
@@ -834,7 +835,7 @@ display.ax_.set_title("ROC curve of LogisticRegression")</code></pre>
 <figure class="chart" style="--tint: #069BD2"><img src="../img/charts/roc-full.svg" width="720" height="469" loading="lazy" alt="The same ROC curve in blue on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>40.4 ms</dd></div><div><dt>scikit-learn</dt><dd>406 ms</dd></div><div><dt>timed</dt><dd>chart from predictions to SVG, 630,000 rows</dd></div></dl>
 <h3 id="precision_recall"><code>PrecisionRecallDisplay</code></h3>
 <p class="item-lede">Precision against recall at every threshold, with the average precision. Python: <code>sklearn PrecisionRecallDisplay</code>.</p>
 <div class="code-tabs variants">
@@ -860,7 +861,7 @@ display.ax_.set_title("Precision against recall")</code></pre>
 <figure class="chart" style="--tint: #D79B3F"><img src="../img/charts/precision_recall-full.svg" width="720" height="469" loading="lazy" alt="The same curve in gold."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>41.9 ms</dd></div><div><dt>scikit-learn</dt><dd>1.62 s</dd></div><div><dt>timed</dt><dd>chart from predictions to SVG, 630,000 rows</dd></div></dl>
 <h3 id="prediction_error"><code>PredictionErrorDisplay</code></h3>
 <p class="item-lede">A regressor's residuals against its predictions, or actual against predicted. Python: <code>sklearn PredictionErrorDisplay</code>.</p>
 <div class="code-tabs variants">
@@ -888,7 +889,7 @@ display.ax_.set_title("Actual against predicted score")</code></pre>
 <figure class="chart" style="--tint: #E8C547"><img src="../img/charts/prediction_error-full.svg" width="720" height="469" loading="lazy" alt="Actual against predicted exam score for 2,000 test rows, in sky blue."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>1.09 ms</dd></div><div><dt>scikit-learn</dt><dd>36.8 ms</dd></div><div><dt>timed</dt><dd>chart from predictions to SVG, 1,000 rows</dd></div></dl>
 <h3 id="calibration"><code>CalibrationDisplay</code></h3>
 <p class="item-lede">Predicted probability against the share of positives in each bin. Python: <code>sklearn CalibrationDisplay</code>.</p>
 <div class="code-tabs variants">
@@ -916,7 +917,7 @@ display.ax_.set_title("Do the probabilities mean what they say?")</code></pre>
 <figure class="chart" style="--tint: #516C4A"><img src="../img/charts/calibration-full.svg" width="720" height="469" loading="lazy" alt="Calibration curve in 8 quantile bins on the light theme."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>seaborn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>19.8 ms</dd></div><div><dt>scikit-learn</dt><dd>628 ms</dd></div><div><dt>timed</dt><dd>chart from predictions to SVG, 630,000 rows</dd></div></dl>
 <h3 id="decision_boundary"><code>DecisionBoundaryDisplay</code></h3>
 <p class="item-lede">Which class a model picks at every point of a plane of two number columns, with the rows on top. Python: <code>sklearn DecisionBoundaryDisplay</code>.</p>
 <div class="code-tabs variants">
@@ -957,7 +958,7 @@ display.ax_.set_title("A tree cuts in straight lines")</code></pre>
 <figure class="chart"><img src="../img/charts/decision_boundary-full.svg" width="720" height="469" loading="lazy" alt="Decision boundary of a tree of depth 4: rectangles."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>2.58 ms</dd></div><div><dt>scikit-learn</dt><dd>70.0 ms</dd></div><div><dt>timed</dt><dd>chart to SVG, 1,000 rows</dd></div></dl>
 
 <h3 id="learning_curve"><code>LearningCurveDisplay</code></h3>
 <p class="item-lede">The train and test scores for more and more rows, each a mean over the folds with a band of one standard deviation. A gap that still closes at the right edge says that more rows would help. Python: <code>sklearn LearningCurveDisplay</code>.</p>
@@ -1000,7 +1001,7 @@ plt.title("Would more students help?")</code></pre>
 <figure class="chart" style="--tint: #C0851F"><img src="../img/charts/learning_curve-full.svg" width="720" height="469" loading="lazy" alt="Learning curve of a decision tree of depth 8 on 500 to 12,000 rows. The train R² falls from 0.94 to 0.77, the test R² rises from 0.46 to 0.71, and the gap still closes."></figure>
   </div></div>
 </div>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>33.5 µs</dd></div><div><dt>scikit-learn</dt><dd>37.3 ms</dd></div><div><dt>timed</dt><dd>drawing the chart from finished scores</dd></div></dl>
 <h3 id="model-charts-more">Saved to a file, and the short forms</h3>
 <pre><code class="rust">PredictionErrorDisplay::from_estimator(&amp;reg, &amp;test_r, "exam_score", "residual_vs_predicted")
     .title("LinearRegression residuals")

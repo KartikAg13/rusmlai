@@ -218,11 +218,12 @@ html:not(.js) .one-py { display: none; }
 html:not(.js) .tablist { display: none; }
 html:not(.js) [role="tabpanel"][hidden] { content-visibility: visible; display: block !important; }
 
-/* Not measured yet: a place kept for the bench, and no louder than that */
+/* What a task took, rusmlai and Python: quiet, under its example */
 .timing { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 0; font-size: 0.86rem; color: var(--quiet); }
 .timing div { display: flex; gap: 7px; }
 .timing dt { font-weight: 560; }
 .timing dd { margin: 0; }
+p.timing { margin-top: 14px; }
 
 /* Charts: on the page's own ground */
 figure { margin: 0; }

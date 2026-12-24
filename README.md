@@ -25,11 +25,7 @@ In a Jupyter notebook, install the [evcxr kernel](https://github.com/evcxr/evcxr
 
 The API reference, with examples in Rust and in Python, is on [docs.rs](https://docs.rs/rusmlai).
 
-rusmlai follows semantic versioning:
-
-- Code that compiles with 1.0 compiles with every 1.x release, except where it uses Polars types (`ds.dataframe()`, the `Series` from `predict`). Those follow Polars' own releases; take them from `rusmlai::polars` and they always match.
-- A model saved with `model.save` loads in every later 1.x release.
-- The same data, settings and `random_state` give the same model on one machine and one release. A fix that brings a number closer to the Python library's can ship in any release.
+In rusmlai 1.0.0, the same data, settings and `random_state` give the same model on one machine. A few calls take or return Polars types (`ds.dataframe()`, the `Series` from `predict`); take them from `rusmlai::polars` and they match.
 
 ## What it does
 
@@ -140,7 +136,7 @@ fn main() {
 - A ranker learns the order of rows inside a group, such as the results of one search. `XGBRanker::new("query")` names the column that says which rows belong together, and `ndcg_score` scores the order. Hold out whole groups with `GroupKFold::new("query")`.
 - Metrics with scikit-learn's names: `r2_score`, `mean_squared_error`, `accuracy_score`, `balanced_accuracy_score`, `precision_score`, `recall_score`, `f1_score`, `classification_report`, `log_loss`, `roc_auc_score`, `ndcg_score`, `confusion_matrix` and more.
 - Model selection: `GridSearchCV` and `RandomizedSearchCV` (scikit-learn's folds, one scorer or several, `cv_results_`, `best_params_`, nested names such as `estimator__max_depth`), `cross_val_score`, `cross_val_predict`, `learning_curve` and `validation_curve`, with `KFold`, `StratifiedKFold`, `GroupKFold`, `ShuffleSplit`, `TimeSeriesSplit` and `RepeatedKFold`, which give scikit-learn's rows for the same seed. The fits run in parallel, and the candidates of a fold share its bins.
-- A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file. `model.save_skops(path)` writes a file that Python's `skops.io.load` reads as the fitted scikit-learn, XGBoost, LightGBM or CatBoost model, alone or in a `Pipeline`, bag, stack or search. A model that Python trained can't be loaded in rusmlai yet.
+- A fit with the same settings on the same data loads the earlier result from the cache instead of training again. Every fit and score goes into `metadata/{stem}.journal.html`, an offline page with each run's settings, scores and loss curve. `model.load_run(&train, "r03")` brings a run back. `model.save(path)` and `Model::load(path)` keep a model in one file, and the XGBoost, LightGBM and CatBoost types also write their library's own model file. `model.save_skops(path)` writes a file that Python's `skops.io.load` reads as the fitted scikit-learn, XGBoost, LightGBM or CatBoost model, alone or in a `Pipeline`, bag, stack or search. rusmlai cannot load a model that Python trained.
 - `TreeExplainer` and `LinearExplainer` give SHAP values, and `.beeswarm()` draws them. `permutation_importance` works on every model. The tree and forest classifiers take `class_weight`, and tree models take monotone constraints; the boosters take interaction constraints too (CatBoost has none). XGB and LGBM take dropout (DART) and leave out the trees that XGBoost and LightGBM leave out. LGBM takes gradient sampling (GOSS) and the random forest mode (`rf`), and draws the rows that LightGBM draws with `n_jobs=1`.
 - Errors name the fix: `feature 'course' is str, not a number: encode it with OneHotEncoder or OrdinalEncoder in the ColumnTransformer`.
 
@@ -164,6 +160,7 @@ Both sides use the default settings, with these exceptions:
 
 - The random forest has 10 trees, and histogram boosting does not stop early.
 - The boosters get the text columns as they are. Python's time for `HistGradientBoostingClassifier`, XGBoost and LightGBM includes converting them to pandas `category`, as rusmlai's includes its own encoding.
+- The classifiers get the target as text, as it is in the file. scikit-learn takes longer with text labels: its AdaBoost fit takes 26 s with 0/1 labels instead of 52 s.
 - Python's `LogisticRegression` uses `solver="newton-cholesky"`, the method rusmlai uses.
 - Python's CatBoost runs with `max_ctr_complexity=1`, because rusmlai has no combinations of categories.
 - For `read_csv`, Python runs `pd.read_csv`, computes the same stats and writes them beside the file.
@@ -175,10 +172,6 @@ rusmlai is not faster everywhere: its LightGBM fit is slower here, and on one co
 - Function and parameter names follow Python: `read_csv`, `head`, `describe`, `fit`, `predict`, `n_jobs`, `max_depth`. Defaults follow scikit-learn, so you can compare results directly.
 - Each fallible method has a `try_*` form that returns a `Result`. The short form (`read_csv`, `select`) panics with a readable message that points at your line of code. In a notebook, this shows as a failed cell, like a Python exception, and the kernel keeps its variables.
 - An empty `&str` means "not used", for example `hue = ""` in a chart.
-
-## Roadmap
-
-Next: more of scikit-learn's settings on each model. kNN and clustering (k-means and others) come in 1.2.
 
 ## Contributing
 

@@ -117,6 +117,7 @@
       <header class="chapter">
         <h1>Preprocessing</h1>
         <p id="chapter-lead" class="intro">Scalers, an imputer, encoders and binning, with scikit-learn's names and defaults, then <code>ColumnTransformer</code> and <code>Pipeline</code> to put them together. Each one shows what it does to a small column.</p>
+        <p class="timing">Times on this page are medians on one laptop (Intel i5-1135G7, 4 cores, 8 threads), with all cores on both sides, on tables from Kaggle’s Playground Series (S6E1 and S6E2). Python is 3.14 with pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0, CatBoost 1.2.10, seaborn 0.13.2 and matplotlib 3.11.2.</p>
         <canvas class="glyph" data-shape="bell" aria-hidden="true"></canvas>
       </header>
 
@@ -191,7 +192,7 @@ spread_only = StandardScaler(with_mean=False).fit_transform(df[["study_hours"]])
 <div><dt><code>mean_<wbr></code></dt><dd>Column to its mean, learned by <code>fit</code>.</dd></div>
 <div><dt><code>scale_<wbr></code></dt><dd>Column to its population std (1 for a constant column, or with <code>with_std(false)</code>; NaN for a column with no number), learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>18.4 ms</dd></div><div><dt>scikit-learn</dt><dd>25.9 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 <h3 id="min-max-scaler"><code>MinMaxScaler</code></h3>
 <p class="item-lede">Maps each column's minimum to 0 and its maximum to 1 (or to the range you set). Python: <code>sklearn.preprocessing.MinMaxScaler</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>2</td></tr><tr><td>4</td></tr><tr><td>6</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
@@ -240,7 +241,7 @@ print(f"min_ {scaler.min_}, scale_ {scaler.scale_}")</code></pre>
 <div><dt><code>min_<wbr></code></dt><dd>Column to <code>feature_range.0 - data_min × scale_</code>, learned by <code>fit</code>.</dd></div>
 <div><dt><code>scale_<wbr></code></dt><dd>Column to <code>(feature_range.1 - feature_range.0) / (data_max - data_min)</code>, learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>18.2 ms</dd></div><div><dt>scikit-learn</dt><dd>14.9 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 <h3 id="max-abs-scaler"><code>MaxAbsScaler</code></h3>
 <p class="item-lede">Divides each column by its largest absolute value, so it lands in [-1, 1] and 0 stays 0. Python: <code>sklearn.preprocessing.MaxAbsScaler</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>-4</td></tr><tr><td>0</td></tr><tr><td>2</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>-1</td></tr><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr></tbody></table></div></div>
@@ -283,7 +284,7 @@ print(scaler.max_abs_)</code></pre>
 <div><dt><code>max_<wbr>abs_<wbr></code></dt><dd>Column to its largest absolute value, learned by <code>fit</code>.</dd></div>
 <div><dt><code>scale_<wbr></code></dt><dd><code>max_abs_</code>, with 1 in place of 0.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>15.6 ms</dd></div><div><dt>scikit-learn</dt><dd>17.0 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 <h3 id="robust-scaler"><code>RobustScaler</code></h3>
 <p class="item-lede">Centers on the median and divides by the interquartile range, so one outlier barely moves the rest. Python: <code>sklearn.preprocessing.RobustScaler</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">x</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>100</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>x</th></tr></thead><tbody><tr><td class=new>-1</td></tr><tr><td class=new>-0.5</td></tr><tr><td class=new>0</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>48.5</td></tr></tbody></table></div></div>
@@ -335,7 +336,7 @@ print(f"center {scaler.center_}, scale {scaler.scale_}")</code></pre>
 <div><dt><code>center_<wbr></code></dt><dd>Column to its median (0 with <code>with_centering(false)</code>), learned by <code>fit</code>.</dd></div>
 <div><dt><code>scale_<wbr></code></dt><dd>Column to its quantile range (1 below 10 ε, or with <code>with_scaling(false)</code>), learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>39.3 ms</dd></div><div><dt>scikit-learn</dt><dd>72.6 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="fill">
@@ -392,7 +393,7 @@ print(imputer.statistics_)</code></pre>
 <div><dt><code>statistics_<wbr></code></dt><dd>Column to its fill value, learned by <code>fit</code> (scikit-learn’s <code>statistics_</code>).</dd></div>
 <div><dt><code>indicator_<wbr>features_<wbr></code></dt><dd>The columns that get a <code>missingindicator_{column}</code> column, learned by <code>fit</code> with <code>add_indicator(true)</code> (scikit-learn’s <code>indicator_.features_</code>).</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>33.9 ms</dd></div><div><dt>scikit-learn</dt><dd>27.1 ms</dd></div><div><dt>timed</dt><dd>fit_transform with nulls, 4 columns, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="encode">
@@ -452,7 +453,7 @@ print(wide.columns.tolist())</code></pre>
 <div><dt><code>infrequent_<wbr>categories_<wbr></code></dt><dd>Column to its rare categories, learned by <code>fit</code>; empty when none are rare.</dd></div>
 <div><dt><code>drop_<wbr>idx_<wbr></code></dt><dd>Column to the place in <code>categories_</code> of the category whose column is left out, learned by <code>fit</code> with <code>drop</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>84.3 ms</dd></div><div><dt>scikit-learn</dt><dd>890 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 7 text columns, 630,000 rows</dd></div></dl>
 <h3 id="ordinal-encoder"><code>OrdinalEncoder</code></h3>
 <p class="item-lede">One number per category, in the order you give (or sorted). Python: <code>sklearn.preprocessing.OrdinalEncoder</code>.</p>
 <div class="morph" role="group" aria-label="Before and after categories(poor, average, good)"><div><table><thead><tr><th scope="col">sleep</th></tr></thead><tbody><tr><td>good</td></tr><tr><td>poor</td></tr><tr><td>average</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>categories(poor, average, good)</small></div><div><table><thead><tr><th scope="col" class=new>sleep</th></tr></thead><tbody><tr><td class=new>2</td></tr><tr><td class=new>0</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
@@ -511,7 +512,7 @@ print(encoder.categories_)</code></pre>
 <div><dt><code>categories_<wbr></code></dt><dd>Column to its categories in code order, learned by <code>fit</code>.</dd></div>
 <div><dt><code>infrequent_<wbr>categories_<wbr></code></dt><dd>Column to its rare categories, learned by <code>fit</code>; empty when none are rare.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>60.7 ms</dd></div><div><dt>scikit-learn</dt><dd>837 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 7 text columns, 630,000 rows</dd></div></dl>
 <h3 id="label-encoder"><code>LabelEncoder</code></h3>
 <p class="item-lede">Codes a target column 0, 1, 2, ... and turns codes back into labels. Python: <code>sklearn.preprocessing.LabelEncoder</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">passed</th></tr></thead><tbody><tr><td>yes</td></tr><tr><td>no</td></tr><tr><td>yes</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>passed</th></tr></thead><tbody><tr><td class=new>1</td></tr><tr><td class=new>0</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
@@ -555,7 +556,7 @@ print(encoder.classes_)  # ['easy' 'hard' 'moderate']</code></pre>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>classes_<wbr></code></dt><dd>The sorted classes, learned by <code>fit</code>: class <code>i</code> has code <code>i</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>9.12 ms</dd></div><div><dt>scikit-learn</dt><dd>71.2 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 1 column, 630,000 rows</dd></div></dl>
 <h3 id="count-encoder"><code>CountEncoder</code></h3>
 <p class="item-lede">Replaces each category by how many rows have it (or its share). Python: <code>df[c].map(df[c].value_counts())</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">city</th></tr></thead><tbody><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>a</td></tr><tr><td>null</td></tr><tr><td>a</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>city</th></tr></thead><tbody><tr><td class=new>3</td></tr><tr><td class=new>1</td></tr><tr><td class=new>3</td></tr><tr><td class=new>NaN</td></tr><tr><td class=new>3</td></tr></tbody></table></div></div>
@@ -597,7 +598,7 @@ print(df["course"].value_counts(normalize=True))</code></pre>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>counts_<wbr></code></dt><dd>Each column’s categories with their count (or share), most frequent first, learned by <code>fit</code>.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>58.8 ms</dd></div><div><dt>pandas</dt><dd>1.37 s</dd></div><div><dt>timed</dt><dd>fit_transform, 7 text columns, 630,000 rows</dd></div></dl>
 <h3 id="target-encoder"><code>TargetEncoder</code></h3>
 <p class="item-lede">Replaces each category by the mean target of its rows, pulled toward the overall mean. Python: <code>sklearn.preprocessing.TargetEncoder</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit, then transform"><div><table><thead><tr><th scope="col">city</th><th scope="col">y</th></tr></thead><tbody><tr><td>a</td><td>1</td></tr><tr><td>a</td><td>3</td></tr><tr><td>b</td><td>10</td></tr><tr><td>b</td><td>12</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit, then transform</small></div><div><table><thead><tr><th scope="col" class=new>city</th></tr></thead><tbody><tr><td class=new>2</td></tr><tr><td class=new>2</td></tr><tr><td class=new>11</td></tr><tr><td class=new>11</td></tr></tbody></table></div></div>
@@ -664,7 +665,7 @@ encoded = encoder.fit_transform(train[columns], train["exam_score"])</code></pre
 <div><dt><code>classes_<wbr></code></dt><dd>The target’s classes, sorted; empty for a continuous target.</dd></div>
 <div><dt><code>target_<wbr>mean_<wbr></code></dt><dd>The mean of the (encoded) target over every row, per class.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>113 ms</dd></div><div><dt>scikit-learn</dt><dd>1.21 s</dd></div><div><dt>timed</dt><dd>fit_transform, 7 text columns, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="bin">
@@ -724,7 +725,7 @@ print(bins.bin_edges_[0])</code></pre>
 <div><dt><code>bin_<wbr>edges_<wbr></code></dt><dd>Each column’s bin edges, from its smallest to its largest value, learned by <code>fit</code>.</dd></div>
 <div><dt><code>n_<wbr>bins_<wbr></code></dt><dd>Each column’s number of bins, learned by <code>fit</code> (fewer than <code>n_bins</code> when bins merged).</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>73.0 ms</dd></div><div><dt>scikit-learn</dt><dd>154 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 <h3 id="quantile-transformer"><code>QuantileTransformer</code></h3>
 <p class="item-lede">Replaces each value by its rank between 0 and 1 (or by a normal score): outliers become just the last rank. Python: <code>sklearn.preprocessing.QuantileTransformer</code>.</p>
 <div class="morph" role="group" aria-label="Before and after fit_transform"><div><table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>100</td></tr></tbody></table></div><div class="morph-arrow" aria-hidden="true">→<small>fit_transform</small></div><div><table><thead><tr><th scope="col" class=new>a</th></tr></thead><tbody><tr><td class=new>0</td></tr><tr><td class=new>0.25</td></tr><tr><td class=new>0.5</td></tr><tr><td class=new>0.75</td></tr><tr><td class=new>1</td></tr></tbody></table></div></div>
@@ -776,7 +777,7 @@ normal = q.fit_transform(df[["study_hours", "class_attendance"]])</code></pre>
 <div><dt><code>quantiles_<wbr></code></dt><dd>Each column’s quantiles at <code>references_</code>, learned by <code>fit</code>; none for a column with no number (scikit-learn’s NaN quantiles), which maps to NaN.</dd></div>
 <div><dt><code>references_<wbr></code></dt><dd>The levels of the quantiles, <code>n_quantiles_</code> steps from 0 to 1.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>47.8 ms</dd></div><div><dt>scikit-learn</dt><dd>286 ms</dd></div><div><dt>timed</dt><dd>fit_transform, 4 columns, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="reduce">
@@ -859,7 +860,7 @@ plt.bar(pca.get_feature_names_out(), pca.explained_variance_ratio_)</code></pre>
 <div><dt><code>n_<wbr>samples_<wbr></code></dt><dd>The rows of the fit.</dd></div>
 <div><dt><code>noise_<wbr>variance_<wbr></code></dt><dd>The mean variance of the components left out; 0 when all are kept.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>14.4 ms</dd></div><div><dt>scikit-learn</dt><dd>16.6 ms</dd></div><div><dt>timed</dt><dd>fit, 5 components, 630,000 rows</dd></div></dl>
 </section>
 
 <section class="doc-section" aria-labelledby="combine">
@@ -954,7 +955,7 @@ features = prep.fit_transform(df.drop(columns="id"))</code></pre>
 <div><dt><code>remainder</code></dt><dd><code>"drop"</code> (the default) or <code>"passthrough"</code>: what happens to input columns no add reads.</dd></div>
 <div><dt><code>verbose_<wbr>feature_<wbr>names_<wbr>out</code></dt><dd><code>true</code> (the default) names outputs <code>{add}__{column}</code>; <code>false</code> keeps <code>{column}</code>, and a name that comes out twice fails <code>fit</code>. Later adds read outputs by the same names.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>104 ms</dd></div><div><dt>scikit-learn</dt><dd>1.04 s</dd></div><div><dt>timed</dt><dd>fit_transform, 11 columns, 630,000 rows</dd></div></dl>
 
 <h3 id="pipeline"><code>Pipeline</code></h3>
 <p class="item-lede">One <code>ColumnTransformer</code> and one model, fitted and used as one model. Python: <code>sklearn.pipeline.Pipeline</code>.</p>
@@ -1012,7 +1013,7 @@ print(pipe.named_steps["model"].coef_)</code></pre>
 <details class="settings"><summary>Its one setting</summary><dl>
 <div><dt><code>sampler</code></dt><dd>Trains the model on rows that a <code>RandomOverSampler</code> or a <code>RandomUnderSampler</code> drew from the preprocessed ones, like a sampler step of imbalanced-learn’s <code>Pipeline</code>. The preprocessing learns from every row, and <code>predict</code> and <code>score</code> see every row as it is: only the model’s fit is resampled, in each fold of a cross-validation too.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>not measured yet</dd></div><div><dt>scikit-learn</dt><dd>not measured yet</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>136 ms</dd></div><div><dt>scikit-learn</dt><dd>1.08 s</dd></div><div><dt>timed</dt><dd>fit with Ridge, 630,000 rows</dd></div></dl>
 
 </section>
 
