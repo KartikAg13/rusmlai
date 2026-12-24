@@ -227,7 +227,7 @@ codegen-units = 1</code></pre>
 <ol class="flow">
 <li><code>read_csv</code> reads the file with Polars and computes the stats of every column in one pass.</li>
 <li>It saves them, with a role per column, to <code>metadata/train.json</code> next to the CSV.</li>
-<li><code>head</code>, <code>info</code> and <code>describe</code> print tables from those stats.</li>
+<li><code>info</code> and <code>describe</code> print tables from those stats.</li>
 <li>Each chart saves itself as a PNG in <code>metadata/plots/</code> and prints its path. In a notebook it shows in the cell instead.</li>
 <li>The second run loads <code>metadata/train.json</code> and skips the stats. If the CSV changes, its size or change time does too, and the stats are computed again.</li>
 <li>Train a model on the CSV, and the run goes into the <a href="models.html#journal">training journal</a>, a page with the settings, scores and loss curve of every model you tried.</li>
@@ -252,7 +252,7 @@ codegen-units = 1</code></pre>
 <section class="doc-section" aria-labelledby="errors">
 <h2 id="errors">When something goes wrong</h2>
 
-<p>Methods return their value, not a <code>Result</code>. A wrong column name or setting panics with a message that points at your line, with a "did you mean" for typos and the fix for common mistakes (like which encoder a text column needs). In a notebook only the cell fails; the kernel keeps your variables.</p>
+<p>Methods return their value, not a <code>Result</code>. A wrong column name or setting panics with a message that points at your line, with a "did you mean" for a mistyped column name and the fix for common mistakes (like which encoder a text column needs). In a notebook only the cell fails; the kernel keeps your variables.</p>
 <p>Every call that can fail has a <code>try_*</code> twin that returns a <code>Result</code>:</p>
 <pre><code class="rust">match ds.try_numeric_stats("exam_score") {
     Ok(stats) =&gt; println!("median {}, IQR {}", stats.median, stats.quantile_75 - stats.quantile_25),

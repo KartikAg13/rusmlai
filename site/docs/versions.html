@@ -139,7 +139,7 @@
 
       <section class="doc-section" aria-labelledby="seeds">
         <h2 id="seeds">Same seed, same model</h2>
-        <p>On one machine and one release, the same data, settings and <code>random_state</code> give the same model, bit for bit. Another processor can differ in the last digits. <code>random_state</code> is 42 unless you set it, so a run repeats without any setup.</p>
+        <p>On one machine and one release, the same data, settings and <code>random_state</code> give the same model, bit for bit. Another processor can differ in the last digits. <code>random_state</code> is 42 unless you set it. The <code>XGB*</code>, <code>LGBM*</code> and <code>CatBoost*</code> types keep their libraries' seeds, which are fixed too. So a run repeats without any setup.</p>
       </section>
 
       <section class="doc-section" aria-labelledby="python-versions">

@@ -21,7 +21,7 @@ cargo bench -- --baseline main                      # compare with the saved bas
 benches/profile.sh metadata '^stats/numeric/exam_score$' 5   # perf stat + flamegraph + heaptrack for one bench
 uv venv -p 3.14 .venv && uv pip install -p .venv -r bench-python/requirements.txt   # the Python side, once (gitignored)
 source .venv/bin/activate                           # before every python3 command below, and before cargo test (python_loads_the_files_and_predicts_the_same runs python3 from PATH and skips without these libraries)
-python3 bench-python/doc_python.py                 # runs the ```python twin of every doc example (200 of 200 on 2026-12-02)
+python3 bench-python/doc_python.py                 # runs the ```python twin of every doc example (223 of 223 on 2026-12-24)
 python3 bench-python/linear.py                     # scikit-learn's side of benches/models.rs (linear, logistic), 1 thread and all cores, median of 7
 analysis/2026-11-14/model-bench/run.sh             # benches/models.rs on all cores and on one core, then linear.py, each after the CPU cools
 python3 bench-python/trees.py                      # scikit-learn's side of the `tree` group of benches/models.rs, same matrices and settings, prints each tree's size

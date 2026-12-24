@@ -140,7 +140,7 @@ println!("R² {:.4}, {} leaves", tree.score(&amp;test, "exam_score"), tree.get_n
 
 tree = DecisionTreeRegressor(max_depth=6, random_state=42).fit(X_train, y_train)
 print(f"R² {tree.score(X_test, y_test):.4f}, {tree.get_n_leaves()} leaves")</code></pre><ul><li>Each feature is cut into at most 255 buckets once; a node sums its rows per bucket (a histogram) and its children get theirs by subtraction.</li>
-<li>Where every feature has 255 values or fewer, the tree is scikit-learn's node for node.</li></ul>
+<li>Where every feature has 255 values or fewer and no two splits tie, the tree is scikit-learn's node for node.</li></ul>
   </div></div>
   <div role="tabpanel" id="decision-tree-nerdy" aria-labelledby="decision-tree-nerdy-tab" hidden="until-found"><div class="tabpanel-body">
 <pre><code class="rust">let mut tree = DecisionTreeClassifier::new()

@@ -2,7 +2,7 @@
 
 A Rust library for tabular machine learning, with the names you know from pandas, scikit-learn and seaborn. Tables run on [Polars](https://docs.pola.rs/). The same code works in a `.rs` program and in a Jupyter notebook through the [evcxr](https://github.com/evcxr/evcxr) kernel.
 
-It covers a whole workflow: load a CSV, look at it, clean it, draw charts, preprocess, split, train linear models, trees, forests, boosters and rankers, score them, and compare every run in a training journal. A trained model can go back to Python as the scikit-learn, XGBoost, LightGBM or CatBoost object it stands for.
+It covers a whole workflow: load a CSV, look at it, clean it, draw charts, preprocess, split, train linear models, trees, forests, boosters and rankers, score them, and compare every run in a training journal. Trained models can go back to Python as the scikit-learn, XGBoost, LightGBM or CatBoost objects they stand for.
 
 ## Install
 
@@ -61,7 +61,7 @@ fn main() {
 - The stats go into a `metadata/` folder next to the CSV, with the size and modification time of the file. The next `read_csv` of an unchanged file loads them and does not compute them again.
 - The `metadata/` folder is trusted like code: its files set what scalers, imputers and models learn. For a data folder that came from someone else with its `metadata/` folder, call `set_cache(false)` first (or set `RUSMLAI_CACHE=off`). rusmlai then reads and writes nothing next to your data.
 - `select` and `drop` share the stats of the original dataset. They do not copy or compute them again.
-- Chart results get the same cache. The aggregated numbers of each chart are stored per CSV, so drawing it again computes nothing, also after a restart.
+- Charts that sum up the rows (bar, count, hist, kde, box, heatmap, corrplot, missing_matrix) keep their numbers per CSV too, so drawing one again does not read the rows, also after a restart.
 - Cleaning and reshaping use pandas' names: `dropna`, `fillna`, `astype`, `query`, `assign`, `merge`, `concat`, `groupby`, `pivot_table`, `melt`, `get_dummies`, `sort_values`, `value_counts`, `corr`, `rank` and more. `to_csv` writes the table and its stats.
 - Tables print as text in a terminal and as HTML tables in a Jupyter notebook.
 
@@ -131,8 +131,8 @@ fn main() {
   | Baseline | `DummyRegressor` |
 
   `*` stands for both `Classifier` and `Regressor`.
-- How close they are to Python: the linear models and naive Bayes give scikit-learn's numbers. A decision tree is scikit-learn's tree when each feature has at most 255 distinct values (more values go into 255 buckets, and `max_bins` raises that; on a small table it can matter). A forest draws its own random rows, so its scores agree with scikit-learn's as two of scikit-learn's own seeds agree. The boosters follow the split rules of the library they are named after, and the tests compare them with it on fixed data.
-- Trees take missing values as they are, and the boosters take text columns with no encoding. The boosters also take an eval set (`fit_eval_set`), and XGB and LGBM take `early_stopping_rounds`, which stop where XGBoost and LightGBM stop (`LGBMRanker` as with `eval_at=[5]`).
+- How close they are to Python: the linear models and naive Bayes give scikit-learn's numbers. A decision tree is scikit-learn's tree when each feature has at most 255 distinct values and no two splits tie (scikit-learn breaks a tie at random, rusmlai takes the first feature). More values go into 255 buckets, and `max_bins` raises that; on a small table it can matter. A forest draws its own random rows, so its scores agree with scikit-learn's as two of scikit-learn's own seeds agree. The boosters follow the split rules of the library they are named after, and the tests compare them with it on fixed data.
+- Trees take missing values as they are, and the boosters take text columns with no encoding. `HistGradientBoosting*`, `XGB*` and `LGBM*` also take an eval set (`fit_eval_set`), and XGB and LGBM take `early_stopping_rounds`, which stop where XGBoost and LightGBM stop (`LGBMRanker` as with `eval_at=[5]`).
 - A ranker learns the order of rows inside a group, such as the results of one search. `XGBRanker::new("query")` names the column that says which rows belong together, and `ndcg_score` scores the order. Hold out whole groups with `GroupKFold::new("query")`.
 - Metrics with scikit-learn's names: `r2_score`, `mean_squared_error`, `accuracy_score`, `balanced_accuracy_score`, `precision_score`, `recall_score`, `f1_score`, `classification_report`, `log_loss`, `roc_auc_score`, `ndcg_score`, `confusion_matrix` and more.
 - Model selection: `GridSearchCV` and `RandomizedSearchCV` (scikit-learn's folds, one scorer or several, `cv_results_`, `best_params_`, nested names such as `estimator__max_depth`), `cross_val_score`, `cross_val_predict`, `learning_curve` and `validation_curve`, with `KFold`, `StratifiedKFold`, `GroupKFold`, `ShuffleSplit`, `TimeSeriesSplit` and `RepeatedKFold`, which give scikit-learn's rows for the same seed. The fits run in parallel, and the candidates of a fold share its bins.
@@ -169,7 +169,7 @@ rusmlai is not faster everywhere: its LightGBM fit is slower here, and on one co
 
 ## Conventions
 
-- Function and parameter names follow Python: `read_csv`, `head`, `describe`, `fit`, `predict`, `n_jobs`, `max_depth`. Defaults follow scikit-learn, so you can compare results directly.
+- Function and parameter names follow Python: `read_csv`, `head`, `describe`, `fit`, `predict`, `n_jobs`, `max_depth`. Defaults follow scikit-learn, so you can compare results directly, except `random_state`, which is 42 so that a run repeats. `XGB*`, `LGBM*` and `CatBoost*` keep their library's defaults.
 - Each fallible method has a `try_*` form that returns a `Result`. The short form (`read_csv`, `select`) panics with a readable message that points at your line of code. In a notebook, this shows as a failed cell, like a Python exception, and the kernel keeps its variables.
 - An empty `&str` means "not used", for example `hue = ""` in a chart.
 

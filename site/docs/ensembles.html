@@ -902,14 +902,12 @@ print(f"accuracy {model.score(test_raw, yr_test):.4f}")</code></pre>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>n_<wbr>features_<wbr>in_<wbr></code></dt><dd>How many features <code>fit</code> saw.</dd></div>
-<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took: all of them, or fewer with early stopping.</dd></div>
-<div><dt><code>train_<wbr>score_<wbr></code></dt><dd>With early stopping: minus the loss of the training rows before the first round and after each one, like scikit-learn’s.</dd></div>
-<div><dt><code>validation_<wbr>score_<wbr></code></dt><dd>The same for the rows held out.</dd></div>
+<div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The rounds <code>fit</code> took.</dd></div>
 <div><dt><code>feature_<wbr>importances_<wbr></code></dt><dd>Each feature’s importance, as the model’s library computes it by default: XGBoost’s mean gain of the feature’s splits, as shares that sum to 1; LightGBM’s number of its splits; CatBoost’s PredictionValuesChange, which sums to 100. scikit-learn’s histogram boosting has none: rusmlai’s is the mean over the trees of the share of the loss each feature’s splits took off, summing to 1.</dd></div>
 <div><dt><code>estimators_<wbr></code></dt><dd>The trees: one per round, or one per class and round, round after round.</dd></div>
 <div><dt><code>is_<wbr>categorical_<wbr></code></dt><dd>Whether each feature is categorical.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted: the order of <code>predict_proba</code>’s columns.</dd></div>
-<div><dt><code>learning_<wbr>rate_<wbr></code></dt><dd>The learning rate of the fit: the one set, or CatBoost’s choice for the rows and rounds <code>fit</code> saw. 0 before <code>fit</code>.</dd></div>
+<div><dt><code>learning_<wbr>rate_<wbr>()</code></dt><dd>The learning rate of the fit: the one set, or CatBoost’s choice for the rows and rounds <code>fit</code> saw. 0 before <code>fit</code>.</dd></div>
 </dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>47.44 s</dd></div><div><dt>catboost</dt><dd>123.45 s</dd></div><div><dt>timed</dt><dd>CatBoostClassifier: fit, 559,751 rows</dd></div></dl>
 <h3 id="constraints">Monotone and interaction constraints</h3>
@@ -1025,10 +1023,10 @@ print(f"accuracy {stack.score(Xc_test, yc_test):.4f}")</code></pre>
 <div><dt><code>passthrough</code></dt><dd><code>true</code> also gives the final model the features themselves. Default <code>false</code>.</dd></div>
 </dl></details>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
-<div><dt><code>estimators_<wbr></code></dt><dd>The models trained on all the rows, in the order they were added; empty before <code>fit</code>.</dd></div>
-<div><dt><code>final_<wbr>estimator_<wbr></code></dt><dd>The final model, trained on the out-of-fold columns; <code>None</code> before <code>fit</code>.</dd></div>
-<div><dt><code>stack_<wbr>method_<wbr></code></dt><dd>The method each model’s columns came from.</dd></div>
-<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>estimators_<wbr>()</code></dt><dd>The models trained on all the rows, in the order they were added; empty before <code>fit</code>.</dd></div>
+<div><dt><code>final_<wbr>estimator_<wbr>()</code></dt><dd>The final model, trained on the out-of-fold columns; <code>None</code> before <code>fit</code>.</dd></div>
+<div><dt><code>stack_<wbr>method_<wbr>()</code></dt><dd>The method each model’s columns came from.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr>()</code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 <div><dt><code>classes_<wbr></code></dt><dd><code>StackingClassifier</code> only. The classes of the target, sorted, learned by <code>fit</code>.</dd></div>
 </dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>15.31 s</dd></div><div><dt>scikit-learn</dt><dd>24.82 s</dd></div><div><dt>timed</dt><dd>StackingClassifier: fit of a logistic regression and histogram boosting stack, 559,751 rows</dd></div></dl>

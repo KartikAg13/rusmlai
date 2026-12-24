@@ -463,9 +463,9 @@ print(f"alpha {model.alpha_}, score {model.best_score_:.4f}, weights {model.coef
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>alpha_<wbr></code></dt><dd>The alpha that scored best, learned by <code>fit</code>.</dd></div>
 <div><dt><code>best_<wbr>score_<wbr></code></dt><dd>Minus the mean squared leave-one-out error at <code>alpha_</code> (higher is better), learned by <code>fit</code>.</dd></div>
-<div><dt><code>coef_<wbr></code></dt><dd>The coefficients of the ridge at <code>alpha_</code>, in the order of <code>feature_names_in_()</code>.</dd></div>
-<div><dt><code>intercept_<wbr></code></dt><dd>The constant term of the ridge at <code>alpha_</code>.</dd></div>
-<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>coef_<wbr>()</code></dt><dd>The coefficients of the ridge at <code>alpha_</code>, in the order of <code>feature_names_in_()</code>.</dd></div>
+<div><dt><code>intercept_<wbr>()</code></dt><dd>The constant term of the ridge at <code>alpha_</code>.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr>()</code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 </dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>94.1 ms</dd></div><div><dt>scikit-learn</dt><dd>463 ms</dd></div><div><dt>timed</dt><dd>fit, 504,000 rows</dd></div></dl>
 <h3 id="logistic-regression"><code>LogisticRegression</code></h3>
@@ -568,10 +568,10 @@ print(f"C {model.C_[0]} of {model.Cs_}")</code></pre>
 <details class="settings"><summary>What <code>fit</code> learns</summary><dl>
 <div><dt><code>scores_<wbr></code></dt><dd>The score of each fold (rows) at each <code>C</code> (columns).</dd></div>
 <div><dt><code>n_<wbr>iter_<wbr></code></dt><dd>The Newton steps of each fold at each <code>C</code>.</dd></div>
-<div><dt><code>classes_<wbr></code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
-<div><dt><code>coef_<wbr></code></dt><dd>The coefficients of the final model (<code>LogisticRegression::coef_</code>).</dd></div>
-<div><dt><code>intercept_<wbr></code></dt><dd>The constant terms of the final model.</dd></div>
-<div><dt><code>feature_<wbr>names_<wbr>in_<wbr></code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
+<div><dt><code>classes_<wbr>()</code></dt><dd>The classes <code>fit</code> saw, sorted.</dd></div>
+<div><dt><code>coef_<wbr>()</code></dt><dd>The coefficients of the final model (<code>LogisticRegression::coef_</code>).</dd></div>
+<div><dt><code>intercept_<wbr>()</code></dt><dd>The constant terms of the final model.</dd></div>
+<div><dt><code>feature_<wbr>names_<wbr>in_<wbr>()</code></dt><dd>The feature columns <code>fit</code> saw.</dd></div>
 </dl></details>
 <dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>14.50 s</dd></div><div><dt>scikit-learn</dt><dd>15.40 s</dd></div><div><dt>timed</dt><dd>fit, 559,751 rows</dd></div></dl>
 <h3 id="ridge-classifier"><code>RidgeClassifier</code></h3>

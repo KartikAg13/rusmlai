@@ -257,10 +257,10 @@ PredictionErrorDisplay::from_estimator(&amp;xgb, &amp;test, "exam_score", "resid
     .title("XGBRegressor residuals");
 
 // Binary or multiclass classification diagnostics
-ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test, "passed", "true");
-RocCurveDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
-PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test, "passed", "");
-CalibrationDisplay::from_estimator(&amp;clf, &amp;test, "passed", 5, "uniform", "");</code></pre>
+ConfusionMatrixDisplay::from_estimator(&amp;clf, &amp;test_c, "passed", "true");
+RocCurveDisplay::from_estimator(&amp;clf, &amp;test_c, "passed", "");
+PrecisionRecallDisplay::from_estimator(&amp;clf, &amp;test_c, "passed", "");
+CalibrationDisplay::from_estimator(&amp;clf, &amp;test_c, "passed", 5, "uniform", "");</code></pre>
 <pre class="py"><code class="python">from sklearn.calibration import CalibrationDisplay
 from sklearn.metrics import (ConfusionMatrixDisplay, PrecisionRecallDisplay,
                              PredictionErrorDisplay, RocCurveDisplay)
@@ -270,10 +270,10 @@ PredictionErrorDisplay.from_estimator(xgb, X_test, y_test, kind="residual_vs_pre
     .ax_.set_title("XGBRegressor residuals")
 
 # Binary or multiclass classification diagnostics
-ConfusionMatrixDisplay.from_estimator(clf, X_test, y_test, normalize="true")
-RocCurveDisplay.from_estimator(clf, X_test, y_test)
-PrecisionRecallDisplay.from_estimator(clf, X_test, y_test)
-CalibrationDisplay.from_estimator(clf, X_test, y_test, n_bins=5, strategy="uniform")</code></pre>
+ConfusionMatrixDisplay.from_estimator(clf, Xc_test, yc_test, normalize="true")
+RocCurveDisplay.from_estimator(clf, Xc_test, yc_test)
+PrecisionRecallDisplay.from_estimator(clf, Xc_test, yc_test)
+CalibrationDisplay.from_estimator(clf, Xc_test, yc_test, n_bins=5, strategy="uniform")</code></pre>
 </section>
 
 <section class="doc-section" aria-labelledby="journal">

@@ -442,7 +442,7 @@ print(f"{sizes} rows: test {test_scores}")</code></pre>
 <h3 id="grid-search-cv"><code>GridSearchCV</code></h3>
 <p class="item-lede">Tries every combination of the settings you list, scores each by cross-validation, then refits the best on all rows. Python: <code>sklearn.model_selection.GridSearchCV</code>.</p>
 <ol class="flow">
-<li>Every combination times every fold is one task on the thread pool. Combinations that differ only in <code>n_estimators</code> (or <code>max_iter</code>, <code>alpha</code>) share one training per fold, with the same scores.</li>
+<li>Every combination times every fold is one task on the thread pool. Where the scores stay the same, combinations that differ only in <code>n_estimators</code> (or <code>max_iter</code>, <code>alpha</code>) share one training per fold.</li>
 <li>Each task trains a copy and scores its fold with <code>scoring</code>.</li>
 <li>The best mean score wins; <code>refit(true)</code>, the default, trains it on all rows through the model cache.</li>
 </ol>
