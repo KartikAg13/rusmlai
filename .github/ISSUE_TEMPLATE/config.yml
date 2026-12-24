@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/KartikAg13/rusmlai/discussions
+    about: Ask how to do something, or float an idea, in Discussions.
+  - name: Guide
+    url: https://kartikag13.github.io/rusmlai/
+    about: Read the guide first; it covers most of the API.

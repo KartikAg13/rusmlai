@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest something rusmlai should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The task or workflow, not only the API you want.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: The function, model or option you have in mind. Name the Python equivalent if there is one (scikit-learn, pandas, seaborn...).
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How you do it today
+      description: Any workaround, or why it isn't possible now.
