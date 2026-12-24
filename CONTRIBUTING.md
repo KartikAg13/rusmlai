@@ -60,6 +60,8 @@ The prelude exports every public name, so users never see this layout. Find a ty
 
 ## Before you open a pull request
 
+Branch from `develop` and open the pull request against it. `main` holds the releases.
+
 1. `cargo clippy --all-targets` shows no warnings.
 2. `cargo test` passes.
 3. A new public item has docs: what it does, an example, and its Python twin.
