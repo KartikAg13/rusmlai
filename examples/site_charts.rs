@@ -340,7 +340,10 @@ fn main() {
     save("countplot-simple", countplot_simple(&ds));
     save("countplot-full", countplot_full(&ds));
     // Getting started shows this one
-    save("students-per-course", ds.countplot("course", "").title("Students per course"));
+    save(
+        "students-per-course",
+        ds.countplot("course", "").title("Students per course"),
+    );
     save("bar-simple", bar_simple(&ds));
     save("bar-full", bar_full(&ds));
     save("pie-simple", pie_simple(&ds));
