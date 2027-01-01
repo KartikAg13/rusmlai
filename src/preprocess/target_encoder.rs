@@ -805,7 +805,7 @@ mod tests {
 
     use super::*;
 
-    /// The rows of `analysis/2026-11-18/new-features/target-encoder-parity.py`.
+    /// The rows of `tests/parity/target_encoder_parity.py`.
     fn rows() -> Dataset {
         let n: usize = 300;
         let city: Vec<Option<String>> = (0..n)
@@ -999,7 +999,7 @@ mod tests {
         );
     }
 
-    /// Against `analysis/2026-11-20/target-pipeline/parity.py`: the coefficients come from the
+    /// Against `tests/parity/target_pipeline_parity.py`: the coefficients come from the
     /// cross-fitted encodings of the training rows, the predictions of new rows from `fit`'s.
     #[test]
     fn a_pipeline_passes_the_target_and_matches_scikit_learn() {

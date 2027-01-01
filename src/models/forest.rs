@@ -1331,7 +1331,7 @@ mod tests {
     }
 
     /// scikit-learn 1.9's range over 20 seeds on this split
-    /// (analysis/2026-11-18/new-features/extra-trees-parity.py): the test score and the mean
+    /// (tests/parity/extra_trees_parity.py): the test score and the mean
     /// node count of 50 trees.
     #[test]
     fn extra_trees_score_and_grow_like_scikit_learn() {

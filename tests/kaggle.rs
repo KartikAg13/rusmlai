@@ -13,7 +13,7 @@ fn needs(files: &[&PathBuf]) {
     for file in files {
         assert!(
             file.is_file(),
-            "{} is missing (see analysis/2026-11-18/download-s6.sh)",
+            "{} is missing (see tests/download-s6.sh)",
             file.display()
         );
     }
@@ -64,7 +64,7 @@ fn kaggle_s6e1_reads_and_draws() {
     );
 }
 
-/// The same split, preprocessing and models as `analysis/2026-11-11/linear-bench/parity.py`,
+/// The same split, preprocessing and models as `tests/parity/linear_parity.py`,
 /// which gave these scikit-learn 1.9.1 values: (r2, mse, rmse, mae, intercept).
 const SKLEARN: [(&str, [f64; 5]); 2] = [
     (
@@ -151,7 +151,7 @@ fn linear_models_match_scikit_learn_on_s6e1() {
 }
 
 /// scikit-learn 1.9.1 `LogisticRegression(solver="newton-cholesky")` on the same split and
-/// preprocessing (`analysis/2026-11-14/logistic-parity.py`): test accuracy, test log loss,
+/// preprocessing (`tests/parity/logistic_parity.py`): test accuracy, test log loss,
 /// the intercept and the Newton steps. Its default L-BFGS stops at a different point of the
 /// same flat optimum (intercept -0.2258, log loss 0.276158887682), so Newton is the reference.
 #[test]
@@ -211,7 +211,7 @@ fn logistic_regression_matches_scikit_learn_on_s6e2() {
 }
 
 /// scikit-learn 1.9.1 trees on the same fixed splits
-/// (`analysis/2026-11-16/tree-bench/kaggle-parity.py`, three seeds each).
+/// (`tests/parity/kaggle_tree_parity.py`, three seeds each).
 ///
 /// S6E2's features have at most 150 distinct values, so the buckets are exact and a tree
 /// without ties is scikit-learn's: depth 8 agrees in every digit. Deeper trees have ties,
@@ -344,7 +344,7 @@ fn trees_match_scikit_learn_on_the_kaggle_files() {
 }
 
 /// scikit-learn 1.9.1 forests and bags on the same fixed splits
-/// (`analysis/2026-11-16/tree-bench/forest-parity.py`, three seeds each, in the comments).
+/// (`tests/parity/kaggle_forest_parity.py`, three seeds each, in the comments).
 /// A forest draws its rows and features at random, so no two fits grow the same trees: the
 /// scores must be as close to scikit-learn's as its own seeds are to each other.
 #[test]
@@ -530,7 +530,7 @@ fn forests_score_like_scikit_learn_on_the_kaggle_files() {
 }
 
 /// scikit-learn 1.9.1 histogram boosting, AdaBoost and a grid search on the same fixed splits
-/// (`analysis/2026-11-17/boosting/kaggle-parity.py`, its numbers in the comments).
+/// (`tests/parity/kaggle_boosting_parity.py`, its numbers in the comments).
 ///
 /// Boosting's first rounds have exact ties between splits on classes (every row of a class
 /// has the same gradient), which scikit-learn breaks by rounding and rusmlai by the first
@@ -720,7 +720,7 @@ fn class_weights_score_like_scikit_learn_on_the_kaggle_file() {
         eprintln!("s6e2 tree leaf 5 {weight}: nodes {nodes}");
         near("tree nodes", nodes, want, 0.005 * want);
     }
-    // analysis/2026-11-17/boosting/balanced-parity.py, seeds 0 to 2: (test accuracy, log loss,
+    // tests/parity/kaggle_balanced_parity.py, seeds 0 to 2: (test accuracy, log loss,
     // recall of Presence). No weights: 0.88342 to 0.88406, 0.2939 to 0.2975, 0.8632 to 0.8638;
     // balanced: 0.88316 to 0.88354, 0.2959 to 0.2983, 0.8790 to 0.8798; balanced_subsample:
     // 0.88352 to 0.88384, 0.2943 to 0.2979, 0.8769 to 0.8777. The weights move the recall

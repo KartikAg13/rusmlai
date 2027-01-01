@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(got("inverted_cdf"), [1.0, 1.0, 2.0, 3.0, 4.0, 10.0]);
         assert_eq!(got("linear"), [1.0, 1.8, 2.6, 3.4, 5.200000000000001, 10.0]);
     }
-    /// The rows of `analysis/2026-11-18/new-features/binning-parity.py`: skewed, with ties.
+    /// The rows of `tests/parity/binning_parity.py`: skewed, with ties.
     fn rows() -> Dataset {
         let n: usize = 3000;
         let a: Vec<f64> = (0..n)

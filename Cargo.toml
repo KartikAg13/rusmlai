@@ -19,7 +19,18 @@ keywords = [
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches, the examples (made to run
 # from a clone) and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/", "CLAUDE.md"]
+exclude = [
+    "site/",
+    "bench-python/",
+    "benches/",
+    "tests/parity/",
+    "tests/download-s6.sh",
+    "examples/",
+    ".cargo/",
+    ".claude/",
+    ".github/",
+    "CLAUDE.md",
+]
 
 [dependencies.comfy-table]
 version = "8.0"

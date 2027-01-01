@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
     pub(crate) type Want = (usize, f64, [f64; 4]);
 
     /// (leaves, mean prediction, the first four) against XGBoost's, from
-    /// `analysis/2026-11-17/gbm-params/xgb-parity.py`.
+    /// `tests/parity/xgboost_parity.py`.
     pub(crate) fn assert_like(name: &str, leaves: usize, preds: &[f64], want: Want, eps: f64) {
         let mean: f64 = preds.iter().sum::<f64>() / preds.len() as f64;
         // 0 leaves: the count is not compared.
@@ -1405,7 +1405,7 @@ pub(crate) mod tests {
     }
     /// Trained on rows 0-299 of `data()` and watching rows 300-399: the rounds kept and the
     /// predictions on the watched rows, against XGBoost's, LightGBM's and scikit-learn's
-    /// (`analysis/2026-11-27/eval-set/parity.py`).
+    /// (`tests/parity/eval_set_parity.py`).
     #[test]
     fn eval_set_stops_where_the_libraries_stop() {
         use crate::models::boosting::{

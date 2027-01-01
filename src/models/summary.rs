@@ -731,7 +731,7 @@ mod tests {
     use super::*;
     use crate::models::Model;
 
-    /// Against `analysis/2026-11-20/summary/parity.py` (statsmodels' formulas on numpy and
+    /// Against `tests/parity/summary_parity.py` (statsmodels' formulas on numpy and
     /// scipy).
     #[test]
     fn the_summary_fits_the_rows_it_is_given() {

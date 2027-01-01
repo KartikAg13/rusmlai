@@ -2,7 +2,7 @@
 # Every rusmlai bench against its Python twin, each on one core and on all cores: 8 to 9 hours.
 #
 #   benches/run.sh [SECTION...]             # default: every section, in the order below
-#   BENCH_OUT=FOLDER benches/run.sh         # results in FOLDER (default analysis/bench-DATE); given a
+#   BENCH_OUT=FOLDER benches/run.sh         # results in FOLDER (default benches/results/DATE); given a
 #                                           # folder of a run that stopped, it goes on from there
 #   DRY=1 benches/run.sh                    # prints the steps and runs nothing
 #
@@ -36,7 +36,7 @@ AWAKE=(systemd-inhibit --what=idle:sleep:handle-lid-switch --why="rusmlai benche
 if [ -z "$DRY$INHIBITED" ] && "${AWAKE[@]}" true 2> /dev/null; then # no sleep in the middle
     INHIBITED=1 exec "${AWAKE[@]}" "$PWD/benches/run.sh" "$@"
 fi
-OUT=$(realpath -ms "${BENCH_OUT:-analysis/bench-$(date +%F)}")
+OUT=$(realpath -ms "${BENCH_OUT:-benches/results/$(date +%F)}")
 BIN=$OUT/bin
 CODE=(src benches bench-python examples Cargo.toml Cargo.lock .cargo)
 export PATH="$PWD/.venv/bin:$PATH"

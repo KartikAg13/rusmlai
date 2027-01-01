@@ -2726,7 +2726,7 @@ mod tests {
         assert!(model.coef_.is_empty());
     }
     /// scikit-learn 1.9 on `tree::tests::table()`
-    /// (analysis/2026-11-18/new-features/folds-parity.py).
+    /// (tests/parity/folds_parity.py).
     #[test]
     fn ridge_cv_picks_scikit_learn_s_alpha() {
         let ds: Dataset = crate::models::tree::tests::table().drop(&["class"]);

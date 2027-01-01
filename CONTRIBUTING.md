@@ -70,4 +70,4 @@ Branch from `develop` and open the pull request against it. `main` holds the rel
 
 ## What you won't find
 
-`docs/`, `analysis/` and the Kaggle files in `tests/fixtures/` are local to the maintainer and not in git. Tests that need the Kaggle files are `#[ignore]`d, so `cargo test` runs without them.
+`docs/`, `video/`, `benches/results/` and the Kaggle files in `tests/fixtures/` are local to the maintainer and not in git. Tests that need the Kaggle files are `#[ignore]`d, so `cargo test` runs without them.

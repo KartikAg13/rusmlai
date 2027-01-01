@@ -355,7 +355,7 @@ mod tests {
         steps,
     };
 
-    /// `table()` of analysis/2026-12-23/ranking/parity.py: 240 rows in 35 queries of 1 to 13 rows,
+    /// `table()` of tests/parity/ranking_parity.py: 240 rows in 35 queries of 1 to 13 rows,
     /// one of equal labels, one of zeros. Every number of these tests comes from that script.
     pub(crate) fn queries() -> Dataset {
         let i: Vec<i64> = (0..240).collect();

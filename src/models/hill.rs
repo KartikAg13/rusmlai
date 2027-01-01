@@ -622,7 +622,7 @@ mod tests {
     }
 
     /// 300 rows and four "models" of a 0/1 target: the formulas of
-    /// `analysis/2026-11-20/hill/parity.py`.
+    /// `tests/parity/hill_parity.py`.
     pub(crate) fn models(n: usize) -> Dataset {
         let i = |r: usize| r as f64;
         let y: Vec<i64> = (0..n)
@@ -705,7 +705,7 @@ mod tests {
         );
     }
 
-    /// Against Deotte's loop in numpy, from `analysis/2026-11-20/hill/parity.py`.
+    /// Against Deotte's loop in numpy, from `tests/parity/hill_parity.py`.
     #[test]
     fn the_blend_matches_the_notebooks_loop() {
         let ds: Dataset = models(300);

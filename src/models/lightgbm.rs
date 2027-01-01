@@ -1234,7 +1234,7 @@ mod tests {
             .collect()
     }
 
-    /// Against LightGBM's, from `analysis/2026-11-17/gbm-params/lgbm-parity.py`.
+    /// Against LightGBM's, from `tests/parity/lightgbm_parity.py`.
     #[test]
     fn regressors_match_lightgbm() {
         let ds: Dataset = data();
@@ -1819,7 +1819,7 @@ mod tests {
     }
 
     /// `boosting_type("rf")`: LightGBM's own bags, every tree on the gradients of the start and
-    /// the mean of the trees (`analysis/2026-12-22/new-features/rf_parity.py`).
+    /// the mean of the trees (`tests/parity/rf_parity.py`).
     #[test]
     fn the_forest_matches_lightgbm() {
         let (ds, big): (Dataset, Dataset) = (data(), with_targets(&table_of(3000)));

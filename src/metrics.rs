@@ -2406,7 +2406,7 @@ mod tests {
         );
     }
 
-    /// scikit-learn 1.9.1 on tied scores (analysis/2026-11-21/model-charts: the values printed
+    /// scikit-learn 1.9.1 on tied scores (tests/parity/model_charts_parity.py: the values printed
     /// by `precision_recall_curve`, `average_precision_score`, `calibration_curve` and
     /// `confusion_matrix` on the same inputs).
     #[test]
@@ -2543,7 +2543,7 @@ mod tests {
             -(1.0 - f64::EPSILON).ln()
         );
     }
-    /// The same rows as `analysis/2026-11-18/new-features/metrics-parity.py`: scores with
+    /// The same rows as `tests/parity/metrics_parity.py`: scores with
     /// ties, and a class in `y_pred` that is not in `y_true`.
     #[test]
     fn roc_and_balanced_accuracy_match_scikit_learn() {
