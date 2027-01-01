@@ -99,6 +99,8 @@ impl From<f64> for ErrorScore {
     }
 }
 
+// `FromStr` would be the idiomatic trait, but `TryFrom<&str>` is public since 1.0.0.
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for ErrorScore {
     type Error = ModelError;
 

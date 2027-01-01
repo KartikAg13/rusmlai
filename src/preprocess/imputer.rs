@@ -548,6 +548,73 @@ fn mode(dataset: &Dataset, column: &str) -> Result<Expr, PreprocessError> {
     }))
 }
 
+/// A number `missing_values`, compared with a column in the column's own type.
+#[derive(Clone, Copy)]
+enum Marker {
+    Whole(i128),
+    Float(f64),
+}
+
+impl Marker {
+    fn of(value: &AnyValue) -> Option<Self> {
+        Some(match value {
+            AnyValue::Float64(f) => Self::Float(*f),
+            AnyValue::Float32(f) => Self::Float(f64::from(*f)),
+            other if other.dtype().is_integer() => Self::Whole(other.extract::<i128>()?),
+            _ => return None,
+        })
+    }
+
+    /// Which values of `c` are the marker; a null is not.
+    fn matches(self, c: &Column) -> PolarsResult<Vec<bool>> {
+        let dtype: &DataType = c.dtype();
+        Ok(if dtype.is_integer() {
+            let whole: Option<i128> = match self {
+                Self::Whole(i) => Some(i),
+                // Exactly that integer, or none: 2^63 is past i64 and below u64::MAX.
+                Self::Float(f) if f.fract() == 0.0 && f.abs() < 2f64.powi(127) => Some(f as i128),
+                Self::Float(_) => None,
+            };
+            let unsigned: bool = dtype.is_unsigned_integer();
+            let values: Column = c.cast(if unsigned {
+                &DataType::UInt64
+            } else {
+                &DataType::Int64
+            })?;
+            match unsigned {
+                true => values
+                    .u64()?
+                    .iter()
+                    .map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole))
+                    .collect(),
+                false => values
+                    .i64()?
+                    .iter()
+                    .map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole))
+                    .collect(),
+            }
+        } else if *dtype == DataType::Float32 {
+            let marker: f32 = match self {
+                Self::Whole(i) => i as f32,
+                Self::Float(f) => f as f32,
+            };
+            c.f32()?.iter().map(|v| v == Some(marker)).collect()
+        } else if dtype.is_float() {
+            let marker: f64 = match self {
+                Self::Whole(i) => i as f64,
+                Self::Float(f) => f,
+            };
+            c.cast(&DataType::Float64)?
+                .f64()?
+                .iter()
+                .map(|v| v == Some(marker))
+                .collect()
+        } else {
+            vec![false; c.len()]
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -937,72 +1004,5 @@ mod tests {
             floats(&out, "count"),
             [Some(2.0), Some(2.0), Some(1.0), Some(2.0)]
         );
-    }
-}
-
-/// A number `missing_values`, compared with a column in the column's own type.
-#[derive(Clone, Copy)]
-enum Marker {
-    Whole(i128),
-    Float(f64),
-}
-
-impl Marker {
-    fn of(value: &AnyValue) -> Option<Self> {
-        Some(match value {
-            AnyValue::Float64(f) => Self::Float(*f),
-            AnyValue::Float32(f) => Self::Float(f64::from(*f)),
-            other if other.dtype().is_integer() => Self::Whole(other.extract::<i128>()?),
-            _ => return None,
-        })
-    }
-
-    /// Which values of `c` are the marker; a null is not.
-    fn matches(self, c: &Column) -> PolarsResult<Vec<bool>> {
-        let dtype: &DataType = c.dtype();
-        Ok(if dtype.is_integer() {
-            let whole: Option<i128> = match self {
-                Self::Whole(i) => Some(i),
-                // Exactly that integer, or none: 2^63 is past i64 and below u64::MAX.
-                Self::Float(f) if f.fract() == 0.0 && f.abs() < 2f64.powi(127) => Some(f as i128),
-                Self::Float(_) => None,
-            };
-            let unsigned: bool = dtype.is_unsigned_integer();
-            let values: Column = c.cast(if unsigned {
-                &DataType::UInt64
-            } else {
-                &DataType::Int64
-            })?;
-            match unsigned {
-                true => values
-                    .u64()?
-                    .iter()
-                    .map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole))
-                    .collect(),
-                false => values
-                    .i64()?
-                    .iter()
-                    .map(|v| v.is_some_and(|v| Some(i128::from(v)) == whole))
-                    .collect(),
-            }
-        } else if *dtype == DataType::Float32 {
-            let marker: f32 = match self {
-                Self::Whole(i) => i as f32,
-                Self::Float(f) => f as f32,
-            };
-            c.f32()?.iter().map(|v| v == Some(marker)).collect()
-        } else if dtype.is_float() {
-            let marker: f64 = match self {
-                Self::Whole(i) => i as f64,
-                Self::Float(f) => f,
-            };
-            c.cast(&DataType::Float64)?
-                .f64()?
-                .iter()
-                .map(|v| v == Some(marker))
-                .collect()
-        } else {
-            vec![false; c.len()]
-        })
     }
 }
