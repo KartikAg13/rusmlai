@@ -11,8 +11,9 @@ do. A write goes to a temporary file renamed over the target, as rusmlai's `to_c
 cases compute what rusmlai computes (a number column's describe, variance and, for integers, its
 distinct count; a text column's counts, mode and entropy). `csv_parse` is the parse alone. `information_gain` is scikit-learn's `mutual_info_score` per column, numbers in 256
 equal bins as rusmlai's. The stats cache, the DTOs and column roles have no pandas counterpart
-and are not timed here. pandas runs on one
-thread, so its one column serves both of rusmlai's.
+and are not timed here. Some of pandas' reads
+use several threads (`read_csv` of a large file, in 3.1.1), so run.sh runs this file pinned to one
+core and again on all.
 """
 
 import io
