@@ -1,4 +1,4 @@
-//! `CatBoostRegressor` / `CatBoostClassifier` against `bench-python/catboosting.py` (CatBoost
+//! `CatBoostRegressor` / `CatBoostClassifier` against `benches/python/catboosting.py` (CatBoost
 //! 1.2 on the same rows and settings): 200 rounds of depth 6, every other setting CatBoost's
 //! default (MVS or Bayesian bootstrap, noise on the scores, text columns as categories). S6E1
 //! (630,000 rows, 4 numbers, 7 text columns, a number target) and S6E2 (630,000 rows, 13

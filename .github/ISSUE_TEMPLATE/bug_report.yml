@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in rusmlai gives a wrong result, panics or doesn't build.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Questions go to Discussions; this form is for bugs.
+  - type: input
+    id: version
+    attributes:
+      label: rusmlai version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS and Rust version
+      description: Output of `rustc --version` and your OS.
+      placeholder: "Fedora 45, rustc 1.100.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest code that shows it
+      description: A short example we can run. Include a tiny CSV if the data matters.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or output
+      render: text
+  - type: textarea
+    id: python
+    attributes:
+      label: Python comparison (optional)
+      description: If scikit-learn, pandas or a booster gives a different result, paste that code and output.

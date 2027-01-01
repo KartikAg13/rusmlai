@@ -23,7 +23,8 @@ target
 /tests/fixtures/*
 !/tests/fixtures/data/
 /tests/fixtures/data/metadata/
-analysis/
+/video/
+/benches/results/
 /docs/
 notebooks/
 AGENTS.md

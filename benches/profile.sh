@@ -4,12 +4,12 @@
 #   benches/profile.sh <bench-target> <filter> [seconds]
 #   benches/profile.sh metadata 'stats/categorical/course' 5
 #
-# Outputs go to analysis/<date>/{perf,flamegraph,heaptrack}/<target>-<filter>.*
+# Outputs go to benches/results/<date>/{perf,flamegraph,heaptrack}/<target>-<filter>.*
 # Needs: perf, flamegraph (cargo install flamegraph), heaptrack, jq.
 set -euo pipefail
 
 target=$1 filter=$2 secs=${3:-5}
-out="analysis/$(date +%F)"
+out="benches/results/$(date +%F)"
 name="$target-$(tr -d '^$' <<<"${filter//\//_}")"
 mkdir -p "$out"/{perf,flamegraph,heaptrack}
 

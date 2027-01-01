@@ -1155,7 +1155,7 @@ mod tests {
         );
     }
 
-    /// scikit-learn 1.9.1: analysis/2026-12-22/new-features/bayes_parity.py.
+    /// scikit-learn 1.9.1: tests/parity/bayes_parity.py.
     #[test]
     fn gaussian_nb_is_scikit_learn_s() {
         let ds: Dataset = numbers();

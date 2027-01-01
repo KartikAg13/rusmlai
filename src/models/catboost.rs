@@ -1211,7 +1211,7 @@ fn boost_on(bins: &Bins, loss: &Loss, p: &Plan, s: &Symmetric, weights: Option<&
 
 /// CatBoost's automatic learning rate for `rows` rows and `iterations` rounds: exp(a ln rows +
 /// b ln iterations + c), at most 0.5, rounded to 6 digits as CatBoost rounds it. The constants
-/// were fitted to CatBoost 1.2's choices (`analysis/2026-11-20/catboost/lr.py`), which they
+/// were fitted to CatBoost 1.2's choices (`tests/parity/catboost_lr_parity.py`), which they
 /// reproduce on every probe.
 fn auto_learning_rate(loss: &str, rows: usize, iterations: usize) -> f64 {
     let (a, b, c): (f64, f64, f64) = match loss {
@@ -2049,7 +2049,7 @@ mod tests {
         )
     }
 
-    /// Against CatBoost's, from `analysis/2026-11-20/catboost/parity.py`.
+    /// Against CatBoost's, from `tests/parity/catboost_parity.py`.
     #[test]
     fn regressors_match_catboost() {
         let ds: Dataset = data();

@@ -3139,7 +3139,7 @@ mod tests {
 
     #[test]
     fn the_regressor_matches_scikit_learn() {
-        // scikit-learn 1.9.1 (analysis/2026-11-17/boosting/parity.py).
+        // scikit-learn 1.9.1 (tests/parity/boosting_parity.py).
         let ds: Dataset = table().drop(&["class"]);
         let first: Dataset = Dataset::new(ds.dataframe().slice(0, 4), "");
         let mut model = HistGradientBoostingRegressor::new()
@@ -3363,7 +3363,7 @@ mod tests {
     }
 
     /// `table()` plus `cat`, a text feature of 7 categories with nulls, `y2`, a target that
-    /// depends on `cat`, and `pos`, a target above 0: analysis/2026-11-17/boosting/parity-extras.py.
+    /// depends on `cat`, and `pos`, a target above 0: tests/parity/boosting_extras_parity.py.
     fn wide() -> Dataset {
         let ds: Dataset = table();
         let (a, b, c, y) = (
@@ -3392,7 +3392,7 @@ mod tests {
 
     #[test]
     fn the_losses_match_scikit_learn() {
-        // scikit-learn 1.9.1 (analysis/2026-11-17/boosting/parity-extras.py).
+        // scikit-learn 1.9.1 (tests/parity/boosting_extras_parity.py).
         let ds: Dataset = wide();
         type Case<'a> = (&'a str, Option<f64>, &'a str, usize, f64, [f64; 4]);
         let cases: [Case; 4] = [

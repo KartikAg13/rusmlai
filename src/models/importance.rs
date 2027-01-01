@@ -220,7 +220,7 @@ mod tests {
         Dataset::new(df!("a" => part(7, 11), "b" => part(5, 13), "c" => part(3, 17), "y" => y, "class" => class).unwrap(), "")
     }
 
-    /// scikit-learn 1.9.1: analysis/2026-12-22/new-features/importance_parity.py.
+    /// scikit-learn 1.9.1: tests/parity/importance_parity.py.
     #[test]
     fn importances_are_scikit_learn_s() {
         let ds: Dataset = data().drop(&["class"]);

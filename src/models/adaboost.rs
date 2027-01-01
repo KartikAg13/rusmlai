@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn samme_matches_scikit_learn_on_three_classes_and_two() {
-        // scikit-learn 1.9.1 (analysis/2026-11-17/boosting/parity.py): the same for 10 seeds.
+        // scikit-learn 1.9.1 (tests/parity/boosting_parity.py): the same for 10 seeds.
         // The tree weights are f32 here, so the votes agree to about 1e-6.
         let ds: Dataset = table().drop(&["y"]);
         let model = fitted(AdaBoostClassifier::new().n_estimators(10), &ds, "class");

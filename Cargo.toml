@@ -1,12 +1,13 @@
 [package]
 name = "rusmlai"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 # The compiler the crate is built and tested with.
 rust-version = "1.100"
 description = "Tabular machine learning with pandas, scikit-learn and seaborn names, on Polars"
 license = "Apache-2.0"
 repository = "https://github.com/KartikAg13/rusmlai"
+homepage = "https://kartikag13.github.io/rusmlai/"
 readme = "README.md"
 keywords = [
     "machine-learning",
@@ -16,9 +17,19 @@ keywords = [
     "plotting",
 ]
 categories = ["science", "visualization"]
-# Only what a user builds: the website, the Python twins, the benches, the examples (they need local
-# Kaggle files or `site/`) and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/", "CLAUDE.md"]
+# Only what a user builds: the website, the Python twins, the benches, the examples (made to run
+# from a clone) and the mold config stay here.
+exclude = [
+    "site/",
+    "benches/",
+    "tests/parity/",
+    "tests/download-s6.sh",
+    "examples/",
+    ".cargo/",
+    ".claude/",
+    ".github/",
+    "CLAUDE.md",
+]
 
 [dependencies.comfy-table]
 version = "8.0"
@@ -123,7 +134,7 @@ version = "0.2.2"
 # `read_excel`: .xlsx, .xls, .xlsb and .ods, in pure Rust. `dates` reads date cells as dates;
 # its chrono is already built for Polars.
 [dependencies.calamine]
-version = "0.40.0"
+version = "0.41.0"
 features = ["dates"]
 
 # `Model::save_skops`: a skops file is a zip. calamine already brings this crate.
@@ -168,22 +179,22 @@ debug = false
 [lib]
 bench = false
 
-[profile.dev]
+[profile.dev.package]
 # PNG charts: unoptimized, drawing and encoding take most of a second per chart. Only crates
 # outside Polars' tree, so this never rebuilds Polars.
-package.fdeflate.opt-level = 3
-package.fontdb.opt-level = 3
-package.harfrust.opt-level = 3
-package.kurbo.opt-level = 3
-package.png.opt-level = 3
-package.read-fonts.opt-level = 3
-package.resvg.opt-level = 3
-package.roxmltree.opt-level = 3
-package.skrifa.opt-level = 3
-package.svgtypes.opt-level = 3
-package.tiny-skia.opt-level = 3
-package.tiny-skia-path.opt-level = 3
-package.usvg.opt-level = 3
+fdeflate = { opt-level = 3 }
+fontdb = { opt-level = 3 }
+harfrust = { opt-level = 3 }
+kurbo = { opt-level = 3 }
+png = { opt-level = 3 }
+read-fonts = { opt-level = 3 }
+resvg = { opt-level = 3 }
+roxmltree = { opt-level = 3 }
+skrifa = { opt-level = 3 }
+svgtypes = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+usvg = { opt-level = 3 }
 
 [profile.bench]
 debug = "line-tables-only"
@@ -239,3 +250,25 @@ harness = false
 [[bench]]
 name = "features"
 harness = false
+
+# Programs that live with the benches: whole workflows on the Kaggle files and the two that
+# `benches/run.sh` times. `cargo run --example <name>`, as for the ones in examples/.
+[[example]]
+name = "bench_classification"
+path = "benches/programs/bench_classification.rs"
+
+[[example]]
+name = "bench_regression"
+path = "benches/programs/bench_regression.rs"
+
+[[example]]
+name = "e2e_s6e1"
+path = "benches/programs/e2e/e2e_s6e1.rs"
+
+[[example]]
+name = "e2e_s6e4"
+path = "benches/programs/e2e/e2e_s6e4.rs"
+
+[[example]]
+name = "e2e_s6e12"
+path = "benches/programs/e2e/e2e_s6e12.rs"

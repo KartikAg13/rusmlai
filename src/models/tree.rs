@@ -2635,7 +2635,7 @@ pub(crate) mod tests {
     }
 
     /// 400 rows from whole-number formulas, the same as `table()` in
-    /// `analysis/2026-11-16/tree-bench/parity.py`, which gave every scikit-learn 1.9.1 value
+    /// `tests/parity/tree_parity.py`, which gave every scikit-learn 1.9.1 value
     /// below. Each of those trees is the same for 20 values of `random_state`: no ties.
     pub(crate) fn table() -> Dataset {
         table_of(400)

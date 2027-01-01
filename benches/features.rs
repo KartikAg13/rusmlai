@@ -1,4 +1,4 @@
-//! The features of 2026-12-22 and 23, against `bench-python/features.py` (same rows, settings and
+//! The features of 2026-12-22 and 23, against `benches/python/features.py` (same rows, settings and
 //! calls): rankers and NDCG, dropout, one-sided sampling and constraints in the boosters, SHAP
 //! values, permutation importance, randomized search and the two curves, naive Bayes, PCA, the
 //! samplers, the newer splitters, warm start, skops files and the newer charts. Fits use S6E1's

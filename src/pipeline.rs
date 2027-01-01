@@ -630,7 +630,7 @@ mod tests {
         ));
     }
 
-    /// 200 rows, 22 of them "yes"; analysis/2026-12-22/new-features/sampler_parity.py.
+    /// 200 rows, 22 of them "yes"; tests/parity/sampler_parity.py.
     fn uneven() -> Dataset {
         let i: Vec<i64> = (0..200).collect();
         let class: Vec<&str> = i
