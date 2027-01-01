@@ -179,22 +179,22 @@ debug = false
 [lib]
 bench = false
 
-[profile.dev]
+[profile.dev.package]
 # PNG charts: unoptimized, drawing and encoding take most of a second per chart. Only crates
 # outside Polars' tree, so this never rebuilds Polars.
-package.fdeflate.opt-level = 3
-package.fontdb.opt-level = 3
-package.harfrust.opt-level = 3
-package.kurbo.opt-level = 3
-package.png.opt-level = 3
-package.read-fonts.opt-level = 3
-package.resvg.opt-level = 3
-package.roxmltree.opt-level = 3
-package.skrifa.opt-level = 3
-package.svgtypes.opt-level = 3
-package.tiny-skia.opt-level = 3
-package.tiny-skia-path.opt-level = 3
-package.usvg.opt-level = 3
+fdeflate = { opt-level = 3 }
+fontdb = { opt-level = 3 }
+harfrust = { opt-level = 3 }
+kurbo = { opt-level = 3 }
+png = { opt-level = 3 }
+read-fonts = { opt-level = 3 }
+resvg = { opt-level = 3 }
+roxmltree = { opt-level = 3 }
+skrifa = { opt-level = 3 }
+svgtypes = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+usvg = { opt-level = 3 }
 
 [profile.bench]
 debug = "line-tables-only"
