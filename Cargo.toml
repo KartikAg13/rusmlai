@@ -21,7 +21,6 @@ categories = ["science", "visualization"]
 # from a clone) and the mold config stay here.
 exclude = [
     "site/",
-    "bench-python/",
     "benches/",
     "tests/parity/",
     "tests/download-s6.sh",
@@ -251,3 +250,25 @@ harness = false
 [[bench]]
 name = "features"
 harness = false
+
+# Programs that live with the benches: whole workflows on the Kaggle files and the two that
+# `benches/run.sh` times. `cargo run --example <name>`, as for the ones in examples/.
+[[example]]
+name = "bench_classification"
+path = "benches/programs/bench_classification.rs"
+
+[[example]]
+name = "bench_regression"
+path = "benches/programs/bench_regression.rs"
+
+[[example]]
+name = "e2e_s6e1"
+path = "benches/programs/e2e_s6e1.rs"
+
+[[example]]
+name = "e2e_s6e4"
+path = "benches/programs/e2e_s6e4.rs"
+
+[[example]]
+name = "e2e_s6e12"
+path = "benches/programs/e2e_s6e12.rs"

@@ -8,7 +8,7 @@
 #
 # Sections:
 #   launch           README.md's speed table, and 100 rounds of AdaBoost (1.5 to 2 h)
-#   regression       15 regressors on S6E1              (examples/bench_regression.rs, regression.py)
+#   regression       15 regressors on S6E1              (benches/programs/bench_regression.rs, regression.py)
 #   classification   13 classifiers on S6E12 (two classes) and on S6E4 (three)
 #   data             readers, tables, splits, column stats, transformers, charts, pandas methods
 #   extras           metrics, curves, splitters, encoders, and what coverage.rs and features.rs add
@@ -28,7 +28,7 @@
 #   - The commit, the machine and every version are in state.log.
 #
 # Needs: Linux, Rust, mold, GNU time, 12 GB of disk, and
-#   uv venv -p 3.14 .venv && uv pip install -p .venv -r bench-python/requirements.txt
+#   uv venv -p 3.14 .venv && uv pip install -p .venv -r benches/python/requirements.txt
 # and train.csv + test.csv of Kaggle's Playground Series S6E1, S6E2, S6E4 and S6E12 in
 # tests/fixtures/s6e1/ and so on (Kaggle's rules don't let us share them).
 cd "$(dirname "$0")/.." || exit 1
@@ -38,7 +38,7 @@ if [ -z "$DRY$INHIBITED" ] && "${AWAKE[@]}" true 2> /dev/null; then # no sleep i
 fi
 OUT=$(realpath -ms "${BENCH_OUT:-benches/results/$(date +%F)}")
 BIN=$OUT/bin
-CODE=(src benches bench-python examples Cargo.toml Cargo.lock .cargo)
+CODE=(src benches examples Cargo.toml Cargo.lock .cargo)
 export PATH="$PWD/.venv/bin:$PATH"
 SECTIONS=("$@")
 [ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(launch regression classification data extras models rest again)
@@ -88,8 +88,8 @@ pair() { # kind, model, mode: rusmlai's driver, then Python's
     local kind=$1 m=$2 mode=$3 data=$1 pin=() rounds=50
     [ "$mode" = 1 ] && pin=("${ONE[@]}")
     [ "$kind" = race ] && data=binary rounds=100
-    local r=("$BIN/bench_classification" "$data") p=(python bench-python/classification.py run "$data")
-    case $kind in regression|start|middle|end) r=("$BIN/bench_regression") p=(python bench-python/regression.py run) ;; esac
+    local r=("$BIN/bench_classification" "$data") p=(python benches/python/classification.py run "$data")
+    case $kind in regression|start|middle|end) r=("$BIN/bench_regression") p=(python benches/python/regression.py run) ;; esac
     run "rusmlai-$mode-$kind-$m$TAG" "${pin[@]}" env RUSMLAI_CACHE=off BENCH_ADABOOST_ROUNDS=$rounds "${r[@]}" "$m" "$OUT/models/rusmlai-$mode-$kind-$m$TAG.json"
     run "python-$mode-$kind-$m$TAG" "${pin[@]}" env BENCH_ADABOOST_ROUNDS=$rounds "${p[@]}" "$m" "$mode" "$OUT/models/python-$mode-$kind-$m$TAG.json"
 }
@@ -119,10 +119,10 @@ suite() { # name, criterion filter
         local file=${args%%.py*}; [[ $args == *native* ]] && file=native
         if [[ $PINNED == *" $s "* ]]; then
             # shellcheck disable=SC2086
-            run "python-$s-$file-1$TAG" "${ONE[@]}" python bench-python/$args
+            run "python-$s-$file-1$TAG" "${ONE[@]}" python benches/python/$args
         fi
         # shellcheck disable=SC2086
-        run "python-$s-$file-all$TAG" python bench-python/$args
+        run "python-$s-$file-all$TAG" python benches/python/$args
     done
 }
 
@@ -153,11 +153,11 @@ PY
             || { say "the build failed: $OUT/logs/build.log"; exit 1; }
         git rev-parse HEAD > "$BIN/commit"
     fi
-    [ -s target/bench-regression/text_test.parquet ] || python bench-python/regression.py prep > "$OUT/logs/prep.log" 2>&1
-    [ -s target/bench-classification/multiclass/text_test.parquet ] || python bench-python/classification.py prep >> "$OUT/logs/prep.log" 2>&1
-    [ -s target/bench-io/train.xlsx ] || python bench-python/dataset.py prep >> "$OUT/logs/prep.log" 2>&1
+    [ -s target/bench-regression/text_test.parquet ] || python benches/python/regression.py prep > "$OUT/logs/prep.log" 2>&1
+    [ -s target/bench-classification/multiclass/text_test.parquet ] || python benches/python/classification.py prep >> "$OUT/logs/prep.log" 2>&1
+    [ -s target/bench-io/train.xlsx ] || python benches/python/dataset.py prep >> "$OUT/logs/prep.log" 2>&1
     # The newest benches once, before hours of work: a broken one stops the run here.
-    run try-rusmlai "$BIN/features" --test && run try-python env BENCH_ROWS=5000 python bench-python/features.py 1 \
+    run try-rusmlai "$BIN/features" --test && run try-python env BENCH_ROWS=5000 python benches/python/features.py 1 \
         || { say "a new bench failed: $OUT/logs/try-*.log"; exit 1; }
     say "== ready $(date +%T) disk=$(df -h --output=avail . | tail -1)"
 fi

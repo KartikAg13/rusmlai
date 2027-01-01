@@ -10,7 +10,7 @@ rusmlai is a Rust library (edition 2024, Polars 0.55) for tabular machine learni
 cargo clippy --all-targets           # also type-checks: no separate `cargo check`
 cargo test                           # with .venv active, or the Python round-trip test skips itself
 cargo test -- --ignored              # Kaggle tests; tests/download-s6.sh fetches the files
-python3 bench-python/doc_python.py   # runs the Python twin of every doc example
+python3 benches/python/doc_python.py   # runs the Python twin of every doc example
 ```
 
 Ask before `cargo bench` (with `--no-run` too) or any release build. A cold one builds release Polars on every core and has frozen the maintainer's laptop. Run one heavy job at a time.

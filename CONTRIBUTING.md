@@ -6,11 +6,11 @@ Thanks for helping. This page says where things are, the rules the code follows,
 
 - Rust 1.100 or newer.
 - On x86_64 Linux, `.cargo/config.toml` links with [mold](https://github.com/rui314/mold). Install mold, or delete that file locally.
-- Python 3.14, only to compare with Python: the scripts in `bench-python/`, and the tests that load saved models in Python (they skip when the libraries are missing). CatBoost has no build for a newer Python yet.
+- Python 3.14, only to compare with Python: the scripts in `benches/python/`, and the tests that load saved models in Python (they skip when the libraries are missing). CatBoost has no build for a newer Python yet.
 
 ```sh
 python3.14 -m venv .venv && source .venv/bin/activate
-pip install -r bench-python/requirements.txt
+pip install -r benches/python/requirements.txt
 ```
 
 Then build and test:
@@ -40,8 +40,10 @@ The prelude exports every public name, so users never see this layout. Find a ty
 | `src/error.rs`, `src/display.rs`, `src/utils/` | `OrFatal` and warnings, table and figure display, shared helpers |
 | `tests/` | Integration tests. `tests/fixtures/data/` holds the small tracked CSVs |
 | `benches/` | Criterion benches, one file per area. `benches/run.sh` runs all of them and their Python twins, on one core and on all cores, and writes one table |
-| `bench-python/` | The same work in Python, for speed and result comparisons |
-| `examples/` | `quickstart.rs` (runs in any clone), `e2e_*.rs` (whole workflows on Kaggle data), the `bench_*.rs` programs that `benches/run.sh` uses, and `site_charts.rs` (the chart images of the site) |
+| `benches/python/` | The same work in Python, for speed and result comparisons |
+| `benches/programs/` | `e2e_*.rs` (whole workflows on Kaggle data) and the `bench_*.rs` programs that `benches/run.sh` times. `cargo run --example <name>` runs them |
+| `examples/` | `quickstart.rs` (runs in any clone) and `site_charts.rs` (the chart images of the site) |
+| `tests/parity/` | The Python scripts whose numbers many tests compare against |
 | `site/` | The docs website: plain HTML, CSS and JS, no build step |
 
 ## Rules the code follows
@@ -55,7 +57,7 @@ The prelude exports every public name, so users never see this layout. Find a ty
 - **Build column expressions with `crate::utils::col`**, never Polars' `col`: Polars reads `"*"` and `"^...$"` as patterns, not names.
 - **Missing values stay missing.** Never turn a null into a silent `0.0`.
 - **Use Polars as the engine.** Transformers return Polars expressions. Don't copy a column into a `Vec<f64>` and write it back.
-- **Doc comments end with a Python twin.** Every public item with a Python counterpart ends its docs with `Python:` and one ```` ```python ```` block that does the same and asserts the same. `python3 bench-python/doc_python.py` runs them all.
+- **Doc comments end with a Python twin.** Every public item with a Python counterpart ends its docs with `Python:` and one ```` ```python ```` block that does the same and asserts the same. `python3 benches/python/doc_python.py` runs them all.
 - **Matrix maths goes through `faer`**, and parallel work runs on the Polars thread pool (`polars_core::runtime::THREAD_POOL.install`).
 
 ## Before you open a pull request

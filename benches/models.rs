@@ -1,11 +1,11 @@
 //! `src/models`: `LinearRegression`, plain and as Ridge, on the S6E1 design matrix (630,000 rows, 30
 //! features after `StandardScaler` and `OneHotEncoder`), and `LogisticRegression` on S6E2 (630,000
-//! rows, 13 scaled features): the matrices that `load` in `bench-python/common.py` gives
-//! `bench-python/linear.py`. The `cache_*` benches time the model cache. The
-//! trees (`tree`) run against `bench-python/trees.py`, the forests and bags (`forest`) against
-//! `bench-python/forests.py`, boosting, AdaBoost and the grid search (`boost`) against
-//! `bench-python/boosting.py`, and `XGB*` / `LGBM*` (`gbm`) against XGBoost and LightGBM in
-//! `bench-python/gbm.py`. `RidgeClassifier` and `LogisticRegressionCV` are in `logistic`.
+//! rows, 13 scaled features): the matrices that `load` in `benches/python/common.py` gives
+//! `benches/python/linear.py`. The `cache_*` benches time the model cache. The
+//! trees (`tree`) run against `benches/python/trees.py`, the forests and bags (`forest`) against
+//! `benches/python/forests.py`, boosting, AdaBoost and the grid search (`boost`) against
+//! `benches/python/boosting.py`, and `XGB*` / `LGBM*` (`gbm`) against XGBoost and LightGBM in
+//! `benches/python/gbm.py`. `RidgeClassifier` and `LogisticRegressionCV` are in `logistic`.
 
 mod common;
 
@@ -29,7 +29,7 @@ const TEXT: [&str; 7] = [
 ];
 const TARGET: &str = "exam_score";
 
-/// scikit-learn's matrix from `load` in `bench-python/common.py`: scaled numbers and one-hot text.
+/// scikit-learn's matrix from `load` in `benches/python/common.py`: scaled numbers and one-hot text.
 fn preprocessing() -> ColumnTransformer {
     ColumnTransformer::new()
         .add("num", &NUMERIC, steps![StandardScaler::new()])
@@ -215,7 +215,7 @@ fn logistic(c: &mut Criterion) {
         b.iter(|| black_box(fitted.score(&features, "Heart Disease")))
     });
 
-    // scikit-learn's defaults on the same matrix (`bench-python/linear.py`): RidgeClassifier
+    // scikit-learn's defaults on the same matrix (`benches/python/linear.py`): RidgeClassifier
     // (alpha 1), LogisticRegressionCV (10 values of C, 5 stratified folds, accuracy, refit).
     let mut ridge: RidgeClassifier = RidgeClassifier::new();
     ridge.fit(&features, "Heart Disease");
@@ -327,7 +327,7 @@ fn nodes(trees: &[Tree]) -> usize {
 const HEART: &str = "Heart Disease";
 
 /// `DecisionTreeRegressor` on S6E1 and `DecisionTreeClassifier` on S6E2 ([`tree_tables`]):
-/// the matrices and settings of `bench-python/trees.py`. A fit is the whole `fit` call on a
+/// the matrices and settings of `benches/python/trees.py`. A fit is the whole `fit` call on a
 /// dataset in memory: the buckets, the labels and the tree.
 fn tree(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
@@ -439,7 +439,7 @@ fn tree(c: &mut Criterion) {
 }
 
 /// `RandomForest*` and `Bagging*` of 10 full trees on the matrices of [`tree`]: the settings
-/// of `bench-python/forests.py`. 10 trees, not scikit-learn's 100, so that its side ends.
+/// of `benches/python/forests.py`. 10 trees, not scikit-learn's 100, so that its side ends.
 fn forest(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
     let (ds1, ds2): (Dataset, Dataset) = (
@@ -543,7 +543,7 @@ fn forest(c: &mut Criterion) {
 }
 
 /// `HistGradientBoosting*` (histogram boosting), `AdaBoostClassifier` and `GridSearchCV` on the
-/// matrices of [`tree`]: the settings of `bench-python/boosting.py`. Boosting runs its 100
+/// matrices of [`tree`]: the settings of `benches/python/boosting.py`. Boosting runs its 100
 /// rounds without early stopping, so both sides grow the same number of trees; one bench
 /// times the default, with early stopping, as a user gets it.
 fn boost(c: &mut Criterion) {
@@ -737,7 +737,7 @@ fn boosted_classifier<M: Classifier>(
 
 /// `XGBRegressor` / `XGBClassifier` and `LGBMRegressor` / `LGBMClassifier` with their
 /// libraries' defaults (100 rounds) on the matrices of [`tree`], against XGBoost 3.4 and
-/// LightGBM 4.7 themselves in `bench-python/gbm.py`.
+/// LightGBM 4.7 themselves in `benches/python/gbm.py`.
 fn gbm(c: &mut Criterion) {
     let (s6e1, s6e2): (DataFrame, DataFrame) = tree_tables();
     let raw: DataFrame = raw_s6e1();
