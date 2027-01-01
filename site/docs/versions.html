@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Versions | rusmlai</title>
-  <meta name="description" content="What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
+  <meta name="description" content="What rusmlai 1.0.1 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
   <link rel="canonical" href="https://kartikag13.github.io/rusmlai/docs/versions.html">
   <meta name="theme-color" content="#15171C">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="rusmlai">
   <meta property="og:title" content="Versions | rusmlai">
-  <meta property="og:description" content="What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
+  <meta property="og:description" content="What rusmlai 1.0.1 needs, how it treats saved models and seeds, and the Python versions it is checked against.">
   <meta property="og:url" content="https://kartikag13.github.io/rusmlai/docs/versions.html">
   <meta property="og:image" content="https://kartikag13.github.io/rusmlai/img/og/versions.jpg">
   <meta property="og:image:width" content="1200">
@@ -116,12 +116,12 @@
     <main id="main-content" class="article">
       <header class="chapter">
         <h1>Versions</h1>
-        <p id="chapter-lead" class="intro">What rusmlai 1.0.0 needs, how it treats saved models and seeds, and the Python libraries it is checked against.</p>
+        <p id="chapter-lead" class="intro">What rusmlai 1.0.1 needs, how it treats saved models and seeds, and the Python libraries it is checked against.</p>
         <canvas class="glyph" data-shape="steps" aria-hidden="true"></canvas>
       </header>
 
       <section class="doc-section" aria-labelledby="needs">
-        <h2 id="needs">What 1.0.0 needs</h2>
+        <h2 id="needs">What 1.0.1 needs</h2>
         <ul>
           <li><strong>Rust.</strong> 1.100 or newer. <code>rust-version</code> in <code>Cargo.toml</code> names it.</li>
           <li><strong>Polars.</strong> A few calls take or return Polars types: <code>ds.dataframe()</code>, <code>Dataset::new</code>, <code>df!</code>, the <code>Series</code> that <code>predict</code> gives and the metrics read. They are the types of the Polars version that rusmlai is built on, 0.55. Take them from <code>rusmlai::polars</code>, and they match.</li>

@@ -1,6 +1,6 @@
 [package]
 name = "rusmlai"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 # The compiler the crate is built and tested with.
 rust-version = "1.100"
