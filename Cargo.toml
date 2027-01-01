@@ -263,12 +263,12 @@ path = "benches/programs/bench_regression.rs"
 
 [[example]]
 name = "e2e_s6e1"
-path = "benches/programs/e2e_s6e1.rs"
+path = "benches/programs/e2e/e2e_s6e1.rs"
 
 [[example]]
 name = "e2e_s6e4"
-path = "benches/programs/e2e_s6e4.rs"
+path = "benches/programs/e2e/e2e_s6e4.rs"
 
 [[example]]
 name = "e2e_s6e12"
-path = "benches/programs/e2e_s6e12.rs"
+path = "benches/programs/e2e/e2e_s6e12.rs"

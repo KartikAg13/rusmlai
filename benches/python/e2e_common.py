@@ -1,4 +1,4 @@
-"""Shared by the `e2e_*.py` twins of benches/programs/e2e_*.rs: the clock of each step (common.py's
+"""Shared by the `e2e_*.py` twins of benches/programs/e2e/e2e_*.rs: the clock of each step (common.py's
 TIMES), the peak memory, the scores, and the comparison with the Rust run's report.
 
 Peak memory is the resident memory of the process and of joblib's workers, sampled 10 times a

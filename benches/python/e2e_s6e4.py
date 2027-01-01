@@ -1,4 +1,4 @@
-"""Python's side of benches/programs/e2e_s6e4.rs: the same steps on Kaggle S6E4 (3 classes) with
+"""Python's side of benches/programs/e2e/e2e_s6e4.rs: the same steps on Kaggle S6E4 (3 classes) with
 pandas, scikit-learn, XGBoost, LightGBM, CatBoost and seaborn. Run the Rust example first; this
 one then compares the scores and the time of each section with its report.
 

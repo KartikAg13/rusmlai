@@ -1,52 +1,72 @@
-//! End to end on Kaggle S6E4 (3 classes: `Irrigation_Need`, 630,000 rows, local only): load,
-//! EDA, charts, preprocessing, every classifier, cross-validation, a grid search, a soft-vote
-//! blend, metrics and a submission. `benches/python/e2e_s6e4.py` is the same steps with pandas
+//! End to end on Kaggle S6E12 (binary: `attrition`, 699,689 rows, local only): load, EDA,
+//! charts, preprocessing, every classifier, cross-validation, a grid search, a hill-climbed
+//! blend, metrics and a submission. `benches/python/e2e_s6e12.py` is the same steps with pandas
 //! and scikit-learn; run this one first, and the Python one compares the scores and the times.
 //!
-//!     cargo run --release --example e2e_s6e4                    # with the journal
-//!     RUSMLAI_CACHE=off cargo run --release --example e2e_s6e4  # the time to set beside Python's
-//!     E2E_ROWS=5000 cargo run --example e2e_s6e4                # a quick check on the first rows
+//!     cargo run --release --example e2e_s6e12                    # with the journal
+//!     RUSMLAI_CACHE=off cargo run --release --example e2e_s6e12  # the time to set beside Python's
+//!     E2E_ROWS=5000 cargo run --example e2e_s6e12                # a quick check on the first rows
 //!
-//! Everything is written to `target/e2e/s6e4-{rows}/`, the cache-off run to `...-nocache/`. rusmlai computes the column stats in
+//! Everything is written to `target/e2e/s6e12-{rows}/`, the cache-off run to `...-nocache/`. rusmlai computes the column stats in
 //! `read_csv`, so compare totals rather than the "load" and "eda" sections one by one.
 
+#[path = "mod.rs"]
 mod e2e;
 
 use e2e::{Report, column, table};
-use rusmlai::polars::prelude::{NamedFrom, Series, col};
+use rusmlai::polars::prelude::{Series, col, lit};
 use rusmlai::prelude::*;
 use rusmlai::steps;
 
-const TARGET: &str = "Irrigation_Need";
+const TARGET: &str = "attrition";
+/// The class the scores and curves are about.
+const YES: &str = "Yes";
 const NUMERIC: &[&str] = &[
-    "Soil_pH",
-    "Soil_Moisture",
-    "Organic_Carbon",
-    "Electrical_Conductivity",
-    "Temperature_C",
-    "Humidity",
-    "Rainfall_mm",
-    "Sunlight_Hours",
-    "Wind_Speed_kmh",
-    "Field_Area_hectare",
-    "Previous_Irrigation_mm",
-    "rain_per_degree",
+    "age",
+    "job_level",
+    "monthly_income",
+    "stock_option_level",
+    "salary_hike_pct",
+    "years_at_company",
+    "total_working_years",
+    "years_since_promotion",
+    "num_prior_companies",
+    "commute_minutes",
+    "overtime_hours_per_week",
+    "business_travel_days_per_year",
+    "training_hours",
+    "manager_support_score",
+    "burnout_score",
+    "engagement_score",
+    "work_life_balance_score",
+    "performance_rating",
+    "last_review_score",
+    "perceived_ai_job_risk",
+    "uses_ai_tools_at_work",
+    "income_per_level",
+    "promotion_wait_share",
 ];
 const TEXT: &[&str] = &[
-    "Soil_Type",
-    "Crop_Type",
-    "Crop_Growth_Stage",
-    "Season",
-    "Irrigation_Type",
-    "Water_Source",
-    "Mulching_Used",
-    "Region",
+    "gender",
+    "marital_status",
+    "education_level",
+    "department",
+    "job_role",
+    "work_mode",
 ];
 
-/// One more feature, on train and test rows alike; the id is not a feature.
+/// Two more features, on train and test rows alike; true / false becomes 1 / 0, and the id
+/// is not a feature.
 fn engineer(ds: &Dataset) -> Dataset {
     ds.drop(&["id"])
-        .assign(&[("rain_per_degree", col("Rainfall_mm") / col("Temperature_C"))])
+        .astype(&[("uses_ai_tools_at_work", "int64")])
+        .assign(&[
+            ("income_per_level", col("monthly_income") / col("job_level")),
+            (
+                "promotion_wait_share",
+                col("years_since_promotion") / (col("years_at_company") + lit(1.0)),
+            ),
+        ])
 }
 
 /// The linear models' input: numbers median-filled and scaled, text one-hot.
@@ -71,7 +91,8 @@ fn codes() -> ColumnTransformer {
 }
 
 /// Fits `model` on the train rows, scores it on the held-out rows and, given a sample,
-/// 5-fold cross-validates it there. Gives the fitted model and its held-out probabilities.
+/// 5-fold cross-validates it there. Gives the fitted model and its held-out scores for "Yes":
+/// the probability, or the decision function of a model without one.
 fn compete<M: Classifier + Clone + Send + Sync>(
     report: &mut Report,
     name: &str,
@@ -79,7 +100,7 @@ fn compete<M: Classifier + Clone + Send + Sync>(
     train: &Dataset,
     test: &Dataset,
     sample: Option<&Dataset>,
-) -> (M, Option<Dataset>) {
+) -> (M, Series) {
     report.time("training", &format!("{name} fit"), || {
         model.fit(train, TARGET)
     });
@@ -91,55 +112,44 @@ fn compete<M: Classifier + Clone + Send + Sync>(
         model.score(test, TARGET)
     });
     let truth: Series = column(test, TARGET);
+    report.score(name, "accuracy", accuracy_score(&truth, &predicted));
     report.score(
         name,
         "balanced_accuracy",
         balanced_accuracy_score(&truth, &predicted),
     );
-    report.score(name, "accuracy", accuracy_score(&truth, &predicted));
-    let probabilities: Option<Dataset> = model.has_predict_proba().then(|| {
-        report.time("training", &format!("{name} predict_proba"), || {
-            model.predict_proba(test)
-        })
-    });
-    if let Some(probabilities) = &probabilities {
-        report.score(name, "log_loss", log_loss(&truth, probabilities));
-    }
+    let yes: Series = if model.has_predict_proba() {
+        let probabilities: Dataset =
+            report.time("training", &format!("{name} predict_proba"), || {
+                model.predict_proba(test)
+            });
+        report.score(name, "log_loss", log_loss(&truth, &probabilities));
+        column(&probabilities, YES)
+    } else {
+        let decision: Dataset =
+            report.time("training", &format!("{name} decision_function"), || {
+                model.try_predict_method(test, "decision_function").unwrap()
+            });
+        column(&decision, &decision.columns()[0])
+    };
+    report.score(name, "roc_auc", roc_auc_score(&truth, &yes));
     if let Some(sample) = sample {
         let folds: StratifiedKFold = StratifiedKFold::new().n_splits(5).shuffle(true);
         let scores: Vec<f64> = report.time("cross_validation", name, || {
-            cross_val_score(&model, sample, TARGET, folds, "balanced_accuracy")
+            cross_val_score(&model, sample, TARGET, folds, "roc_auc")
         });
         report.score(
             name,
-            "cv_balanced_accuracy",
+            "cv_roc_auc",
             scores.iter().sum::<f64>() / scores.len() as f64,
         );
     }
-    (model, probabilities)
+    (model, yes)
 }
 
-/// The class whose probability, summed over the models, is the largest.
-fn soft_vote(models: &[&Dataset]) -> Series {
-    let classes: Vec<String> = models[0].columns();
-    let columns: Vec<Vec<Vec<f64>>> = models
-        .iter()
-        .map(|m| classes.iter().map(|class| m.to_list(class)).collect())
-        .collect();
-    let picked: Vec<&str> = (0..models[0].shape().0)
-        .map(|row| {
-            let total = |class: usize| columns.iter().map(|m| m[class][row]).sum::<f64>();
-            let best: usize = (0..classes.len())
-                .max_by(|&a, &b| total(a).total_cmp(&total(b)))
-                .unwrap();
-            classes[best].as_str()
-        })
-        .collect();
-    Series::new(TARGET.into(), picked)
-}
-
+#[allow(unused_must_use)] // only the blended models' predictions are kept
 fn main() {
-    let mut report: Report = Report::new("s6e4");
+    let mut report: Report = Report::new("s6e12");
     let dir = report.dir.clone();
     let plots = dir.join("plots");
 
@@ -153,49 +163,30 @@ fn main() {
         raw.info();
         raw.describe();
     });
-    report.time("eda", "value_counts, nunique, unique, isna", || {
+    report.time("eda", "value_counts, isna, dtypes, quantile", || {
         println!("{}", raw.value_counts(TARGET, true));
-        println!("{}", raw.nunique());
-        println!("{}", raw.unique("Crop_Type"));
         println!("{}", raw.isna().sum());
+        println!("{:?}", raw.dtypes());
+        println!("{}", raw.select_dtypes("number").quantile(0.25));
     });
-    report.time("eda", "groupby, pivot_table, melt, get_dummies", || {
+    report.time("eda", "corr, groupby", || {
+        println!("{}", raw.select_dtypes("number").corr());
         println!(
             "{}",
             raw.groupby(
-                &["Crop_Type"],
-                &[("Soil_Moisture", "mean"), ("Rainfall_mm", "mean")]
+                &[TARGET],
+                &[("monthly_income", "median"), ("burnout_score", "mean")]
             )
         );
-        println!(
-            "{}",
-            raw.pivot_table("Soil_Moisture", "Crop_Type", "Season", "mean")
-        );
-        raw.melt(&[TARGET], &["Temperature_C", "Humidity", "Rainfall_mm"])
-            .head(5);
-        raw.get_dummies(&["Season"]).head(5);
     });
-    report.time(
-        "eda",
-        "tail, nsmallest, max, missing values, shift, diff, round",
-        || {
-            raw.tail(3);
-            println!("{}", raw.nsmallest(5, "Soil_Moisture"));
-            println!("{}", raw.select_dtypes("number").max());
-            println!("{}", raw.notna().sum());
-            let rain: Dataset = raw.select(&["Rainfall_mm"]);
-            rain.shift(1).head(3);
-            rain.diff(1).head(3);
-            rain.dropna(&[]).ffill().bfill().round(1).head(3);
-        },
-    );
-    report.time("eda", "merge, concat", || {
-        let means: Dataset = raw
-            .groupby(&["Crop_Type"], &[("Soil_Moisture", "mean")])
-            .rename(&[("Soil_Moisture", "crop_mean_moisture")]);
-        raw.merge(&means, &["Crop_Type"], "left").head(5);
-        let both: Dataset = Dataset::concat(&[&raw.select(TEXT), &submit.select(TEXT)]);
-        println!("{}", both.nunique());
+    report.time("eda", "fillna, clip, replace, rename", || {
+        let filled: Dataset = raw.fillna(&[("last_review_score", 0.0.into())]);
+        filled.select(&["commute_minutes"]).clip(0.0, 60.0).head(5);
+        filled
+            .replace("work_mode", &[("Onsite".into(), "Office".into())])
+            .rename(&[("work_mode", "workplace")])
+            .select(&["workplace"])
+            .head(5);
     });
     report.time("eda", "information_gain", || {
         for (name, gain) in raw.drop(&["id"]).information_gain(TARGET).iter().take(8) {
@@ -204,37 +195,29 @@ fn main() {
     });
 
     // Charts, each saved to plots/.
-    set_theme("light");
-    set_palette("deep");
-    report.time("charts", "countplot", || {
-        raw.countplot(TARGET, "")
-            .title("Irrigation need")
-            .save(plots.join("countplot.png"));
+    report.time("charts", "describe_bar", || {
+        raw.describe_bar("monthly_income", "")
+            .title("monthly_income at a glance")
+            .save(plots.join("describe_bar.png"));
     });
-    report.time("charts", "pie", || {
-        raw.pie("Crop_Type")
-            .title("Crops")
-            .save(plots.join("pie.png"));
+    report.time("charts", "corrplot", || {
+        raw.drop(&["id"])
+            .corrplot()
+            .title("Correlation of the numbers")
+            .save(plots.join("corrplot.png"));
     });
-    report.time("charts", "bar", || {
-        raw.bar("Crop_Type", "Soil_Moisture", TARGET, "mean")
-            .title("Soil moisture by crop and need")
-            .save(plots.join("bar.png"));
+    report.time("charts", "pairplot", || {
+        raw.pairplot(
+            &["age", "monthly_income", "engagement_score", "burnout_score"],
+            TARGET,
+        )
+        .title("Who leaves")
+        .save(plots.join("pairplot.png"));
     });
-    report.time("charts", "heatmap", || {
-        raw.heatmap("Crop_Type", "Season", "Soil_Moisture", "mean")
-            .title("Soil moisture by crop and season")
-            .save(plots.join("heatmap.png"));
-    });
-    report.time("charts", "stripplot", || {
-        raw.stripplot(TARGET, "Soil_Moisture", "")
-            .title("Soil moisture by need")
-            .save(plots.join("stripplot.png"));
-    });
-    report.time("charts", "missing", || {
-        raw.missing()
-            .title("Missing values")
-            .save(plots.join("missing.png"));
+    report.time("charts", "missing_matrix", || {
+        raw.missing_matrix()
+            .title("Missing values by row")
+            .save(plots.join("missing_matrix.png"));
     });
 
     // Preprocessing: the features, the stratified 80/20 split (scikit-learn's rows) and a
@@ -251,23 +234,15 @@ fn main() {
         prep.fit_transform(&train.drop(&[TARGET])).head(3);
         println!("{:?}", prep.get_feature_names_out());
     });
-    report.time("preprocessing", "other encoders and weights", || {
-        LabelEncoder::new()
-            .fit_transform(&train.select(&[TARGET]))
+    report.time("preprocessing", "target encoding", || {
+        TargetEncoder::new()
+            .fit_transform(&train.select(&["department", "job_role", TARGET]), TARGET)
             .head(3);
-        CountEncoder::new()
-            .fit_transform(&train.select(TEXT))
-            .head(3);
-        MaxAbsScaler::new()
-            .fit_transform(&train.select(&["Soil_pH", "Soil_Moisture", "Temperature_C"]))
-            .head(3);
-        let weights: Vec<f64> = compute_sample_weight("balanced", &column(&train, TARGET));
-        println!("balanced weights of the first rows: {:?}", &weights[..5]);
     });
 
     // Every classifier. Boosting goes first: its fit is run r01 of the journal.
     let cv: Option<&Dataset> = Some(&sample);
-    let (hgb, hgb_proba) = compete(
+    let (hgb, hgb_yes) = compete(
         &mut report,
         "HistGradientBoostingClassifier",
         HistGradientBoostingClassifier::new().early_stopping(false),
@@ -275,7 +250,7 @@ fn main() {
         &test,
         cv,
     );
-    let (_, logistic_proba) = compete(
+    let (_, logistic_yes) = compete(
         &mut report,
         "LogisticRegression",
         Pipeline::new(onehot(), LogisticRegression::new()),
@@ -367,7 +342,7 @@ fn main() {
         &test,
         cv,
     );
-    let (_, lgbm_proba) = compete(
+    let (_, lgbm_yes) = compete(
         &mut report,
         "LGBMClassifier",
         LGBMClassifier::new(),
@@ -384,19 +359,19 @@ fn main() {
         cv,
     );
 
-    // A grid search and a soft-vote blend, on the sample.
+    // A grid search and a hill-climbed blend, on the sample.
     let mut search = GridSearchCV::new(HistGradientBoostingClassifier::new().early_stopping(false))
         .param_grid("learning_rate", [0.05, 0.1])
         .param_grid("max_leaf_nodes", [31, 63])
         .cv(3)
-        .scoring("balanced_accuracy");
+        .scoring("roc_auc");
     report.time("search_and_blend", "GridSearchCV", || {
         search.fit(&sample, TARGET)
     });
     println!("best settings: {}", search.best_params_);
-    report.score("GridSearchCV", "cv_balanced_accuracy", search.best_score_);
+    report.score("GridSearchCV", "cv_roc_auc", search.best_score_);
 
-    let voted: Series = report.time("search_and_blend", "cross_val_predict, soft vote", || {
+    let out_of_fold: Dataset = report.time("search_and_blend", "cross_val_predict", || {
         let folds = || StratifiedKFold::new().n_splits(5).shuffle(true);
         let logistic: Dataset = cross_val_predict(
             &Pipeline::new(onehot(), LogisticRegression::new()),
@@ -419,26 +394,30 @@ fn main() {
             folds(),
             "predict_proba",
         );
-        soft_vote(&[&logistic, &boosted, &lightgbm])
+        table(&[
+            ("logistic", &column(&logistic, YES)),
+            ("hgb", &column(&boosted, YES)),
+            ("lgbm", &column(&lightgbm, YES)),
+            (TARGET, &column(&sample, TARGET)),
+        ])
     });
-    report.score(
-        "blend",
-        "cv_balanced_accuracy",
-        balanced_accuracy_score(&column(&sample, TARGET), &voted),
-    );
+    let mut hill: HillClimbing = HillClimbing::new().scoring("roc_auc");
+    report.time("search_and_blend", "HillClimbing", || {
+        hill.fit(&out_of_fold, TARGET);
+    });
+    println!("blend weights: {:?}", hill.weights_);
+    report.score("HillClimbing", "cv_roc_auc", hill.score_);
 
     // Metrics of the blend and of boosting on the held-out rows.
     let truth: Series = column(&test, TARGET);
-    let blended: Series = report.time("metrics", "soft vote of the held-out probabilities", || {
-        let all = [&logistic_proba, &hgb_proba, &lgbm_proba].map(|p| p.as_ref().unwrap());
-        soft_vote(&all)
+    let blended: Series = report.time("metrics", "blend the held-out probabilities", || {
+        hill.predict(&table(&[
+            ("logistic", &logistic_yes),
+            ("hgb", &hgb_yes),
+            ("lgbm", &lgbm_yes),
+        ]))
     });
-    report.score(
-        "blend",
-        "balanced_accuracy",
-        balanced_accuracy_score(&truth, &blended),
-    );
-    report.score("blend", "accuracy", accuracy_score(&truth, &blended));
+    report.score("blend", "roc_auc", roc_auc_score(&truth, &blended));
     report.time(
         "metrics",
         "report, confusion matrix, precision, recall, f1",
@@ -448,30 +427,56 @@ fn main() {
             println!("{:?}", confusion_matrix(&truth, &predicted, ""));
             println!(
                 "precision {:.4}",
-                precision_score(&truth, &predicted, "", "macro")
+                precision_score(&truth, &predicted, YES, "binary")
             );
             println!(
                 "recall {:.4}",
-                recall_score(&truth, &predicted, "", "macro")
+                recall_score(&truth, &predicted, YES, "binary")
             );
-            println!("f1 {:.4}", f1_score(&truth, &predicted, "", "macro"));
+            println!("f1 {:.4}", f1_score(&truth, &predicted, YES, "binary"));
         },
     );
+    report.time("metrics", "curves", || {
+        println!(
+            "average precision {:.4}",
+            average_precision_score(&truth, &hgb_yes, YES)
+        );
+        let (fpr, _, _) = roc_curve(&truth, &hgb_yes, YES);
+        let (precision, _, _) = precision_recall_curve(&truth, &hgb_yes, YES);
+        let (observed, _) = calibration_curve(&truth, &hgb_yes, 10, "uniform", YES);
+        println!(
+            "{} ROC points, {} PR points, observed {observed:.3?}",
+            fpr.len(),
+            precision.len()
+        );
+    });
+    report.time("charts", "RocCurveDisplay", || {
+        RocCurveDisplay::from_estimator(&hgb, &test, TARGET, YES).save(plots.join("roc.png"));
+    });
+    report.time("charts", "PrecisionRecallDisplay", || {
+        PrecisionRecallDisplay::from_estimator(&hgb, &test, TARGET, YES)
+            .save(plots.join("precision_recall.png"));
+    });
+    report.time("charts", "CalibrationDisplay", || {
+        CalibrationDisplay::from_estimator(&hgb, &test, TARGET, 10, "uniform", YES)
+            .save(plots.join("calibration.png"));
+    });
     report.time("charts", "ConfusionMatrixDisplay", || {
         ConfusionMatrixDisplay::from_estimator(&hgb, &test, TARGET, "")
             .save(plots.join("confusion_matrix.png"));
     });
     report.leaderboard(
         &[
-            "balanced_accuracy",
+            "roc_auc",
             "accuracy",
+            "balanced_accuracy",
             "log_loss",
-            "cv_balanced_accuracy",
+            "cv_roc_auc",
         ],
         false,
     );
 
-    // The submission: boosting on every train row, then test.csv.
+    // The submission: the probability of "Yes" from boosting on every train row.
     let unseen: Dataset = report.time("predict_and_submit", "features of test.csv", || {
         engineer(&submit)
     });
@@ -480,29 +485,29 @@ fn main() {
     report.time("predict_and_submit", "fit on all rows", || {
         last.fit(&data, TARGET)
     });
-    let predicted: Series = report.time("predict_and_submit", "predict test.csv", || {
-        last.predict(&unseen)
+    let probability: Series = report.time("predict_and_submit", "predict test.csv", || {
+        column(&last.predict_proba(&unseen), YES)
     });
     report.time("predict_and_submit", "submission.csv", || {
-        table(&[("id", &column(&submit, "id")), (TARGET, &predicted)])
+        table(&[("id", &column(&submit, "id")), (TARGET, &probability)])
             .to_csv(dir.join("submission.csv"));
     });
     report.time("predict_and_submit", "save, load", || {
         last.save(dir.join("model.rusmlai"));
         let loaded: HistGradientBoostingClassifier =
             HistGradientBoostingClassifier::load(dir.join("model.rusmlai"));
-        assert!(loaded.predict(&unseen).equals(&predicted));
+        assert!(column(&loaded.predict_proba(&unseen), YES).equals(&probability));
     });
     // The libraries' own file formats take number columns only: a booster on those.
     report.time(
         "predict_and_submit",
-        "numbers-only LGBMClassifier, save_model",
+        "numbers-only CatBoostClassifier, save_model",
         || {
             let mut columns: Vec<&str> = NUMERIC.to_vec();
             columns.push(TARGET);
-            let mut numbers: LGBMClassifier = LGBMClassifier::new();
+            let mut numbers: CatBoostClassifier = CatBoostClassifier::new().iterations(200);
             numbers.fit(&data.select(&columns), TARGET);
-            numbers.save_model(dir.join("lightgbm.txt"));
+            numbers.save_model(dir.join("catboost.json"));
         },
     );
 

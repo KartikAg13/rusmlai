@@ -10,6 +10,7 @@
 //! Everything is written to `target/e2e/s6e1-{rows}/`, the cache-off run to `...-nocache/`. rusmlai computes the column stats in
 //! `read_csv`, so compare totals rather than the "load" and "eda" sections one by one.
 
+#[path = "mod.rs"]
 mod e2e;
 
 use e2e::{Report, column, table};
