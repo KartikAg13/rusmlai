@@ -150,12 +150,12 @@ fn analysis(c: &mut Criterion) {
 }
 
 /// The other readers and `to_csv` (2026-12-20), on the copies of S6E1 that
-/// `bench-python/dataset.py prep` writes to target/bench-io/, so pandas reads the same files.
+/// `benches/python/dataset.py prep` writes to target/bench-io/, so pandas reads the same files.
 /// Every read is cold: the stats are computed each time.
 fn io(c: &mut Criterion) {
     let dir: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/bench-io"));
     if !dir.join("train.xlsx").exists() {
-        eprintln!("skipping dataset/io: run `python3 bench-python/dataset.py prep` first");
+        eprintln!("skipping dataset/io: run `python3 benches/python/dataset.py prep` first");
         return;
     }
     let (tsv, parquet, xlsx, db) = (

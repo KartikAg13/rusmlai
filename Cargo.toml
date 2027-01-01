@@ -19,7 +19,17 @@ keywords = [
 categories = ["science", "visualization"]
 # Only what a user builds: the website, the Python twins, the benches, the examples (made to run
 # from a clone) and the mold config stay here.
-exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/", "CLAUDE.md"]
+exclude = [
+    "site/",
+    "benches/",
+    "tests/parity/",
+    "tests/download-s6.sh",
+    "examples/",
+    ".cargo/",
+    ".claude/",
+    ".github/",
+    "CLAUDE.md",
+]
 
 [dependencies.comfy-table]
 version = "8.0"
@@ -169,22 +179,22 @@ debug = false
 [lib]
 bench = false
 
-[profile.dev]
+[profile.dev.package]
 # PNG charts: unoptimized, drawing and encoding take most of a second per chart. Only crates
 # outside Polars' tree, so this never rebuilds Polars.
-package.fdeflate.opt-level = 3
-package.fontdb.opt-level = 3
-package.harfrust.opt-level = 3
-package.kurbo.opt-level = 3
-package.png.opt-level = 3
-package.read-fonts.opt-level = 3
-package.resvg.opt-level = 3
-package.roxmltree.opt-level = 3
-package.skrifa.opt-level = 3
-package.svgtypes.opt-level = 3
-package.tiny-skia.opt-level = 3
-package.tiny-skia-path.opt-level = 3
-package.usvg.opt-level = 3
+fdeflate = { opt-level = 3 }
+fontdb = { opt-level = 3 }
+harfrust = { opt-level = 3 }
+kurbo = { opt-level = 3 }
+png = { opt-level = 3 }
+read-fonts = { opt-level = 3 }
+resvg = { opt-level = 3 }
+roxmltree = { opt-level = 3 }
+skrifa = { opt-level = 3 }
+svgtypes = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+usvg = { opt-level = 3 }
 
 [profile.bench]
 debug = "line-tables-only"
@@ -240,3 +250,25 @@ harness = false
 [[bench]]
 name = "features"
 harness = false
+
+# Programs that live with the benches: whole workflows on the Kaggle files and the two that
+# `benches/run.sh` times. `cargo run --example <name>`, as for the ones in examples/.
+[[example]]
+name = "bench_classification"
+path = "benches/programs/bench_classification.rs"
+
+[[example]]
+name = "bench_regression"
+path = "benches/programs/bench_regression.rs"
+
+[[example]]
+name = "e2e_s6e1"
+path = "benches/programs/e2e/e2e_s6e1.rs"
+
+[[example]]
+name = "e2e_s6e4"
+path = "benches/programs/e2e/e2e_s6e4.rs"
+
+[[example]]
+name = "e2e_s6e12"
+path = "benches/programs/e2e/e2e_s6e12.rs"

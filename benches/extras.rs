@@ -1,5 +1,5 @@
 //! The pieces added on 2026-11-18 from the Kaggle S6 winners' notebooks, against
-//! `bench-python/extras.py` (same rows, settings and calls): the ROC metrics, the shuffled
+//! `benches/python/extras.py` (same rows, settings and calls): the ROC metrics, the shuffled
 //! splitters, out-of-fold predictions, `RidgeCV`, stacking, `TargetEncoder`,
 //! `KBinsDiscretizer`, `QuantileTransformer`, `CountEncoder`, `compute_sample_weight` and Extra
 //! Trees. S6E1 (630,000 rows, 4 numbers and 7 text columns, a number target) for the
@@ -396,7 +396,7 @@ fn extras(c: &mut Criterion) {
         b.iter(|| black_box(CountEncoder::new().fit_transform(&categories)))
     });
 
-    // Extra Trees: 10 full trees, like the forests of `bench-python/forests.py`, on the
+    // Extra Trees: 10 full trees, like the forests of `benches/python/forests.py`, on the
     // tables of the `tree` group of `benches/models.rs`.
     let codes: Dataset = ColumnTransformer::new()
         .add("cat", &TEXT, steps![OrdinalEncoder::new()])

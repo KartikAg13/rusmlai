@@ -1,5 +1,5 @@
 //! pandas' cleaning methods and the other pandas methods of `dataset/ops.rs` on a `Dataset`
-//! against `bench-python/clean.py` (pandas on the same rows and calls): S6E1, 630,000 rows, in
+//! against `benches/python/clean.py` (pandas on the same rows and calls): S6E1, 630,000 rows, in
 //! memory.
 
 mod common;

@@ -3052,7 +3052,7 @@ mod tests {
 
     #[test]
     fn cross_val_score_matches_scikit_learn() {
-        // scikit-learn 1.9.1 (analysis/2026-11-17/boosting/parity.py).
+        // scikit-learn 1.9.1 (tests/parity/boosting_parity.py).
         let ds: Dataset = table();
         let tree = DecisionTreeClassifier::new().max_depth(3);
         let scores: Vec<f64> = cross_val_score(&tree, &ds.drop(&["y"]), "class", 5, "");
@@ -3598,7 +3598,7 @@ mod tests {
         assert!(try_cross_val_score(&model, &ds, "y", folds(), "r2").is_err());
     }
 
-    /// scikit-learn 1.9.1: analysis/2026-12-22/new-features/folds_parity.py.
+    /// scikit-learn 1.9.1: tests/parity/splitters_parity.py.
     #[test]
     fn a_validation_curve_is_scikit_learn_s() {
         use crate::models::{LinearRegression, RepeatedKFold, ShuffleSplit, TimeSeriesSplit};

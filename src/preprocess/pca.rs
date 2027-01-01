@@ -799,7 +799,7 @@ mod tests {
         steps,
     };
 
-    /// `table` of analysis/2026-12-22/new-features/pca_parity.py, its columns not in
+    /// `table` of tests/parity/pca_parity.py, its columns not in
     /// alphabetical order.
     fn table(n: i64) -> Dataset {
         let of = |f: fn(f64) -> f64| -> Vec<f64> { (0..n).map(|i| f(i as f64)).collect() };
@@ -822,7 +822,7 @@ mod tests {
         out.columns().iter().map(|c| out.to_list(c)[i]).collect()
     }
 
-    /// scikit-learn 1.9.1, analysis/2026-12-22/new-features/pca_parity.py: 200 rows take the
+    /// scikit-learn 1.9.1, tests/parity/pca_parity.py: 200 rows take the
     /// covariance there and here, 25 rows the singular values.
     #[test]
     fn the_components_are_scikit_learn_s() {
@@ -965,7 +965,7 @@ mod tests {
         );
     }
 
-    /// `big` of analysis/2026-12-22/new-features/pca_parity.py.
+    /// `big` of tests/parity/pca_parity.py.
     fn big(n: i64, p: i64) -> Dataset {
         let cell = |i: i64, j: i64| {
             (i * (3 * j + 7) % 23) as f64 + 0.5 * (i * j % 11) as f64 + (i * i * (j + 1) % 5) as f64

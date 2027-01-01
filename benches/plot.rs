@@ -3,7 +3,7 @@
 //! start; `warm` is a redraw (cached stats and numbers + render; rusmlai only); `render` is the
 //! SVG alone. `png` is what a program's auto-save costs on top.
 //!
-//! Each chart draws the same rows as its twin in `bench-python/plot.py`: where rusmlai would
+//! Each chart draws the same rows as its twin in `benches/python/plot.py`: where rusmlai would
 //! sample (strip, scatter and regplot 2,500 rows, pairplot 1,000, violin shapes 50,000), both
 //! sides get S6E1's first rows up to that count, so rusmlai's sampler keeps every row and
 //! seaborn draws the same ones.

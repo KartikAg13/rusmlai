@@ -505,7 +505,7 @@ mod tests {
     }
 
     /// imbalanced-learn 0.14.2: the count of rows and one number for their places, in order
-    /// (`digest` of analysis/2026-12-22/new-features/sampler_parity.py).
+    /// (`digest` of tests/parity/sampler_parity.py).
     #[test]
     fn the_rows_are_imbalanced_learn_s() {
         let digest = |rows: &[IdxSize]| {

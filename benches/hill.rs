@@ -1,4 +1,4 @@
-//! `HillClimbing` against `bench-python/hill.py` (Chris Deotte's hill climbing loop of
+//! `HillClimbing` against `benches/python/hill.py` (Chris Deotte's hill climbing loop of
 //! Kaggle S6E3 on numpy, his vectorized rank AUC on the CPU): 630,000 rows, 5 models of a 0/1
 //! target made by the same formulas on both sides, weights −0.5 to 0.5 by 0.01.
 
@@ -12,7 +12,7 @@ use rusmlai::prelude::*;
 
 const ROWS: usize = 630_000;
 
-/// The formulas of `bench-python/hill.py`.
+/// The formulas of `benches/python/hill.py`.
 fn models() -> Dataset {
     let i = |r: usize| r as f64;
     let y: Vec<i64> = (0..ROWS)

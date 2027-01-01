@@ -1,5 +1,5 @@
 //! The cases the benchmark audit of 2026-12-21 (Part 1A) found untimed, against
-//! `bench-python/coverage.py` (same rows, settings and calls): transformer settings and fit /
+//! `benches/python/coverage.py` (same rows, settings and calls): transformer settings and fit /
 //! transform apart, pipelines end to end, multiclass metrics, model charts as PNG, booster
 //! losses and early stopping, out-of-bag scores, bagging, stacking and out-of-fold predictions
 //! of other models, a fitted search, and save / load of more models. S6E1 (630,000 rows) and

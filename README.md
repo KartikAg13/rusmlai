@@ -57,7 +57,7 @@ The CSV is in this repository, so run the example from a clone: `cargo run --exa
 - **Selection:** cross-validation, grid and random search, SHAP values.
 - **Saving:** a training journal, one-file models, and files that Python can load.
 
-The models are rusmlai's own Rust code, not bindings. Tests compare their results with the Python libraries on fixed data.
+The models are rusmlai's own Rust code, not bindings. Tests compare their results with the Python libraries on fixed data ([scripts](tests/parity/)).
 
 ## Speed
 
@@ -75,7 +75,7 @@ Median times on one laptop (Intel i5-1135G7, 4 cores, 8 threads), all cores on b
 | `LGBMClassifier` fit | 2.95 s | 2.58 s | 0.87× |
 | `CatBoostClassifier` fit | 47.44 s | 123.45 s | 2.60× |
 
-rusmlai is slower at the LightGBM fit, and on one core its `read_csv` with stats is slower too (0.78×). The classifiers, including the 54× AdaBoost row, were timed with text labels, and scikit-learn takes less time with 0/1 labels than with text labels. [Versions and settings](benches/README.md).
+rusmlai is slower at the LightGBM fit, and on one core its `read_csv` with stats is slower too (0.78×). The classifiers, including the 54× [AdaBoost row](benches/RESULTS.md#about-the-adaboost-ratio), were timed with text labels, and scikit-learn takes less time with 0/1 labels than with text labels. [Results, versions and settings](benches/RESULTS.md).
 
 ## Before you use it
 

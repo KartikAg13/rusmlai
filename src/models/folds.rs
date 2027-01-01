@@ -1687,7 +1687,7 @@ mod tests {
     }
 
     /// scikit-learn 1.9.1's folds of 57 rows, both sides of every split in order, as one number
-    /// (`digest` of analysis/2026-12-22/new-features/folds_parity.py).
+    /// (`digest` of tests/parity/splitters_parity.py).
     #[test]
     fn the_newer_splitters_give_scikit_learn_s_rows() {
         let digest = |folds: Vec<Fold>| -> u64 {
@@ -1927,7 +1927,7 @@ mod tests {
         assert!(stack.is_err());
     }
 
-    /// scikit-learn 1.9 on `table()`: analysis/2026-11-18/new-features/folds-parity.py.
+    /// scikit-learn 1.9 on `table()`: tests/parity/folds_parity.py.
     #[test]
     fn shuffled_folds_and_oof_predictions_are_scikit_learn_s() {
         use crate::models::{LinearRegression, LogisticRegression, tree::tests::table};

@@ -1,4 +1,4 @@
-//! `Model::save` / `Model::load` against `bench-python/persist.py` (`joblib.dump` /
+//! `Model::save` / `Model::load` against `benches/python/persist.py` (`joblib.dump` /
 //! `joblib.load`): a random forest of 50 full trees on S6E1 (text as ordinal codes) and
 //! XGBoost-style boosting of 300 rounds, written to and read from the scratch folder.
 
