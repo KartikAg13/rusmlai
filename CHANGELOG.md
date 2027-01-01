@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Excel files are read with calamine 0.41, which opens some `.xlsx` and `.xlsb` files that 1.0.0 could not.
+- A shorter README, with an example that runs from a clone. Every benchmark result is in `benches/RESULTS.md`.
+- The library's functions are the same as in 1.0.0.
+
 ## 1.0.0
 
 The first release. It needs Rust 1.100 or newer.

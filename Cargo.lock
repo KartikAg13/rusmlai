@@ -3675,7 +3675,7 @@ dependencies = [
 
 [[package]]
 name = "rusmlai"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "calamine",
  "comfy-table 8.0.1",
