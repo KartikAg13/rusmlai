@@ -57,7 +57,7 @@ The CSV is in this repository, so run the example from a clone: `cargo run --exa
 - **Selection:** cross-validation, grid and random search, SHAP values.
 - **Saving:** a training journal, one-file models, and files that Python can load.
 
-The models are rusmlai's own Rust code, not bindings. Tests compare their results with the Python libraries on fixed data.
+The models are rusmlai's own Rust code, not bindings. Tests compare their results with the Python libraries on fixed data ([scripts](tests/parity/)).
 
 ## Speed
 
