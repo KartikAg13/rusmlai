@@ -10,7 +10,7 @@ Both sides use the default settings, with these exceptions:
 
 - The random forest has 10 trees, and histogram boosting does not stop early.
 - The boosters get the text columns as they are. Python's time for `HistGradientBoostingClassifier`, XGBoost and LightGBM includes converting them to pandas `category`, as rusmlai's includes its own encoding.
-- The classifiers get the target as text, as it is in the file. scikit-learn takes longer with text labels: its AdaBoost fit takes 26 s with 0/1 labels instead of 52 s.
+- The classifiers get the target as text, as it is in the file. scikit-learn takes less time with 0/1 labels than with text labels, which matters for the 54× of the AdaBoost row.
 - Python's `LogisticRegression` uses `solver="newton-cholesky"`, the method rusmlai uses.
 - Python's CatBoost runs with `max_ctr_complexity=1`, because rusmlai has no combinations of categories.
 - For `read_csv`, Python runs `pd.read_csv`, computes the same stats and writes them beside the file.

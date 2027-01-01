@@ -442,7 +442,7 @@ model = AdaBoostClassifier(DecisionTreeClassifier(max_depth=3), n_estimators=200
 <div><dt><code>estimator_<wbr>weights_<wbr></code></dt><dd>The vote of each tree.</dd></div>
 <div><dt><code>estimator_<wbr>errors_<wbr></code></dt><dd>The weighted error of each tree on the rows it was grown on.</dd></div>
 </dl></details>
-<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>957 ms</dd></div><div><dt>scikit-learn</dt><dd>52.10 s</dd></div><div><dt>timed</dt><dd>fit, 50 rounds, 559,751 rows, text labels (scikit-learn takes 26 s with 0/1 labels)</dd></div></dl>
+<dl class="timing" aria-label="Time taken"><div><dt>rusmlai</dt><dd>957 ms</dd></div><div><dt>scikit-learn</dt><dd>52.10 s</dd></div><div><dt>timed</dt><dd>fit, 50 rounds, 559,751 rows, text labels (scikit-learn takes less time with 0/1 labels than with text labels)</dd></div></dl>
 <h3 id="warm-start">Add trees to a fitted model</h3>
 <p class="item-lede">With <code>warm_start(true)</code> the next <code>fit</code> keeps the trees the model has and grows only the new ones. For forests, bags and histogram boosting. Python: <code>warm_start=True</code>.</p>
 <div class="code-tabs variants">
