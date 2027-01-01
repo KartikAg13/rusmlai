@@ -2,7 +2,8 @@
 // table of contents, search, live charts and the sticky notes. No dependencies.
 
 const escapeHtml = (text) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 const RUST_RE =
   /(\/\/[^\n]*)|("(?:\\.|[^"\\])*")|\b(fn|let|mut|use|pub|struct|impl|for|in|if|else|match|return|mod|as|where|const|static|enum|trait|type|move|ref|true|false|self|Self|crate|Some|None|Ok|Err)\b|\b([A-Z][A-Za-z0-9_]*)\b|\b(\d[\d_]*(?:\.\d+)?)\b|\b([a-z_][a-z0-9_]*!)/g;
