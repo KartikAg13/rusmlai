@@ -7,6 +7,7 @@ rust-version = "1.100"
 description = "Tabular machine learning with pandas, scikit-learn and seaborn names, on Polars"
 license = "Apache-2.0"
 repository = "https://github.com/KartikAg13/rusmlai"
+homepage = "https://kartikag13.github.io/rusmlai/"
 readme = "README.md"
 keywords = [
     "machine-learning",
@@ -16,8 +17,8 @@ keywords = [
     "plotting",
 ]
 categories = ["science", "visualization"]
-# Only what a user builds: the website, the Python twins, the benches, the examples (they need local
-# Kaggle files or `site/`) and the mold config stay here.
+# Only what a user builds: the website, the Python twins, the benches, the examples (made to run
+# from a clone) and the mold config stay here.
 exclude = ["site/", "bench-python/", "benches/", "examples/", ".cargo/", ".claude/", ".github/", "CLAUDE.md"]
 
 [dependencies.comfy-table]
